@@ -1,21 +1,26 @@
 diff --git a/vita3k/modules/SceNgsUser/SceNgs.cpp b/vita3k/modules/SceNgsUser/SceNgs.cpp
-index de115924..93e63f7c 100644
+index de115924..0e1a3ca9 100644
 --- a/vita3k/modules/SceNgsUser/SceNgs.cpp
 +++ b/vita3k/modules/SceNgsUser/SceNgs.cpp
-@@ -22,6 +22,9 @@
+@@ -22,6 +22,10 @@
  #include <ngs/state.h>
  #include <ngs/system.h>
  #include <util/log.h>
 +
 +#include <algorithm>
 +#include <atomic>
++#include <memory>
  #include <util/tracy.h>
  
  TRACY_MODULE_NAME(SceNgs);
-@@ -57,13 +60,73 @@ struct SceNgsPatchDeliveryInfo {
+@@ -57,36 +61,65 @@ struct SceNgsPatchDeliveryInfo {
  
  static_assert(sizeof(SceNgsPatchDeliveryInfo) == 20);
  
+-static ngs::Voice *find_patch_source_voice(ngs::State &ngs, const MemState &mem, const Ptr<ngs::Patch> patch) {
+-    for (ngs::System *system : ngs.systems) {
+-        if (!system) {
+-            continue;
 +// Locks the system that owns this voice and proves the voice is still alive afterwards.
 +//
 +// Three separate things have to hold, and only the third one was missing before this round:
@@ -54,17 +59,38 @@ index de115924..93e63f7c 100644
 +        if (host->closing || !ngs::Voice::still_live(voice, generation)) {
 +            alive = false;
 +            return;
-+        }
-+
+         }
+ 
+-        for (ngs::Rack *rack : system->racks) {
+-            if (!rack) {
+-                continue;
+-            }
 +        alive = true;
 +    }
-+
+ 
+-            for (const Ptr<ngs::Voice> voice_handle : rack->voices) {
+-                ngs::Voice *voice = voice_handle.get(mem);
+-                if (!voice) {
+-                    continue;
+-                }
 +    NgsVoiceAccess(const NgsVoiceAccess &) = delete;
 +    NgsVoiceAccess &operator=(const NgsVoiceAccess &) = delete;
-+
+ 
+-                for (const auto &patches : voice->patches) {
+-                    for (const Ptr<ngs::Patch> owned_patch : patches) {
+-                        if (owned_patch == patch) {
+-                            return voice;
+-                        }
+-                    }
+-                }
+-            }
+-        }
+-    }
 +    /// True only when the lock is held AND the voice was still alive under it.
 +    bool ok() const { return alive && held.owns_lock(); }
-+
+ 
+-    return nullptr;
+-}
 +    /// The owning system's state. Only meaningful once ok() is true.
 +    const std::shared_ptr<ngs::SystemHostState> &system_state() const { return host; }
 +
@@ -75,32 +101,10 @@ index de115924..93e63f7c 100644
 +    std::shared_ptr<ngs::SystemHostState> host; ///< Declared before `held`: must outlive it.
 +    std::unique_lock<std::recursive_mutex> held;
 +};
-+
- static ngs::Voice *find_patch_source_voice(ngs::State &ngs, const MemState &mem, const Ptr<ngs::Patch> patch) {
-     for (ngs::System *system : ngs.systems) {
-         if (!system) {
-             continue;
-         }
  
--        for (ngs::Rack *rack : system->racks) {
-+        for (ngs::Rack *rack : system->racks()) {
-             if (!rack) {
-                 continue;
-             }
-@@ -74,7 +137,11 @@ static ngs::Voice *find_patch_source_voice(ngs::State &ngs, const MemState &mem,
-                     continue;
-                 }
- 
--                for (const auto &patches : voice->patches) {
-+                // [vita3k-ngs] routing table is host-side, keyed by the guest voice address
-+                auto *table = rack->find_patch_table(voice_handle, mem);
-+                if (!table)
-+                    continue;
-+                for (const auto &patches : *table) {
-                     for (const Ptr<ngs::Patch> owned_patch : patches) {
-                         if (owned_patch == patch) {
-                             return voice;
-@@ -226,13 +293,28 @@ EXPORT(int, sceNgsPatchCreateRouting, SceNgsPatchSetupInfo *patch_info, Ptr<ngs:
+ enum SceNgsErrorCode : uint32_t {
+     SCE_NGS_OK = 0,
+@@ -226,13 +259,51 @@ EXPORT(int, sceNgsPatchCreateRouting, SceNgsPatchSetupInfo *patch_info, Ptr<ngs:
      if (!patch_info->source || !patch_info->dest)
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
  
@@ -125,16 +129,70 @@ index de115924..93e63f7c 100644
 +        if (!access.ok())
 +            return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
 +
-+        // Safe only now: the gate has confirmed the voice is alive under the scheduler mutex.
-+        *handle = access.system_state()->scheduler.patch(emuenv.mem, patch_info);
++        const std::shared_ptr<ngs::SystemHostState> &source_system = access.system_state();
++
++        // The destination has to belong to the same system.
++        //
++        // VoiceScheduler::patch() takes the dest voice and manipulates this scheduler's queue with it
++        // (get_position(dest), resort_to_respect_dependencies). Locking only the source's system would
++        // leave a dest voice in another system free to be torn down concurrently, and its queue
++        // position would be looked up in this scheduler's tables where it does not belong.
++        // SceNgsPatchSetupInfo carries no system of its own, so routing is defined within one system;
++        // refusing anything else keeps the single-lock protection honest rather than pretending to
++        // cover two systems.
++        uint32_t dest_generation = 0;
++        std::shared_ptr<ngs::SystemHostState> dest_system;
++        if (!ngs::Voice::acquire_owner(patch_info->dest.get(emuenv.mem), dest_generation, dest_system)
++            || dest_system != source_system) {
++            LOG_WARN_ONCE("sceNgsPatchCreateRouting: source and destination belong to different NGS systems.");
++            return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
++        }
++
++        // Same system, so the mutex is already held; this only re-validates the destination.
++        if (!ngs::Voice::still_live(patch_info->dest.get(emuenv.mem), dest_generation))
++            return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
++
++        // Safe only now: both voices are alive under this system's scheduler mutex.
++        *handle = source_system->scheduler.patch(emuenv.mem, patch_info);
 +    }
  
      if (!*handle) {
          return RET_ERROR(SCE_NGS_ERROR);
-@@ -283,8 +365,36 @@ EXPORT(int, sceNgsPatchRemoveRouting, Ptr<ngs::Patch> patch) {
+@@ -250,12 +321,28 @@ EXPORT(SceInt32, sceNgsPatchGetInfo, ngs::Patch *patch, SceNgsPatchAudioPropInfo
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
      }
  
++    // Resolve the owner from the registry before reading anything out of the patch: patch->source is
++    // a guest field that teardown can free along with its rack.
++    const ngs::Voice *recorded_source = nullptr;
++    uint32_t source_generation = 0;
++    std::shared_ptr<ngs::SystemHostState> host;
++    if (!ngs::acquire_patch_owner(patch, recorded_source, source_generation, host))
++        return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
++
++    std::unique_lock<std::recursive_mutex> scheduler_lock(host->scheduler.mutex);
++    if (host->closing)
++        return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
++
+     ngs::Voice *source = patch->source.get(emuenv.mem);
+     ngs::Voice *dest = patch->dest.get(emuenv.mem);
+     if (!source || !dest) {
+         return RET_ERROR(SCE_NGS_ERROR);
+     }
+ 
++    // The voice the registry recorded must still be the one this patch routes from.
++    if (!ngs::Voice::still_live(source, source_generation))
++        return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
++
+     if (prop_info) {
+         memcpy(prop_info->volume_matrix.matrix, patch->volume_matrix, sizeof(patch->volume_matrix));
+         prop_info->in_channels = dest->rack->channels_per_voice;
+@@ -283,8 +370,42 @@ EXPORT(int, sceNgsPatchRemoveRouting, Ptr<ngs::Patch> patch) {
+         return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
+     }
+ 
+-    ngs::Voice *source = find_patch_source_voice(emuenv.ngs, emuenv.mem, patch);
+-    if (!source || !source->remove_patch(emuenv.mem, patch)) {
 +    // The search and the removal both read host-side tables that teardown erases, so both have to run
 +    // with the owning system locked and its state owned.
 +    //
@@ -143,9 +201,16 @@ index de115924..93e63f7c 100644
 +    // unguarded access to guest memory that teardown may have freed along with the rack; validating the
 +    // voice afterwards cannot undo that. The registry entry was written in Voice::patch() while both
 +    // objects were certainly valid.
++    // The source comes straight out of the registry rather than from a walk over ngs::systems.
++    //
++    // That walk was unsound: ngs::State::systems is a plain vector with no global mutex, and
++    // release_system() erases from it while holding only the released system's own scheduler mutex.
++    // A caller holding system A's mutex therefore did not exclude system B from mutating the vector or
++    // freeing B's racks while it was being traversed.
++    const ngs::Voice *recorded_source = nullptr;
 +    uint32_t source_generation = 0;
 +    std::shared_ptr<ngs::SystemHostState> host;
-+    if (!ngs::acquire_patch_owner(patch.get(emuenv.mem), source_generation, host))
++    if (!ngs::acquire_patch_owner(patch.get(emuenv.mem), recorded_source, source_generation, host))
 +        return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
 +
 +    std::unique_lock<std::recursive_mutex> scheduler_lock(host->scheduler.mutex);
@@ -154,22 +219,38 @@ index de115924..93e63f7c 100644
 +    if (host->closing)
 +        return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
 +
-     ngs::Voice *source = find_patch_source_voice(emuenv.ngs, emuenv.mem, patch);
--    if (!source || !source->remove_patch(emuenv.mem, patch)) {
-+    if (!source) {
-+        return RET_ERROR(SCE_NGS_ERROR);
-+    }
-+
-+    // The source found by the search must be the one the registry recorded, otherwise the patch has
-+    // been re-routed under the same address and the ticket no longer describes it.
-+    if (!ngs::Voice::still_live(source, source_generation))
++    // The recorded voice must still be the one at that address, otherwise the patch has been re-routed
++    // and the ticket no longer describes it.
++    if (!ngs::Voice::still_live(recorded_source, source_generation))
 +        return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
++
++    // const_cast: still_live() took a const pointer because it only reads the registry. The voice is
++    // alive and owned by the system whose scheduler mutex is held, so mutating it here is safe.
++    ngs::Voice *source = const_cast<ngs::Voice *>(recorded_source);
 +
 +    if (!source->remove_patch(emuenv.mem, patch)) {
          return RET_ERROR(SCE_NGS_ERROR);
      }
  
-@@ -358,8 +468,28 @@ EXPORT(SceInt32, sceNgsRackRelease, ngs::Rack *rack, Ptr<void> callback) {
+@@ -325,6 +446,17 @@ EXPORT(SceUInt32, sceNgsRackGetVoiceHandle, ngs::Rack *rack, const uint32_t inde
+         return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
+     }
+ 
++    // rack->voices lives in guest memory and is freed with the rack, so the rack has to be proven
++    // alive under its system's scheduler lock before the vector is touched.
++    uint32_t rack_generation = 0;
++    std::shared_ptr<ngs::SystemHostState> host;
++    if (!ngs::Rack::acquire_owner(rack, rack_generation, host))
++        return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
++
++    std::unique_lock<std::recursive_mutex> scheduler_lock(host->scheduler.mutex);
++    if (host->closing || !ngs::Rack::still_live(rack, rack_generation))
++        return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
++
+     if (index >= rack->voices.size()) {
+         return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
+     }
+@@ -358,8 +490,28 @@ EXPORT(SceInt32, sceNgsRackRelease, ngs::Rack *rack, Ptr<void> callback) {
      if (!rack)
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
  
@@ -200,7 +281,7 @@ index de115924..93e63f7c 100644
          ngs::release_rack(emuenv.ngs, emuenv.mem, rack->system, rack);
      } else if (!callback) {
          // wait for the update to finish
-@@ -367,7 +497,8 @@ EXPORT(SceInt32, sceNgsRackRelease, ngs::Rack *rack, Ptr<void> callback) {
+@@ -367,7 +519,8 @@ EXPORT(SceInt32, sceNgsRackRelease, ngs::Rack *rack, Ptr<void> callback) {
          // but I don't think this is allowed (and if it is I don't know how to prevent this)
          LOG_WARN_ONCE("sceNgsRackRelease called in a synchronous way during a ngs update, contact devs if your game softlocks now.");
  
@@ -210,7 +291,7 @@ index de115924..93e63f7c 100644
          ngs::release_rack(emuenv.ngs, emuenv.mem, rack->system, rack);
      } else {
          // destroy rack asynchronously
-@@ -377,7 +508,7 @@ EXPORT(SceInt32, sceNgsRackRelease, ngs::Rack *rack, Ptr<void> callback) {
+@@ -377,7 +530,7 @@ EXPORT(SceInt32, sceNgsRackRelease, ngs::Rack *rack, Ptr<void> callback) {
          op.release_data.state = &emuenv.ngs;
          op.release_data.rack = rack;
          op.release_data.callback = callback.address();
@@ -219,7 +300,7 @@ index de115924..93e63f7c 100644
      }
  
      return SCE_NGS_OK;
-@@ -428,16 +559,33 @@ EXPORT(SceInt32, sceNgsSystemRelease, ngs::System *system) {
+@@ -428,16 +581,33 @@ EXPORT(SceInt32, sceNgsSystemRelease, ngs::System *system) {
      if (!system)
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
  
@@ -258,7 +339,7 @@ index de115924..93e63f7c 100644
  
      return SCE_NGS_OK;
  }
-@@ -463,7 +611,24 @@ EXPORT(SceUInt32, sceNgsSystemUpdate, ngs::System *system) {
+@@ -463,7 +633,24 @@ EXPORT(SceUInt32, sceNgsSystemUpdate, ngs::System *system) {
          return 0;
      }
  
@@ -284,7 +365,26 @@ index de115924..93e63f7c 100644
  
      return SCE_NGS_OK;
  }
-@@ -695,10 +860,13 @@ EXPORT(SceInt32, sceNgsVoiceGetInfo, ngs::Voice *voice, SceNgsVoiceInfo *info) {
+@@ -477,12 +664,17 @@ EXPORT(SceInt32, sceNgsVoiceBypassModule, ngs::Voice *voice, const SceUInt32 mod
+     if (!voice)
+         return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
+ 
++    // Teardown can run concurrently and erases the host-side tables this call is about to use, so the
++    // voice has to be proven alive under the system's scheduler lock before anything is read from it.
++    NgsVoiceAccess access(voice);
++    if (!access.ok())
++        return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
++
+     ngs::ModuleData *storage = voice->module_storage(module);
+ 
+     if (!storage)
+         return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
+ 
+-    // no need to lock a mutex for this
+     storage->is_bypassed = (bypass_flag & SCE_NGS_MODULE_FLAG_BYPASSED);
+ 
+     return SCE_NGS_OK;
+@@ -695,10 +887,13 @@ EXPORT(SceInt32, sceNgsVoiceGetInfo, ngs::Voice *voice, SceNgsVoiceInfo *info) {
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
      }
  
@@ -300,7 +400,34 @@ index de115924..93e63f7c 100644
      info->num_inputs = static_cast<SceUInt32>(voice->inputs.inputs.size());
      info->num_outputs = voice->rack->vdef->output_count;
      info->num_patches_per_output = static_cast<SceUInt32>(voice->rack->patches_per_output);
-@@ -755,11 +923,25 @@ EXPORT(SceInt32, sceNgsVoiceGetOutputPatch, ngs::Voice *voice, const SceInt32 ou
+@@ -715,6 +910,12 @@ EXPORT(SceInt32, sceNgsVoiceGetModuleBypass, ngs::Voice *voice, const SceUInt32
+     if (!voice)
+         return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
+ 
++    // Teardown can run concurrently and erases the host-side tables this call is about to use, so the
++    // voice has to be proven alive under the system's scheduler lock before anything is read from it.
++    NgsVoiceAccess access(voice);
++    if (!access.ok())
++        return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
++
+     ngs::ModuleData *storage = voice->module_storage(module);
+ 
+     if (!storage)
+@@ -735,6 +936,13 @@ EXPORT(int, sceNgsVoiceGetModuleType, ngs::Voice *voice, const SceUInt32 module,
+ 
+     if (!voice || !module_type)
+         return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
++
++    // Teardown can run concurrently and erases the host-side tables this call is about to use, so the
++    // voice has to be proven alive under the system's scheduler lock before anything is read from it.
++    NgsVoiceAccess access(voice);
++    if (!access.ok())
++        return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
++
+     if (module >= voice->rack->modules.size())
+         return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
+     *module_type = voice->rack->modules[module]->module_id();
+@@ -755,11 +963,25 @@ EXPORT(SceInt32, sceNgsVoiceGetOutputPatch, ngs::Voice *voice, const SceInt32 ou
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
      }
  
@@ -327,7 +454,20 @@ index de115924..93e63f7c 100644
      ngs::Patch *output_patch = nullptr;
      if (*patch) {
          if (!patch->valid(emuenv.mem)) {
-@@ -814,21 +996,30 @@ EXPORT(SceInt32, sceNgsVoiceInit, ngs::Voice *voice, const SceNgsVoicePreset *pr
+@@ -793,6 +1015,12 @@ EXPORT(SceInt32, sceNgsVoiceGetStateData, ngs::Voice *voice, const SceUInt32 mod
+     if (!voice)
+         return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
+ 
++    // Teardown can run concurrently and erases the host-side tables this call is about to use, so the
++    // voice has to be proven alive under the system's scheduler lock before anything is read from it.
++    NgsVoiceAccess access(voice);
++    if (!access.ok())
++        return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
++
+     ngs::ModuleData *storage = voice->module_storage(module);
+     if (!storage)
+         return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
+@@ -814,21 +1042,30 @@ EXPORT(SceInt32, sceNgsVoiceInit, ngs::Voice *voice, const SceNgsVoicePreset *pr
      if (!voice)
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
  
@@ -364,7 +504,7 @@ index de115924..93e63f7c 100644
                  }
              }
          }
-@@ -839,7 +1030,7 @@ EXPORT(SceInt32, sceNgsVoiceInit, ngs::Voice *voice, const SceNgsVoicePreset *pr
+@@ -839,7 +1076,7 @@ EXPORT(SceInt32, sceNgsVoiceInit, ngs::Voice *voice, const SceNgsVoicePreset *pr
              STUBBED("Default preset not implemented");
              for (size_t i = 0; i < voice->rack->modules.size(); i++) {
                  if (voice->rack->modules[i])
@@ -373,7 +513,7 @@ index de115924..93e63f7c 100644
              }
          } else if (!voice->set_preset(emuenv.mem, preset)) {
              return RET_ERROR(SCE_NGS_ERROR);
-@@ -847,7 +1038,7 @@ EXPORT(SceInt32, sceNgsVoiceInit, ngs::Voice *voice, const SceNgsVoicePreset *pr
+@@ -847,7 +1084,7 @@ EXPORT(SceInt32, sceNgsVoiceInit, ngs::Voice *voice, const SceNgsVoicePreset *pr
      }
  
      if (init_flags & SCE_NGS_VOICE_INIT_CALLBACKS) {
@@ -382,7 +522,7 @@ index de115924..93e63f7c 100644
              module_data.callback = Ptr<void>();
          }
      }
-@@ -865,9 +1056,15 @@ EXPORT(SceInt32, sceNgsVoiceKeyOff, ngs::Voice *voice) {
+@@ -865,9 +1102,15 @@ EXPORT(SceInt32, sceNgsVoiceKeyOff, ngs::Voice *voice) {
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
      }
  
@@ -400,7 +540,7 @@ index de115924..93e63f7c 100644
      return SCE_NGS_OK;
  }
  
-@@ -881,7 +1078,14 @@ EXPORT(int, sceNgsVoiceKill, ngs::Voice *voice) {
+@@ -881,7 +1124,14 @@ EXPORT(int, sceNgsVoiceKill, ngs::Voice *voice) {
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
      }
  
@@ -416,7 +556,20 @@ index de115924..93e63f7c 100644
  
      return 0;
  }
-@@ -921,7 +1125,15 @@ EXPORT(SceInt32, sceNgsVoicePatchSetVolume, ngs::Patch *patch, const SceInt32 ou
+@@ -900,6 +1150,12 @@ EXPORT(SceUInt32, sceNgsVoiceLockParams, ngs::Voice *voice, SceUInt32 module, Sc
+         return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
+     }
+ 
++    // Teardown erases the host-side tables the module data lives in, so the voice must be proven alive
++    // under the system's scheduler lock before module_storage() hands out a pointer into them.
++    NgsVoiceAccess access(voice);
++    if (!access.ok())
++        return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
++
+     ngs::ModuleData *data = voice->module_storage(module);
+     if (!data) {
+         return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
+@@ -921,7 +1177,31 @@ EXPORT(SceInt32, sceNgsVoicePatchSetVolume, ngs::Patch *patch, const SceInt32 ou
      if (!emuenv.cfg.current_config.ngs_enable)
          return SCE_NGS_OK;
  
@@ -429,11 +582,27 @@ index de115924..93e63f7c 100644
 +    if (!patch)
 +        return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
 +
++    // A routed patch is recorded in the registry, so its owning system can be locked and checked
++    // before the patch is written. An unrouted patch has no record -- the title is explicitly allowed
++    // to configure one before routing it (see the note below) -- so there is no owner to protect and
++    // the write proceeds as before.
++    std::unique_ptr<std::unique_lock<std::recursive_mutex>> scheduler_lock;
++    uint32_t source_generation = 0;
++    {
++        std::shared_ptr<ngs::SystemHostState> host;
++        const ngs::Voice *recorded_source = nullptr;
++        if (ngs::acquire_patch_owner(patch, recorded_source, source_generation, host)) {
++            scheduler_lock = std::make_unique<std::unique_lock<std::recursive_mutex>>(host->scheduler.mutex);
++            if (host->closing)
++                return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
++        }
++    }
++
 +    if (output_channel < 0 || output_channel > 1 || input_channel < 0 || input_channel > 1)
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
  
      patch->volume_matrix[output_channel][input_channel] = vol;
-@@ -934,7 +1146,11 @@ EXPORT(SceInt32, sceNgsVoicePatchSetVolumes, ngs::Patch *patch, const SceInt32 o
+@@ -934,7 +1214,27 @@ EXPORT(SceInt32, sceNgsVoicePatchSetVolumes, ngs::Patch *patch, const SceInt32 o
      if (!emuenv.cfg.current_config.ngs_enable)
          return SCE_NGS_OK;
  
@@ -442,11 +611,27 @@ index de115924..93e63f7c 100644
 +    if (!patch || !volumes)
 +        return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
 +
++    // A routed patch is recorded in the registry, so its owning system can be locked and checked
++    // before the patch is written. An unrouted patch has no record -- the title is explicitly allowed
++    // to configure one before routing it (see the note below) -- so there is no owner to protect and
++    // the write proceeds as before.
++    std::unique_ptr<std::unique_lock<std::recursive_mutex>> scheduler_lock;
++    uint32_t source_generation = 0;
++    {
++        std::shared_ptr<ngs::SystemHostState> host;
++        const ngs::Voice *recorded_source = nullptr;
++        if (ngs::acquire_patch_owner(patch, recorded_source, source_generation, host)) {
++            scheduler_lock = std::make_unique<std::unique_lock<std::recursive_mutex>>(host->scheduler.mutex);
++            if (host->closing)
++                return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
++        }
++    }
++
 +    if (output_channel < 0 || output_channel > 1)
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
  
      for (int i = 0; i < std::min(vols, 2); i++)
-@@ -948,7 +1164,10 @@ EXPORT(SceInt32, sceNgsVoicePatchSetVolumesMatrix, ngs::Patch *patch, const SceN
+@@ -948,9 +1248,28 @@ EXPORT(SceInt32, sceNgsVoicePatchSetVolumesMatrix, ngs::Patch *patch, const SceN
      if (!emuenv.cfg.current_config.ngs_enable)
          return 0;
  
@@ -457,8 +642,26 @@ index de115924..93e63f7c 100644
 +    if (!patch || !matrix)
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
  
++    // A routed patch is recorded in the registry, so its owning system can be locked and checked
++    // before the patch is written. An unrouted patch has no record -- the title is explicitly allowed
++    // to configure one before routing it (see the note below) -- so there is no owner to protect and
++    // the write proceeds as before.
++    std::unique_ptr<std::unique_lock<std::recursive_mutex>> scheduler_lock;
++    uint32_t source_generation = 0;
++    {
++        std::shared_ptr<ngs::SystemHostState> host;
++        const ngs::Voice *recorded_source = nullptr;
++        if (ngs::acquire_patch_owner(patch, recorded_source, source_generation, host)) {
++            scheduler_lock = std::make_unique<std::unique_lock<std::recursive_mutex>>(host->scheduler.mutex);
++            if (host->closing)
++                return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
++        }
++    }
++
      memcpy(patch->volume_matrix, matrix->matrix, sizeof(matrix->matrix));
-@@ -966,10 +1185,19 @@ EXPORT(int, sceNgsVoicePause, ngs::Voice *voice) {
+ 
+     return SCE_NGS_OK;
+@@ -966,10 +1285,19 @@ EXPORT(int, sceNgsVoicePause, ngs::Voice *voice) {
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
      }
  
@@ -479,7 +682,7 @@ index de115924..93e63f7c 100644
          return RET_ERROR(SCE_NGS_ERROR);
      }
  
-@@ -986,9 +1214,44 @@ EXPORT(SceUInt32, sceNgsVoicePlay, ngs::Voice *voice) {
+@@ -986,9 +1314,44 @@ EXPORT(SceUInt32, sceNgsVoicePlay, ngs::Voice *voice) {
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
      }
  
@@ -526,7 +729,7 @@ index de115924..93e63f7c 100644
      }
      voice->is_pending = false;
  
-@@ -1005,10 +1268,17 @@ EXPORT(int, sceNgsVoiceResume, ngs::Voice *voice) {
+@@ -1005,10 +1368,17 @@ EXPORT(int, sceNgsVoiceResume, ngs::Voice *voice) {
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
      }
  
@@ -545,7 +748,33 @@ index de115924..93e63f7c 100644
          return RET_ERROR(SCE_NGS_ERROR);
      }
  
-@@ -1059,7 +1329,10 @@ EXPORT(SceInt32, sceNgsVoiceSetParamsBlock, ngs::Voice *voice, const SceNgsModul
+@@ -1024,6 +1394,12 @@ EXPORT(SceInt32, sceNgsVoiceSetFinishedCallback, ngs::Voice *voice, Ptr<void> ca
+     if (!voice)
+         return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
+ 
++    // Teardown can run concurrently and erases the host-side tables this call is about to use, so the
++    // voice has to be proven alive under the system's scheduler lock before anything is read from it.
++    NgsVoiceAccess access(voice);
++    if (!access.ok())
++        return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
++
+     voice->finished_callback = callback;
+     voice->finished_callback_user_data = user_data;
+ 
+@@ -1039,6 +1415,12 @@ EXPORT(SceInt32, sceNgsVoiceSetModuleCallback, ngs::Voice *voice, const SceUInt3
+     if (!voice)
+         return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
+ 
++    // Teardown can run concurrently and erases the host-side tables this call is about to use, so the
++    // voice has to be proven alive under the system's scheduler lock before anything is read from it.
++    NgsVoiceAccess access(voice);
++    if (!access.ok())
++        return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
++
+     ngs::ModuleData *storage = voice->module_storage(module);
+     if (!storage) {
+         return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
+@@ -1059,7 +1441,10 @@ EXPORT(SceInt32, sceNgsVoiceSetParamsBlock, ngs::Voice *voice, const SceNgsModul
      if (!voice)
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
  
@@ -557,7 +786,7 @@ index de115924..93e63f7c 100644
  
      const SceInt32 num_errors = voice->parse_params_block(emuenv.mem, header, size);
      if (pNumErrors != nullptr) {
-@@ -1080,7 +1353,10 @@ EXPORT(SceInt32, sceNgsVoiceSetPreset, ngs::Voice *voice, const SceNgsVoicePrese
+@@ -1080,7 +1465,10 @@ EXPORT(SceInt32, sceNgsVoiceSetPreset, ngs::Voice *voice, const SceNgsVoicePrese
      if (!voice || !preset)
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
  
@@ -569,6 +798,19 @@ index de115924..93e63f7c 100644
      if (!voice->set_preset(emuenv.mem, preset))
          return RET_ERROR(SCE_NGS_ERROR);
  
+@@ -1096,6 +1484,12 @@ EXPORT(SceInt32, sceNgsVoiceUnlockParams, ngs::Voice *voice, const SceUInt32 mod
+     if (!voice)
+         return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
+ 
++    // Teardown erases the host-side tables the module data lives in, so the voice must be proven alive
++    // under the system's scheduler lock before module_storage() hands out a pointer into them.
++    NgsVoiceAccess access(voice);
++    if (!access.ok())
++        return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
++
+     ngs::ModuleData *data = voice->module_storage(module_index);
+ 
+     if (!data) {
 diff --git a/vita3k/ngs/include/ngs/modules/reverb.h b/vita3k/ngs/include/ngs/modules/reverb.h
 index 08461c85..fdf3c7d1 100644
 --- a/vita3k/ngs/include/ngs/modules/reverb.h
@@ -631,10 +873,10 @@ index 08461c85..fdf3c7d1 100644
          return sizeof(SceNgsReverbParams);
      }
 diff --git a/vita3k/ngs/include/ngs/scheduler.h b/vita3k/ngs/include/ngs/scheduler.h
-index 17b17991..6de1bd8c 100644
+index 17b17991..3e57f82a 100644
 --- a/vita3k/ngs/include/ngs/scheduler.h
 +++ b/vita3k/ngs/include/ngs/scheduler.h
-@@ -80,8 +80,59 @@ public:
+@@ -80,8 +80,60 @@ public:
      bool stop(const MemState &mem, Voice *voice);
      bool off(const MemState &mem, Voice *voice);
  
@@ -682,20 +924,21 @@ index 17b17991..6de1bd8c 100644
 +     */
 +    bool closing = false;
 +
-+    /**
-+     * @brief Identifies this registration of the host state.
-+     *
-+     * system_states is keyed by the system's host address. Without a stamp, a system destroyed and
-+     * another created at the same address would be indistinguishable to a caller holding the old
-+     * handle, and it would silently operate on the new system. A ticket carrying this value is
-+     * rejected once the address has been reused.
-+     */
-+    uint32_t generation = 0;
++    // Deliberately no generation stamp here.
++    //
++    // A stamp can only reject a stale handle if the holder carries the value it was issued for. The
++    // guest holds a bare System* returned by sceNgsSystemInit and passes it back unchanged, so there is
++    // nowhere for a ticket to live: after the address is reused, the old pointer and the new one are
++    // the same number and no comparison can tell them apart. The voice and rack registries do stamp
++    // their entries, but they are keyed by handles the host resolves itself, which is the difference.
++    //
++    // What actually protects a released system is `closing` plus host_state() being acquire-only: a
++    // released system's entry is gone from system_states, so a later call finds nothing and refuses.
 +};
 +
  } // namespace ngs
 diff --git a/vita3k/ngs/include/ngs/system.h b/vita3k/ngs/include/ngs/system.h
-index 2b0664cc..9bcd78ac 100644
+index 2b0664cc..2dd9b170 100644
 --- a/vita3k/ngs/include/ngs/system.h
 +++ b/vita3k/ngs/include/ngs/system.h
 @@ -279,7 +279,11 @@ struct VoiceInputManager {
@@ -847,7 +1090,7 @@ index 2b0664cc..9bcd78ac 100644
  };
  
  struct System;
-@@ -325,29 +441,121 @@ struct Rack : public MempoolObject {
+@@ -325,29 +441,127 @@ struct Rack : public MempoolObject {
      int32_t max_patches_per_input;
      int32_t patches_per_output;
  
@@ -963,8 +1206,14 @@ index 2b0664cc..9bcd78ac 100644
 +void register_patch_owner(const void *patch, const Voice *source, uint32_t source_generation,
 +    std::shared_ptr<SystemHostState> owner);
 +
-+/// Looks up a patch's recorded source generation and owner, touching no guest memory.
-+bool acquire_patch_owner(const void *patch, uint32_t &source_generation,
++/**
++ * @brief Looks up a patch's recorded source voice, its stamp, and its owner; touches no guest memory.
++ *
++ * The source pointer is returned so callers never have to walk ngs::systems to find it. That walk had
++ * no global lock of its own: release_system() erases from the vector under the released system's own
++ * scheduler mutex, which a caller holding a different system's mutex does not exclude.
++ */
++bool acquire_patch_owner(const void *patch, const Voice *&source, uint32_t &source_generation,
 +    std::shared_ptr<SystemHostState> &owner);
 +
 +/// Drops a patch's owner record. Called from teardown alongside the patch table.
@@ -2067,10 +2316,10 @@ index 067be288..78c1e0b4 100644
 +
  } // namespace ngs
 diff --git a/vita3k/ngs/src/ngs.cpp b/vita3k/ngs/src/ngs.cpp
-index 89e0eeb9..20db5e5c 100644
+index 89e0eeb9..ee305b81 100644
 --- a/vita3k/ngs/src/ngs.cpp
 +++ b/vita3k/ngs/src/ngs.cpp
-@@ -23,12 +23,379 @@
+@@ -23,12 +23,374 @@
  #include <ngs/system.h>
  #include <util/lock_and_find.h>
  
@@ -2197,7 +2446,6 @@ index 89e0eeb9..20db5e5c 100644
 +};
 +std::unordered_map<HostKey, RackLiveness> live_racks;
 +uint32_t next_rack_generation = 1;
-+uint32_t next_system_generation = 1;
 +
 +
 +
@@ -2224,7 +2472,7 @@ index 89e0eeb9..20db5e5c 100644
 +}
 +
 +/// Looks up a patch's owner without touching the patch. False if the patch is unknown.
-+bool acquire_patch_owner(const void *patch, uint32_t &source_generation,
++bool acquire_patch_owner(const void *patch, const Voice *&source, uint32_t &source_generation,
 +    std::shared_ptr<SystemHostState> &owner) {
 +    if (!patch)
 +        return false;
@@ -2232,9 +2480,10 @@ index 89e0eeb9..20db5e5c 100644
 +    const auto it = patch_owners.find(key_of(patch));
 +    if (it == patch_owners.end())
 +        return false;
++    source = it->second.source;
 +    source_generation = it->second.source_generation;
 +    owner = it->second.owner;
-+    return owner != nullptr;
++    return owner != nullptr && source != nullptr;
 +}
 +
 +/// Drops a patch's owner record. Called from teardown alongside the patch table.
@@ -2418,13 +2667,8 @@ index 89e0eeb9..20db5e5c 100644
 +    const auto k = key_of(this);
 +    const std::lock_guard<std::mutex> guard(host_tables_mutex);
 +    auto &slot = system_states[k];
-+    if (!slot) {
++    if (!slot)
 +        slot = std::make_shared<SystemHostState>();
-+
-+        // Stamp the registration. A caller that captured the previous state at this same address holds
-+        // the previous stamp and is refused after the address is reused.
-+        slot->generation = next_system_generation++;
-+    }
 +    return slot;
 +}
 +
@@ -2451,7 +2695,7 @@ index 89e0eeb9..20db5e5c 100644
  
  System::System(const Ptr<void> memspace, const uint32_t memspace_size)
      : MempoolObject(memspace, memspace_size)
-@@ -115,7 +482,7 @@ ModuleData::ModuleData()
+@@ -115,7 +477,7 @@ ModuleData::ModuleData()
  }
  
  SceNgsBufferInfo *ModuleData::lock_params(const MemState &mem) {
@@ -2460,7 +2704,7 @@ index 89e0eeb9..20db5e5c 100644
  
      // Save a copy of previous set of data
      if (flags & PARAMS_LOCK) {
-@@ -132,7 +499,7 @@ SceNgsBufferInfo *ModuleData::lock_params(const MemState &mem) {
+@@ -132,7 +494,7 @@ SceNgsBufferInfo *ModuleData::lock_params(const MemState &mem) {
  }
  
  bool ModuleData::unlock_params(const MemState &mem) {
@@ -2469,7 +2713,7 @@ index 89e0eeb9..20db5e5c 100644
  
      parent->rack->modules[index]->on_param_change(mem, *this);
  
-@@ -152,53 +519,82 @@ void ModuleData::invoke_callback(KernelState &kernel, const MemState &mem, const
+@@ -152,53 +514,82 @@ void ModuleData::invoke_callback(KernelState &kernel, const MemState &mem, const
  
  void Voice::init(Rack *mama) {
      rack = mama;
@@ -2565,7 +2809,7 @@ index 89e0eeb9..20db5e5c 100644
  
      patch->output_sub_index = subindex;
      patch->output_index = index;
-@@ -206,19 +602,33 @@ Ptr<Patch> Voice::patch(const MemState &mem, const int32_t index, int32_t subind
+@@ -206,19 +597,33 @@ Ptr<Patch> Voice::patch(const MemState &mem, const int32_t index, int32_t subind
      patch->dest = dest;
      patch->source = source;
  
@@ -2603,7 +2847,7 @@ index 89e0eeb9..20db5e5c 100644
          if (std::ranges::contains(patches_1, patch)) {
              found = true;
              break;
-@@ -234,19 +644,19 @@ bool Voice::remove_patch(const MemState &mem, const Ptr<Patch> patch) {
+@@ -234,19 +639,19 @@ bool Voice::remove_patch(const MemState &mem, const Ptr<Patch> patch) {
  }
  
  ModuleData *Voice::module_storage(const uint32_t index) {
@@ -2627,7 +2871,7 @@ index 89e0eeb9..20db5e5c 100644
      }
  }
  
-@@ -343,12 +753,34 @@ uint32_t System::get_required_memspace_size(SceNgsSystemInitParams *parameters)
+@@ -343,12 +748,34 @@ uint32_t System::get_required_memspace_size(SceNgsSystemInitParams *parameters)
  }
  
  uint32_t Rack::get_required_memspace_size(MemState &mem, SceNgsRackDescription *description) {
@@ -2667,7 +2911,7 @@ index 89e0eeb9..20db5e5c 100644
  }
  
  bool init(State &ngs, MemState &mem) {
-@@ -372,7 +804,8 @@ bool init_system(State &ngs, const MemState &mem, SceNgsSystemInitParams *parame
+@@ -372,7 +799,8 @@ bool init_system(State &ngs, const MemState &mem, SceNgsSystemInitParams *parame
      System *sys = memspace.cast<System>().get(mem);
      sys = new (sys) System(memspace, memspace_size);
  
@@ -2677,7 +2921,7 @@ index 89e0eeb9..20db5e5c 100644
  
      sys->max_voices = parameters->max_voices;
      sys->granularity = parameters->granularity;
-@@ -388,20 +821,43 @@ bool init_system(State &ngs, const MemState &mem, SceNgsSystemInitParams *parame
+@@ -388,20 +816,43 @@ bool init_system(State &ngs, const MemState &mem, SceNgsSystemInitParams *parame
  }
  
  void release_system(State &ngs, const MemState &mem, System *system) {
@@ -2726,7 +2970,7 @@ index 89e0eeb9..20db5e5c 100644
      system->~System();
  }
  
-@@ -439,45 +895,71 @@ bool init_rack(State &ngs, const MemState &mem, System *system, SceNgsBufferInfo
+@@ -439,45 +890,71 @@ bool init_rack(State &ngs, const MemState &mem, System *system, SceNgsBufferInfo
          new (v) Voice();
          v->init(rack);
  

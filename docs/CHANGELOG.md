@@ -6,6 +6,113 @@
 
 ---
 
+## 第七轮（2026-12-09）
+
+**触发：** R6 复审。总体结论「PR C 进入 R7，不建议以 R6 版本提交上游」；PR A 维持原结论。
+
+### C-1（P0）—— 13 个入口不等于全部入口
+
+**复审的验收要求：**
+
+> 对所有 `SceNgs.cpp` 导出函数做一次完整清点。凡是读取或写入 `Voice`、`Rack`、`Patch`，或调用
+> `module_storage()` / `datas()` / `patch_table_for()` 的路径，都必须说明其生命周期保护来自哪里。
+> 不能只审计当前 13 个入口。
+
+**这条批评成立。** 我做了一次覆盖全部 **59 个导出**的清点，发现 **14 个**完全没有 gate：
+
+| 类别 | 入口 |
+|---|---|
+| `module_storage()` 逃逸 | `sceNgsVoiceBypassModule`、`GetModuleBypass`、`GetStateData`、`LockParams`、`SetModuleCallback`、`UnlockParams` |
+| guest 直读 | `sceNgsVoiceGetModuleType`、`sceNgsRackGetVoiceHandle`、`sceNgsPatchGetInfo` |
+| guest 直写 | `sceNgsVoiceSetFinishedCallback` |
+| Patch 写入 | `sceNgsVoicePatchSetVolume`、`PatchSetVolumes`、`PatchSetVolumesMatrix` |
+
+**修复后 28 个入口纳入保护：**
+
+| gate | 数量 |
+|---|---|
+| `NgsVoiceAccess` | 19 |
+| `acquire_patch_owner` | 5 |
+| `Rack::acquire_owner` | 2 |
+| `host_state()`（system 级）| 2 |
+
+**三个 Patch 音量入口用条件 gate：** 有 registry 记录则加锁校验；无记录（patch 尚未路由）则按原行为写入。注释里说明了为什么不能无条件拒绝 —— 游戏允许在路由前配置音量，拒绝会让音效混成静音（R1 时期的实际症状）。
+
+### C-2（P1）—— `PatchRemoveRouting` 的全局扫描
+
+**复审指出：**
+
+> `ngs::State::systems` 是普通 vector，无全局锁。`release_system` 只持有自己的 scheduler mutex 就 erase。
+> 持有 system A 的锁无法阻止 system B 修改这个 vector。
+
+**成立。** 已改为直接使用 registry 记录的 source pointer：
+
+```cpp
+const ngs::Voice *recorded_source = nullptr;
+if (!ngs::acquire_patch_owner(patch.get(emuenv.mem), recorded_source, source_generation, host))
+    return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
+
+std::unique_lock<std::recursive_mutex> scheduler_lock(host->scheduler.mutex);
+if (host->closing) return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
+if (!ngs::Voice::still_live(recorded_source, source_generation))
+    return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
+```
+
+`find_patch_source_voice()` 因此失去唯一调用者，已删除。
+
+### C-3（P1）—— `PatchCreateRouting` 的 destination
+
+**先确认 API 约束：** `SceNgsPatchSetupInfo` 没有 system 字段；`VoiceScheduler::patch()` 用 source 的 scheduler 执行 `get_position(dest)` 和 `resort_to_respect_dependencies(dest)`。
+
+**已校验 destination 与 source 同属一个 system**，跨 system 明确拒绝并 `LOG_WARN_ONCE`。这样单锁保护是成立的，而不是假装覆盖两个 system。
+
+### C-4（P2）—— `SystemHostState::generation` 是死代码
+
+**复审指出：**
+
+> 仅在 host-state 创建时递增一个字段无法区分两个相同地址的裸指针。
+
+**成立。** 这个字段没有任何读取点：guest 持有的是 `sceNgsSystemInit` 返回的裸 `System*`，原样传回，无处携带 ticket。地址复用后两个指针是同一个数字，任何比较都区分不了。
+
+**已删除**，并在 `scheduler.h` 写明理由；同时说明 voice/rack 的 stamp 为什么有效 —— 它们的句柄是宿主自己解析的，这是本质区别。
+
+---
+
+### 第七轮的自我批评：同一个缺陷犯了两次
+
+R5 加了存活登记表，然后：
+
+```cpp
+if (!acquire_generation(voice, generation))   // 先验证
+    return;
+ngs::System *system = voice->rack->system;    // 立刻解引用 ← 窗口在这里
+```
+
+**先检查、后解引用 —— 检查保护的是已经发生的访问。** 窗口只是从「锁后」挪到了「锁前」。
+
+R6 让 registry 直接记录 owner，才真正消除。R7 复审再次确认了这个方向，并把覆盖范围从 13 个扩展到 28 个。
+
+**教训：** 完成一种保护机制后，必须重新清点「还有哪些路径没被这个机制覆盖」，而不是假设已经全覆盖。
+
+---
+
+### 第七轮验证结果
+
+| 状态 | 日志行数 | 编译错误 | exe SHA | 结果 |
+|---|---|---|---|---|
+| PR A 单独 | 199,728 | **0** | `5BF0DCDF` | BUILD = 0 |
+| PR C 单独 | 199,934 | **0** | `EF5C3251` | BUILD = 0 |
+| A + C 联合 | 199,934 | **0** | `37126E1F` | BUILD = 0 |
+
+**运行验证（用户实机）：**
+
+| 版本 | 结果 |
+|---|---|
+| **PR C 单独（R7）** | ✅ 正常启动，语音半速（基线）|
+| **PR A + C（R7）** | ✅ **一切正常** |
+
+---
+
 ## 第六轮（2026-12-09）
 
 **触发：** R5 复审指出 R5 自己的修复有原则性错误。

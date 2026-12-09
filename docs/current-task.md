@@ -52,13 +52,16 @@ case DecoderQuery::CHANNELS: return context->ch_layout.nb_channels;   // 解码�
 
 **关键约束：输入输出采样率相同（都是 `out_sample_rate`）。** SBR 只改声道数，不改速率。曾错误地加入采样率转换，导致语音变 2 倍速，已完整回退（见 `docs/CHANGELOG.md` 第三轮的记录）。
 
-### 三轮修复的递进
+### 逐轮修复（PR A 到 R4 为止，此后各轮只涉及 C）
 
 | 轮次 | 修了什么 | 触发原因 |
 |---|---|---|
 | **R1** | 上报 swr 输出布局；按帧重建 resampler；用实际返回值；调用方 drain | 原始问题 |
 | **R2** | drain 能力门控；`output_capacity` 覆盖所有 decoder；`frame_feedable` 时机；`swr_init` 检查 | 第一轮复审 |
 | **R3** | `progress_count` 只计真实进展；ATRAC9/MP3 容量不足报 0；MP3 取帧前预检；`resampler_broken` 状态 | 第二轮复审 |
+| **R4** | MP3 按 MPEG 版本传帧样本数；显式请求 s16p；`get_max_frame_samples()` + send 前整帧检查；ClearContext 失败进入不可用态 | 第三轮复审 |
+
+**R5 之后 PR A 无改动** —— 后续复审只针对 PR C。
 
 ### 代码位置（PR A）
 
@@ -141,13 +144,41 @@ Voice 大小：248 → 152 字节
 
 **不宣称硬件级一致**：`fDryMB` 疑似 millibel（EAX 参数集对应字段范围 `[-10000, 0]`），`nLoopEnd` 语义未知。两者都标 `approximate`，未猜转换公式。
 
-### 三轮修复的递进
+### 逐轮修复（PR C，R1 到 R7）
 
 | 轮次 | 修了什么 |
 |---|---|
 | **R1** | 宿主状态迁移；四个 DSP 实现；patch 预算按 `output_count`；无 buffer 的 ATRAC9 视为未开始 |
 | **R2** | patch index 负数边界；`Voice::mutex()` 真实所有权；Envelope 零时长段冻结；Reverb 参数更新 |
-| **R3** | **锁序同步关闭 side-table 生命周期**；删除 `find_mutex()`；Envelope `fPosition` 污染 |
+| **R3** | 锁序同步关闭 side-table 生命周期；删除 `find_mutex()`；Envelope `fPosition` 污染 |
+| **R4** | `SystemHostState` 改 `shared_ptr` + `host_state()`；`NgsVoiceAccess` 覆盖 7 处；teardown 移入锁作用域；全零 Envelope loop 上限；零 release 语义 |
+| **R5** | 存活登记 + 代际戳 + `closing` 门控；`host_state()` 改 acquire-only；覆盖 12 处；**但仍在锁前解引用 guest 指针** |
+| **R6** | registry 直接记录 owner（voice/rack/patch），消除锁前 guest 访问；覆盖 13 处；删除 `SystemHostState::generation` 死代码 |
+| **R7** | **完整清点全部 59 个导出**，补齐 14 个遗漏入口 → 28 个纳入门控；`PatchRemoveRouting` 不再全局扫描；`PatchCreateRouting` 校验 destination 同 system |
+
+### R7 完整导出清点（复审要求）
+
+`SceNgs.cpp` 共有 **59 个导出**。逐个检查后，触碰 guest 对象或 side table 的 **28 个**都已取得 owner gate；其余 31 个不接触这些状态（纯常量、内存大小计算、stubbed 等）。
+
+| gate 类型 | 数量 | 入口 |
+|---|---|---|
+| `NgsVoiceAccess` | **19** | Play, Pause, Resume, Kill, KeyOff, GetInfo, Init, SetPreset, SetParamsBlock, GetOutputPatch, BypassModule, GetModuleBypass, GetModuleType, GetStateData, LockParams, UnlockParams, SetModuleCallback, SetFinishedCallback, PatchCreateRouting |
+| `acquire_patch_owner` | **5** | PatchGetInfo, PatchRemoveRouting, PatchSetVolume, PatchSetVolumes, PatchSetVolumesMatrix |
+| `Rack::acquire_owner` | **2** | RackGetVoiceHandle, RackRelease |
+| `host_state()` | **2** | SystemUpdate, SystemRelease |
+| **合计** | **28** | |
+
+**三类特殊处理，都在代码里写明理由：**
+
+1. **三个 `PatchSetVolume` 是条件 gate。** 标题允许在路由前配置一个 patch 的音量，此时它没有 registry 记录、没有 owning system 可锁。无条件拒绝会让音效混成静音（R1 出现过这个症状）。有记录的 patch 照常加锁并校验。
+
+2. **`PatchRemoveRouting` 不再遍历 `ngs::State::systems`。** 那个 vector 没有全局锁 —— `release_system()` 只持被释放 system 自己的 scheduler mutex 就 erase —— 所以持有 A 的锁从不排除 B 在遍历中途改动它。source 现在直接来自 patch registry，`find_patch_source_voice()` 随最后一个调用者一起删除。
+
+3. **`PatchCreateRouting` 校验 destination 与 source 同属一个 system。** `VoiceScheduler::patch` 通过本 scheduler 的队列操作 dest（`get_position`、`resort_to_respect_dependencies`），只锁 source 的 system 保护不了另一个 system 的 dest。`SceNgsPatchSetupInfo` 本身不带 system 字段，所以跨 system 明确拒绝，而不是半保护。
+
+**没有任何导出在取得 owner gate 之前访问 guest 内存。** 审计方式：剥离注释后按函数体检查 `voice->` / `rack->` / `patch->` / `source->` / `dest->` / `storage->` 与 `module_storage()` / `datas()` / `patch_table_for()` 的出现位置。
+
+**一个曾存在两轮的真实缺陷，作为记录：** R5 加了存活登记，但随后用 `voice->rack->system` 去找 owner —— 先检查、后解引用，检查保护的是已经发生的访问。窗口只是从「锁后」挪到了「锁前」。R6 让 registry 直接记录 owner，才真正消除。
 
 ### 代码位置（PR C）
 
@@ -226,8 +257,8 @@ while (!state->nReleasing) {
 | PR A 独立 apply | — | — | — | ✅ |
 | PR C 独立 apply | — | — | — | ✅ |
 | **PR A 独立全量编译** | 199,728 | **0** | `5BF0DCDF` | ✅ `BUILD = 0` |
-| **PR C 独立全量编译** | 199,934 | **0** | `2369DF49` | ✅ `BUILD = 0` |
-| **A + C 联合编译** | 199,934 | **0** | `87CAD4FA` | ✅ `BUILD = 0` |
+| **PR C 独立全量编译** | 199,934 | **0** | `EF5C3251` | ✅ `BUILD = 0` |
+| **A + C 联合编译** | 199,934 | **0** | `37126E1F` | ✅ `BUILD = 0` |
 
 **三种状态均清除全部 `.obj`/`.pdb`（1084 个）后全量重建，日志全文搜索无错误。**
 
@@ -247,7 +278,7 @@ while (!state->nReleasing) {
 | PR A 单独 | 5 | ✅ | ❌ 上游已崩溃 | — |
 | PR C 单独 | 20 | ✅ | ✅ **正常启动，语音半速** | 用户 |
 | PR C + B + D | 23 | ✅ | ✅ 正常启动，语音半速 | 用户 |
-| **PR A + C** | 25 | ✅ | ✅ **语音与 BGM 全部正常** | 用户（R4）|
+| **PR A + C** | 25 | ✅ | ✅ **语音与 BGM 全部正常** | 用户（R7）|
 | A + B + C + D | 26 | ✅ | ✅ 一切正常 | 用户 |
 
 **每一轮都是清除全部 `.obj`/`.pdb` 后全量重建。**

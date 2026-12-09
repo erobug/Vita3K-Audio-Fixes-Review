@@ -1,9 +1,8 @@
-PR A alone -- 5 files, +654/-42, exe 5BF0DCDF
+PR A alone -- 5 files, +654/-42, exe SHA 5BF0DCDF
 ======================================================================
 log lines scanned : 199728
 compile errors    : 0
 warnings (C)      : 2
-link steps        : 6
 result            : BUILD = 0 (exit code 0)
 
 ERROR LINES (must be empty):
