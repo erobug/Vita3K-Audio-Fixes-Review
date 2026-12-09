@@ -90,6 +90,8 @@ static void comb_init(Comb *c, float *storage, int length, float fb, float dampe
     c->index = 0;
     c->feedback = fb;
     c->damp = clamp01(dampening);
+    // Comb::init clamps to 0.95. That ceiling is deliberate: "just below 1" was measured and puts
+    // the one-pole corner at 0 Hz (see probe_pole_corner.c), so it does not revive the comb.
     if (c->damp > 0.95f)
         c->damp = 0.95f;
     c->filter_store = 0.0f;
@@ -250,6 +252,39 @@ int main(void) {
 
         printf("  buffer[0]=%.4f filter_store=%.4f\n", v.comb_storage[0], v.comb.filter_store);
         checkCase("the feedback path is alive", v.comb.filter_store > 1e-4f);
+    }
+
+    printf("\n=== C3. the 0.95 ceiling re-tunes diffusion below 1/12 -- by design (C-6) ===\n");
+    {
+        // The review is right that the ceiling is not equivalent to fixing only the exact 1.0 case:
+        // `1 - diffusion*0.6` crosses 0.95 at diffusion = 1/12, so everything below that is clamped.
+        // This section records the size of that range instead of pretending it is one point, and
+        // pins the measured reason 0.95 is the right number: a coefficient just below 1 leaves the
+        // one-pole corner at 0 Hz and the comb emits DC only.
+        const float boundary = 1.0f / 12.0f; // where the mapping reaches 0.95
+        printf("  the mapping reaches 0.95 at diffusion = %.4f\n", boundary);
+
+        ReverbVoice v = {0};
+        int changed = 0;
+        int total = 40;
+
+        for (int i = 1; i <= total; i++) {
+            const float diffusion = (float)i / total;
+            const float mapped = clamp01(1.0f - diffusion * 0.6f);
+            comb_init(&v.comb, v.comb_storage, 32, 0.7f, mapped);
+            if (!nearly(v.comb.damp, mapped))
+                changed += 1;
+        }
+
+        printf("  diffusion values re-tuned by the ceiling: %d of %d (all would be < 1/12)\n",
+            changed, total);
+        checkCase("the ceiling changes a non-empty range, not a single point", changed > 0);
+        checkCase("and it is exactly the low-diffusion slice", changed == 3);
+
+        // The endpoint itself is still protected, which is what the fix is for.
+        comb_init(&v.comb, v.comb_storage, 32, 0.7f, 1.0f);
+        checkCase("the exact 1.0 endpoint is still clamped", v.comb.damp < 1.0f);
+        checkCase("and it is clamped to 0.95, not to something near 1", nearly(v.comb.damp, 0.95f));
     }
 
     printf("\n=== summary: %d failure(s) ===\n", failures);

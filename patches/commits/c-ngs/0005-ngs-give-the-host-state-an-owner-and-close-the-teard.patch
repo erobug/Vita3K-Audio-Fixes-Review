@@ -1,7 +1,7 @@
 From 87909abd17538ec634d01e241c751ffb80b4b8ef Mon Sep 17 00:00:00 2001
 From: vita3k-fix <fix@local>
 Date: Wed, 9 Dec 2026 09:54:51 +0800
-Subject: [PATCH 05/25] ngs: give the host state an owner and close the
+Subject: [PATCH 05/26] ngs: give the host state an owner and close the
  teardown window
 
 Review round 4 on the side-table lifetime and the envelope edge cases.

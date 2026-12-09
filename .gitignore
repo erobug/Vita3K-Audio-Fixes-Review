@@ -1,0 +1,10 @@
+# Test build and run artifacts. The sources are tracked; nothing a compiler or a test run
+# produces is, so a clean clone shows only what a reader needs.
+*.exe
+*.obj
+*.out.txt
+*.pdb
+*.ilk
+
+# FFmpeg DLLs copied in by run-mp3-frame-size-test.bat, not ours to redistribute.
+tests/av*.dll

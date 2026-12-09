@@ -1,9 +1,13 @@
 # Tests
 
-Standalone checks for behaviour that cannot be reached from a running game. Fourteen test sources,
-no dependency on the emulator build (only `ffmpeg_probe.c` and `mp3_frame_size_test.cpp` link FFmpeg).
-204 assertions in total, all passing as of the R20 round. `ffmpeg_probe.c` is a probe rather than a
-test -- it prints the decoder's format and asserts nothing -- so it is excluded from that count.
+Standalone checks for behaviour that cannot be reached from a running game. Sixteen sources: thirteen
+that assert, and three probes. No dependency on the emulator build (only `ffmpeg_probe.c` and
+`mp3_frame_size_test.cpp` link FFmpeg).
+
+**212 assertions in total, all passing as of the R21 round.** The three probes -- `ffmpeg_probe.c`,
+`probe_tail_energy.c`, `probe_pole_corner.c` -- print measurements and assert nothing, so they are
+excluded from that count. The number is the measured `[PASS]` line count from running the binaries,
+not a count of call sites in the source.
 
 | File | Covers | Cases |
 |---|---|---|
@@ -17,10 +21,12 @@ test -- it prints the decoder's format and asserts nothing -- so it is excluded 
 | `envelope_lifecycle_test.cpp` | Point-index clamping before use, and pause/resume leaving a mid-release ramp alone | 14 |
 | `scheduler_release_test.c` | A ramping release keeps the voice queued for every block it lasts; downstream modules still see the last block; a bypassed envelope does not own the release; a release owner that cannot run this pass is treated as no owner | 24 |
 | `envelope_segment_test.c` | Segment rewind on replay, steady amplitude for an all-instant loop, and the player keeping its position while a release ramps | 12 |
-| `module_pass_test.c` | Biquad history cleared only on a transition into ACTIVE, so a reused voice does not filter the previous playback into the new one; a zero wet level attenuating rather than returning early; `Comb::init` keeping damping below 1 | 16 |
+| `module_pass_test.c` | Biquad history cleared only on a transition into ACTIVE, so a reused voice does not filter the previous playback into the new one; a zero wet level attenuating rather than returning early; `Comb::init` keeping damping below 1, and how much of the diffusion range that ceiling re-tunes | 20 |
 | `rack_addressing_test.cpp` | Rack base alignment refused before placement-new; the raw-pointer lookup key, and why the two `Ptr` spellings disagree on the page-table path | 11 |
 | `rack_release_wait_test.cpp` | `sceNgsRackRelease`'s synchronous wait predicated on "scheduler idle or closing": the second-update interleaving, spurious wakeups, and teardown winning | 12 |
-| `decoder_lock_drain_test.cpp` | The decoder lock being recursive so ClearContext from decode cannot deadlock; a failing flush propagated; the pre-send drain and its capacity guard | 20 |
+| `decoder_lock_drain_test.cpp` | The decoder lock being recursive so ClearContext from decode cannot deadlock; a failing flush propagated; the pre-send drain and its capacity guard; `sceAudiodecPartlyDecode` taking the same lock as the other two entry points | 24 |
+| `probe_tail_energy.c` | Measurement: comb tail energy over 2 s at each candidate damping ceiling. A probe -- explains why 0.95 and not "just below 1" | -- |
+| `probe_pole_corner.c` | Measurement: the one-pole corner each candidate coefficient produces. A probe -- shows "just below 1" sits at 0 Hz | -- |
 
 Run with the matching `.bat`, from a Developer Command Prompt.
 

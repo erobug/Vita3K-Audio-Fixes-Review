@@ -1,6 +1,6 @@
 # Vita3K NGS / AAC 音频修复 —— PR 预审阅分支
 
-[![upstream](https://img.shields.io/badge/upstream-7babe8b2-blue)]()
+[![upstream](https://img.shields.io/badge/upstream-f58ed333-blue)]()
 [![build](https://img.shields.io/badge/build-BUILD%3D0%20(3%2F3%20states)-brightgreen)]()
 [![runtime](https://img.shields.io/badge/runtime-verified%20by%20user-brightgreen)]()
 
@@ -29,16 +29,16 @@
 git clone https://github.com/<user>/Vita3K-Audio-Fixes-Review.git
 cd Vita3K-Audio-Fixes-Review
 
-# 基线
+# 基线 —— 两个分支共用这一个基点，不是 7babe8b2
 git clone https://github.com/Vita3K/Vita3K.git vita3k
-cd vita3k && git checkout 7babe8b2
+cd vita3k && git checkout f58ed333
 
-# 应用 PR A（6 个提交）
-git checkout -b pr-a-aac 7babe8b2
+# 应用 PR A（7 个提交）
+git checkout -b pr-a-aac f58ed333
 git am ../patches/commits/a-codec/*.patch
 
-# 应用 PR C（25 个提交，另起分支）
-git checkout -b pr-c-ngs 7babe8b2
+# 应用 PR C（26 个提交，另起分支，同样基于 f58ed333）
+git checkout -b pr-c-ngs f58ed333
 git am ../patches/commits/c-ngs/*.patch
 ```
 
@@ -82,27 +82,68 @@ PR A 单独   → 无法运行                 ← 上游已崩溃（测试依�
 
 ## 验证状态
 
+**先分清两件事，此前混在一张表里过：**「构建通过」是编译层面的证据，「实机通过」是运行层面的证据。
+A 单独**永远无法实机验证**（上游缺测试依赖，见上文），所以它只有构建证据。
+
+### 构建证据（按轮次，只有干净全量构建才算）
+
+| 组合 | R19 | R20 | R21 |
+|---|---|---|---|
+| PR A 单独 | — | — | ⏳ 未做 |
+| PR C 单独 | ✅ `BUILD=0`（442 targets） | ✅ `BUILD=0`（512 targets，`9014606C`） | ⏳ 待本次重建 |
+| A+C 联合 | ✅ `BUILD=0` | — | ⏳ 待本次重建 |
+
+### 实机证据
+
+| 组合 | 状态 |
+|---|---|
+| 纯上游 | ❌ 崩溃 |
+| PR C 单独 | ✅ 可运行；10 分钟长测（R19，`AEFEE434`），声音正常、语音半速、效果尾音自然衰减 |
+| A+C 联合 | ✅ 语音与 BGM 均正常（R19，`9D820F59`，15 分钟高频音效） |
+| **R20 / R21** | ⚠️ **未做实机长测**。已打出 C 单独的 R20 包交用户自测，结论待回 |
+
+### 功能验证
+
 | 项 | 状态 |
 |---|---|
-| **三种状态全量构建** | ✅ A 单独 / C 单独 / A+C 全部 `BUILD = 0`，全文零错误 |
 | **NGS 生命周期门控覆盖** | ✅ **28 个导出**：19 `NgsVoiceAccess` + 5 `PatchAccess` + 2 `Rack::acquire_owner` + 2 `host_state()`，均在访问 guest 数据前取 owner gate |
 | **FFmpeg MP3 输出格式** | ✅ **实测 s16p**（`tests/ffmpeg_probe.c`）|
 | **MP3 容量边界** | ✅ 三版本算式边界已测（逻辑测试，非样本解码）|
-| **ClearContext 专项** | ✅ **逻辑已测**（`tests/decoder_lock_drain_test.cpp`）—— 锁的递归性、`flush()` 失败向上传播；⚠️ 仍无游戏内触发路径，实机不会走到 |
+| **ClearContext 专项** | ✅ **逻辑已测**（`tests/decoder_lock_drain_test.cpp`）—— 锁的递归性、`flush()` 失败向上传播、PartlyDecode 同锁互斥；⚠️ 仍无游戏内触发路径，实机不会走到 |
 | **MP3 MPEG-1/2/2.5 真实码流** | ✅ **17 项通过**（`tests/mp3_frame_size_test.cpp`）—— 真实解码器确认 1152/576/576；音频内容为静音 |
-| **NGS DSP 复用边界** | ✅ **已测**（`tests/module_pass_test.cpp`）—— biquad 历史仅在进入 ACTIVE 时清零；wet=0 仍保干声且延时线继续推进；`Comb::init` 把 damp 夹在 1 以下 |
+| **NGS DSP 复用边界** | ✅ **已测**（`tests/module_pass_test.cpp`）—— biquad 历史仅在进入 ACTIVE 时清零；wet=0 仍保干声且延时线继续推进；`Comb::init` 把 damp 夹在 0.95 |
+| **阻尼上限 0.95 的依据** | ✅ **已实测量化**（`probe_pole_corner.c` / `probe_tail_energy.c`）—— 「略小于 1」的转折频率是 0 Hz，等于只通过直流；0.95 是 392 Hz |
 | DSP 与硬件一致性 | ⚠️ 未验证（近似实现，无真实硬件可比对）|
 
-| 构建 | 轮次 | 日志行数 | ninja target 数 |
-|---|---|---:|---:|
-| PR A 单独 | R17 | 199,728 | 512 |
-| PR C 单独 | R19 | 199,892 | 442 |
-| A+C 联合 | R19 | 199,892 | 442 |
+### 构建日志凭据
 
-**这三行不是同一个版本的统计。** 每行都删除了 `vita3k/` 与 `tools/` 下全部
-`.obj`/`.pdb`/`.lib` 后重建，配置相同（`ci-windows-msvc`，Release），但代码本身在不同轮次之间
-有变化，因此行数与 target 数不可互相比较。把不同轮次的数字并排当成「配置差异」是文档错误，
-此前就犯过。
+| 构建 | 轮次 | 日志行数 | ninja target 数 | 日志文件 |
+|---|---|---:|---:|---|
+| PR A 单独 | R17 | 199,728 | 512 | —（未留存）|
+| PR C 单独 | R19 | **181,628** | 442 | `_log_c2.txt` |
+| A+C 联合 | R19 | 199,892 | 442 | —（未留存）|
+| PR C 单独 | R20 | **199,891** | 512 | `_log_c_final.txt` |
+
+**这几行不是同一个版本的统计**，每行都删除了 `vita3k/` 与 `tools/` 下全部 `.obj`/`.pdb`/`.lib` 后重建，
+配置相同（`ci-windows-msvc`，Release），但代码本身在不同轮次之间有变化。
+
+**R19 的 C 单独一行已更正：此前的 199,892 没有日志凭据**，R19 的归档目录已不存在；现存唯一能核对的
+R19 日志 `_log_c2.txt` 是 181,628 行。A+C 那一行同样没有留存日志，如实标为未留存。
+**只有 R20 的 199,891 是当前手上能直接重跑的。**
+
+**关于「日志行数」和「target 数」这两个口径：**
+
+- **日志行数**是整份构建日志的行数，含 MSVC 的 `注意: 包含文件` 展开行。它的用途只有一个：证明这是一次
+  从零开始的全量构建，不是增量。
+- **target 数**是 ninja 打印的 `[N/M]` 里的 M。R19 是 442，R20 是 512。
+
+**442 与 512 的差异不是统计口径不同，而是两次构建实际求值出的目标图不同。** 依据：R19 日志从
+`[1/444]` 起步，中途 ninja 重算过一次目标图（`[1/444]` 与 `[2/444]` 之后出现重算行），最终收敛到
+`[441/442]`；R20 日志从 `[1/512]` 一路到底。两次都没有 ninja 报错，目标数差异来自 CMake 对当前
+源码状态求值的对象图不同（R20 触及了 `system.h`，重编范围更广）。
+
+**此前 CHANGELOG 记的「442 步」和 README 记的「512 targets」曾经并排出现却不解释，是我造成的混乱** ——
+复审提出这一点是对的。现在两者都标了轮次，并说明是目标图差异而非口径差异。
 
 **未验证项一律如实标注，不把静态审查写成实测通过。**
 
@@ -131,25 +172,27 @@ PR A 单独   → 无法运行                 ← 上游已崩溃（测试依�
 ├── patches/
 │   ├── fix-audio-aac.patch        PR A 合并补丁（55.4 KB）
 │   ├── fix-ngs-state-dsp.patch    PR C 合并补丁（203.0 KB）
-│   └── commits/                   分提交补丁（20 个：A 5 + C 15，供 git am）
+│   └── commits/                   分提交补丁（31 个：A 6 + C 25，供 git am）
 ├── tests/                         专项测试源码与运行脚本
 │   ├── .gitignore                     忽略 runner 编译产物
 │   ├── README.md                      测试说明与边界声明
-│   ├── ffmpeg_probe.c                 FFmpeg 输出格式实测（5 项）
-│   ├── lifecycle_order_test.cpp       锁前窗口顺序（17 项）
-│   ├── lifecycle_test.cpp             生命周期竞态（14 项）
-│   ├── mp3_frame_size_test.cpp        MP3 三版本真实码流（17 项）
-│   ├── patch_lifecycle_test.cpp       Patch 两端与所有权（26 项）
-│   ├── envelope_release_test.cpp      Envelope release 行为（12 项）
-│   ├── envelope_replay_test.cpp       重播后 release 状态（9 项）
+│   ├── ffmpeg_probe.c                 探测程序，不产生断言（--）
+│   ├── decoder_lock_drain_test.cpp    解码器锁与排空（20 项）
 │   ├── envelope_lifecycle_test.cpp    索引钳制与生命周期（14 项）
 │   ├── envelope_release_test.cpp      Envelope release 行为（12 项）
-│   ├── run-ffmpeg-probe.bat
-│   ├── run-lifecycle-order-test.bat
-│   ├── run-lifecycle-test.bat
-│   ├── run-mp3-frame-size-test.bat
-│   ├── run-patch-lifecycle-test.bat
-│   └── run-envelope-release-test.bat
+│   ├── envelope_replay_test.cpp       重播后 release 状态（9 项）
+│   ├── envelope_segment_test.c        包络分段推进（12 项）
+│   ├── lifecycle_order_test.cpp       锁前窗口顺序（17 项）
+│   ├── lifecycle_test.cpp             生命周期竞态（14 项）
+│   ├── module_pass_test.c             DSP 模块边界（16 项）
+│   ├── mp3_frame_size_test.cpp        MP3 三版本真实码流（17 项）
+│   ├── patch_lifecycle_test.cpp       Patch 两端与所有权（26 项）
+│   ├── probe_pole_corner.c            实测各阻尼系数的低通转折（探测，无断言）
+│   ├── probe_tail_energy.c            实测各阻尼上限的尾音能量（探测，无断言）
+│   ├── rack_addressing_test.cpp       Rack 基址对齐与 Voice 键（11 项）
+│   ├── rack_release_wait_test.cpp     RackRelease 等待交错（12 项）
+│   ├── scheduler_release_test.c       scheduler 层 release 归属（24 项）
+│   └── run-*.bat                      每个测试一个 runner（共 16 个）
 └── .gitattributes                 固定 LF，使补丁哈希在任何检出下一致
 ```
 
@@ -160,10 +203,16 @@ PR A 单独   → 无法运行                 ← 上游已崩溃（测试依�
 | 项 | 值 |
 |---|---|
 | 仓库 | `https://github.com/Vita3K/Vita3K` |
-| 基线 commit | `7babe8b2` — `sysmem: put a page with no memory below a thread's stack` |
+| 基线 commit | `f58ed333` — `kernel: give a thread create that runs out of memory the allocation's error` |
 | 补丁基于 | 该 commit 的 `master` |
 
-**注意：** 早期报告使用的基线是 `418c5bb0`。本轮已 fetch 到最新 `7babe8b2`（新 4 个提交，均为 sysmem/kernel 栈相关），与补丁 26 文件**零重叠**，四个补丁全部干净应用。
+**基线的历史：** `418c5bb0` → `7babe8b2` → `f58ed333`。两个分支在 2026-12-09 15:17 一并
+rebase 到 `f58ed333`（A 在 15:17:22、C 在 15:17:33），此后上游没有再前进。
+
+**对齐是实测验证过的，不是按 reflog 推断的：** 在 `f58ed333` 上开干净 worktree 重放补丁，两棵树的
+哈希与各自分支**逐位相同** —— A 重放得 `e3a7c091`、C 重放得 `6739529a`，与 `pr-a-aac` / `pr-c-ngs`
+的 tree 完全一致。A+C 联合应用 33 个补丁也无冲突，且「先 A 后 C」与「先 C 后 A」得到同一棵树
+`12fb3c33`，说明两个 PR 的改动互不干扰。
 
 ---
 

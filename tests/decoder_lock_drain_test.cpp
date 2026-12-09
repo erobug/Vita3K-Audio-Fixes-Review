@@ -14,9 +14,47 @@
 //
 // Modelled rather than linked: these are the decisions, and the decoders need the build.
 #include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <mutex>
+#include <thread>
 #include <vector>
+
+// ---- A-1 (PartlyDecode): three entry points, one lock ----------------------
+
+struct SerializedDecoder {
+    std::recursive_mutex codec_mutex;
+    int hits[3] = {0, 0, 0};
+    void record(int kind) {
+        hits[kind]++;
+    }
+    int count(int kind) const {
+        return hits[kind];
+    }
+};
+
+/// The capacity state PartlyDecode borrows: owned by one call, not by the instance.
+struct DecoderStateModel {
+    std::uint32_t output_capacity = UINT32_MAX;
+};
+
+/// Mirrors CapacityRestore in SceAudiodecUser.cpp: set unlimited for this call, restore on exit.
+struct CapacityRestoreModel {
+    explicit CapacityRestoreModel(DecoderStateModel &state)
+        : state(state)
+        , saved(state.output_capacity) {
+        state.output_capacity = UINT32_MAX;
+    }
+    ~CapacityRestoreModel() { state.output_capacity = saved; }
+    CapacityRestoreModel(const CapacityRestoreModel &) = delete;
+    CapacityRestoreModel &operator=(const CapacityRestoreModel &) = delete;
+
+private:
+    DecoderStateModel &state;
+    std::uint32_t saved;
+};
 
 static int failures = 0;
 static void check(const char *what, int ok) {
@@ -232,6 +270,50 @@ int main(void) {
         check("a negative receive() becomes an API failure", failed);
         check("and nothing is reported as collected", r.collected == 0);
         check("and the loop stopped at the error", d.receive_calls == 1);
+    }
+
+    printf("\n=== 7. PartlyDecode takes the same lock as decode and ClearContext (A-1) ===\n");
+    {
+        // The R20 review found that sceAudiodecPartlyDecode() was the one entry point that reached a
+        // decoder without taking codec_mutex, while still overwriting output_capacity outright. The
+        // model below is the mutual exclusion the patch has to establish, not the decoder itself:
+        // three entry points, one lock, and a counter that must never be observed at 2.
+        SerializedDecoder d;
+        std::atomic<int> concurrent{0};
+        std::atomic<int> overlaps{0};
+        std::atomic<bool> stop{false};
+
+        auto enter = [&](SerializedDecoder &dec, int kind) {
+            std::lock_guard<std::recursive_mutex> g(dec.codec_mutex);
+            if (++concurrent > 1)
+                overlaps++;
+            dec.record(kind);
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            --concurrent;
+        };
+
+        std::thread a([&] { for (int i = 0; i < 30 && !stop; i++) enter(d, 0); });  // decode
+        std::thread b([&] { for (int i = 0; i < 30 && !stop; i++) enter(d, 1); });  // PartlyDecode
+        std::thread c([&] { for (int i = 0; i < 30 && !stop; i++) enter(d, 2); });  // ClearContext
+        a.join();
+        b.join();
+        c.join();
+        stop = true;
+
+        printf("  overlaps=%d  partly=%d decode=%d clear=%d\n", overlaps.load(), d.count(1), d.count(0), d.count(2));
+        check("no two entry points were ever inside the decoder at once", overlaps == 0);
+        check("all three entry points ran", d.count(0) == 30 && d.count(1) == 30 && d.count(2) == 30);
+
+        // The capacity write is per-call state. PartlyDecode sets UINT32_MAX and the patch restores
+        // the previous value on the way out; leaving it set would hand the next decode a limit that
+        // belongs to nobody.
+        DecoderStateModel m;
+        m.output_capacity = 4096;
+        {
+            const CapacityRestoreModel guard(m);
+            check("PartlyDecode sees an unlimited budget while it runs", m.output_capacity == UINT32_MAX);
+        }
+        check("and the previous limit comes back afterwards", m.output_capacity == 4096);
     }
 
     printf("\n=== summary: %d failure(s) ===\n", failures);
