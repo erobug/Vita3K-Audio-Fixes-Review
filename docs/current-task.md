@@ -155,6 +155,8 @@ Voice 大小：248 → 152 字节
 | **R5** | 存活登记 + 代际戳 + `closing` 门控；`host_state()` 改 acquire-only；覆盖 12 处；**但仍在锁前解引用 guest 指针** |
 | **R6** | registry 直接记录 owner（voice/rack/patch），消除锁前 guest 访问；覆盖 13 处；删除 `SystemHostState::generation` 死代码 |
 | **R7** | **完整清点全部 59 个导出**，补齐 14 个遗漏入口 → 28 个纳入门控；`PatchRemoveRouting` 不再全局扫描；`PatchCreateRouting` 校验 destination 同 system |
+| **R8** | 统一 `PatchAccess` 守护 5 个 Patch 入口：先查 registry 取两端 + owner，再锁，验证通过前不读 patch 字段；`PatchOwner` 记录 source/dest 两端；`host` 声明在 `held` 之前，owner 必然比锁活得久；registry miss 语义明确为「已销毁」 |
+| **R9** | `PatchAccess` 锁内二次读取 registry，比对两端指针与 generation，检测「等待期间被重新路由」；`Voice::patch()` 写入点要求 `dest_owner == source_owner`，不只依赖导出函数检查 |
 
 ### R7 完整导出清点（复审要求）
 
@@ -258,7 +260,7 @@ while (!state->nReleasing) {
 | PR C 独立 apply | — | — | — | ✅ |
 | **PR A 独立全量编译** | 199,728 | **0** | `5BF0DCDF` | ✅ `BUILD = 0` |
 | **PR C 独立全量编译** | 199,934 | **0** | `1F9884FD` | ✅ `BUILD = 0` |
-| **A + C 联合编译** | 199,934 | **0** | `6F0C4D8C` | ✅ `BUILD = 0` |
+| **A + C 联合编译** | 199,934 | **0** | `5286109E` | ✅ `BUILD = 0` |
 
 **三种状态均清除全部 `.obj`/`.pdb`（1084 个）后全量重建，日志全文搜索无错误。**
 
@@ -278,7 +280,7 @@ while (!state->nReleasing) {
 | PR A 单独 | 5 | ✅ | ❌ 上游已崩溃 | — |
 | PR C 单独 | 20 | ✅ | ✅ **正常启动，语音半速** | 用户 |
 | PR C + B + D | 23 | ✅ | ✅ 正常启动，语音半速 | 用户 |
-| **PR A + C** | 25 | ✅ | ✅ **语音与 BGM 全部正常** | 用户（R7）|
+| **PR A + C** | 25 | ✅ | ✅ **语音与 BGM 全部正常**（R9 exe `5286109E`）| 用户（R9）|
 | A + B + C + D | 26 | ✅ | ✅ 一切正常 | 用户 |
 
 **每一轮都是清除全部 `.obj`/`.pdb` 后全量重建。**

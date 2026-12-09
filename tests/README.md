@@ -1,20 +1,22 @@
 # Tests
 
-Standalone checks for behaviour that cannot be reached from a running game. Three files, no
-dependency on the emulator build.
+Standalone checks for behaviour that cannot be reached from a running game. Four test sources, no
+dependency on the emulator build (only `ffmpeg_probe.c` and `mp3_frame_size_test.cpp` link FFmpeg).
 
 | File | Covers | Cases |
 |---|---|---|
-| `lifecycle_test.cpp` | R5 liveness registry: stamps, reuse, system gate, rack release, zero-length release | 15 |
+| `lifecycle_test.cpp` | R5 liveness registry: stamps, reuse, system gate, rack release, zero-length release | 14 |
 | `lifecycle_order_test.cpp` | R6 lock order: no guest access before the gate, reuse after address recycling | 17 |
+| `patch_lifecycle_test.cpp` | R8/R9 patch gate: both ends validated under the lock, re-read after waiting, miss means destroyed, cross-system refused | 26 |
 | `ffmpeg_probe.c` | The bundled FFmpeg's MP3 output format (planar? bytes per sample?) | 5 |
+| `mp3_frame_size_test.cpp` | Real MPEG-1/2/2.5 bitstreams: frame sizes and budget fit | 17 |
 
 Run with the matching `.bat`, from a Developer Command Prompt. `ffmpeg_probe` also needs the FFmpeg
 headers and import libraries; the script expects `VITA3K_ROOT` to point at the checkout.
 
 ## What these tests prove, and what they do not
 
-Both lifecycle tests **reproduce the decision logic** in standalone C rather than linking the
+The lifecycle tests **reproduce the decision logic** in standalone C rather than linking the
 emulator. That is deliberate -- the registry is internal to `ngs.cpp` and has no public seam to test
 through -- but it bounds what the results mean:
 
@@ -38,7 +40,7 @@ and the README says so.
 
 ---
 
-## `patch_lifecycle_test.cpp` — Patch 两端与所有权（19 项）
+## `patch_lifecycle_test.cpp` — Patch 两端与所有权（26 项）
 
 Covers the patch exports, which had a longer history of mistakes than the voice path:
 

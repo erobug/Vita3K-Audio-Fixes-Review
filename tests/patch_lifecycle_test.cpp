@@ -166,11 +166,14 @@ static Access access_r8(Reg *r, void *patch_key, int teardown_between) {
 int main(void) {
     printf("=== 1. destination rack released while the source lives ===\n");
     {
+        // Both voices belong to ONE system: two racks of the same system, which is the only
+        // shape Voice::patch() will register. Giving them different owners here would model a
+        // cross-system routing that production refuses to record at all.
         Reg r; reg_init(&r);
-        void *so = (void *)0xA0, *sd = (void *)0xD0;
+        void *so = (void *)0xA0;
         void *src = (void *)0x100, *dst = (void *)0x200;
         voice_add(&r, src, so);
-        voice_add(&r, dst, sd);
+        voice_add(&r, dst, so);
         uint32_t sg = 0, dg = 0;
         for (int i = 0; i < MAX_SLOTS; i++) {
             if (r.voices[i].guest == src) sg = r.voices[i].generation;
@@ -363,6 +366,57 @@ int main(void) {
         PatchRecord rec;
         checkCase("the registered handle resolves", patch_acquire(&r, (void *)0x900, &rec) == 1);
         checkCase("an unknown handle does not", patch_acquire(&r, (void *)0x901, &rec) == 0);
+    }
+
+    printf("\n=== 8. routing whose ends sit in different systems is not registered ===\n");
+    {
+        // Voice::patch() requires dest_owner == source_owner before writing a PatchOwner. A
+        // routing that fails that check leaves no record, so PatchAccess refuses every later
+        // call on it -- the correct outcome, since one scheduler lock cannot cover both ends.
+        Reg r; reg_init(&r);
+        void *sys_a = (void *)0xA0, *sys_b = (void *)0xB0;
+        void *src = (void *)0x100, *dst = (void *)0x200;
+        voice_add(&r, src, sys_a);
+        voice_add(&r, dst, sys_b);
+
+        // The registration path: only record when both ends report the same owner.
+        void *source_owner = NULL, *dest_owner = NULL;
+        for (int i = 0; i < MAX_SLOTS; i++) {
+            if (r.voices[i].live && r.voices[i].guest == src) source_owner = r.voices[i].owner;
+            if (r.voices[i].live && r.voices[i].guest == dst) dest_owner = r.voices[i].owner;
+        }
+        checkCase("the two ends report different owners", source_owner != dest_owner);
+
+        const int registered = (source_owner == dest_owner);
+        checkCase("so the routing is not registered", registered == 0);
+
+        PatchRecord rec;
+        checkCase("and no record exists for it", patch_acquire(&r, (void *)0x900, &rec) == 0);
+
+        Access a = access_r8(&r, (void *)0x900, 0);
+        checkCase("PatchAccess therefore refuses", a.alive == 0);
+        checkCase("without reading the patch", r.reads_of_guest_patch == 0);
+    }
+
+    printf("\n=== 9. same system, two racks: registration proceeds ===\n");
+    {
+        Reg r; reg_init(&r);
+        void *sys = (void *)0xA0;
+        void *src = (void *)0x100, *dst = (void *)0x200;
+        voice_add(&r, src, sys);
+        voice_add(&r, dst, sys);
+
+        void *source_owner = NULL, *dest_owner = NULL;
+        uint32_t sg = 0, dg = 0;
+        for (int i = 0; i < MAX_SLOTS; i++) {
+            if (r.voices[i].live && r.voices[i].guest == src) { source_owner = r.voices[i].owner; sg = r.voices[i].generation; }
+            if (r.voices[i].live && r.voices[i].guest == dst) { dest_owner = r.voices[i].owner; dg = r.voices[i].generation; }
+        }
+        checkCase("both ends report the same owner", source_owner == dest_owner);
+        patch_add(&r, (void *)0x900, src, sg, dst, dg, source_owner);
+
+        Access a = access_r8(&r, (void *)0x900, 0);
+        checkCase("the routing is accepted", a.alive == 1);
     }
 
     printf("\n=== summary: %d failure(s) ===\n", failures);

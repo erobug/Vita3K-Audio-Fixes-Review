@@ -75,7 +75,7 @@
 
 | 问题 | 修正 |
 |---|---|
-| 实际断言 14 项，README 写 15 | 现在 **19 项**，逐条核对 |
+| R8 版实际断言 **14 项**，README 写 15 | R9 补到 **26 项**（新增重路由与错误 handle 两节），并逐条核对。**统计口径统一为「实际 `checkCase()` 调用数，不计 helper 定义」** |
 | `patch_acquire()` 忽略 patch 地址，任意记录都能命中 | `PatchRecord` 存 key，**精确匹配**；新增「错误 handle 不解析」测试 |
 | 用整数计数「验证」C++ 析构顺序 | **删除该表述**，改为明说「真正的保证是成员声明顺序，只有静态阅读类能确认」 |
 
@@ -151,7 +151,7 @@
 
 ### 本轮测试
 
-`tests/patch_lifecycle_test.cpp` — 19 项，覆盖：
+`tests/patch_lifecycle_test.cpp` — 14 项，覆盖：
 
 1. destination rack 单独释放（R8 拒绝 / R7 错误接受）
 2. 正常存活 patch 通过

@@ -103,9 +103,9 @@ PR A 单独   → 无法运行                 ← 上游已崩溃（测试依�
 行数不同是因为清理范围不同：A 与 A+C 只重编了 `codec`/`modules` 相关目标，C 触发了全部目标。
 **这三次都是删除了 `vita3k/` 与 `tools/` 下全部 `.obj`/`.pdb`/`.lib` 后重建，配置相同
 （`ci-windows-msvc`，Release）；target 数差异来自 CMake 为每次构建求值的对象图，不代表配置差异。**
-| **PR C 单独运行** | ✅ 用户实机确认：正常启动，语音半速（基线，R8 exe `50B3A432`）|
-| **PR A + C 运行** | ✅ 用户实机确认：**语音与 BGM 全部正常**（R8 exe `6F0C4D8C`）|
-| **NGS 生命周期竞态** | ✅ **14 项 R5 + 17 项 R6 + 19 项 R8 测试通过**（`tests/`）|
+| **PR C 单独运行** | ✅ 用户实机确认：正常启动，语音半速（基线，R9 exe `1F9884FD`）|
+| **PR A + C 运行** | ✅ 用户实机确认：**语音与 BGM 全部正常**（R9 exe `5286109E`）|
+| **NGS 生命周期竞态** | ✅ **14 项 R5 + 17 项 R6 + 19 项 R8 + 26 项 R9 测试通过**（`tests/`）|
 | **NGS 生命周期门控覆盖** | ✅ **28 个入口**：19 `NgsVoiceAccess` + 5 `acquire_patch_owner` + 2 `Rack::acquire_owner` + 2 `host_state()`，均在访问 guest 数据前取 owner gate |
 | **FFmpeg MP3 输出格式** | ✅ **实测 s16p**（`tests/ffmpeg_probe.c`）|
 | **MP3 容量边界** | ✅ 三版本算式边界已测（逻辑测试，非样本解码）|
@@ -145,7 +145,7 @@ PR A 单独   → 无法运行                 ← 上游已崩溃（测试依�
 ├── tests/                         专项测试源码与运行脚本
 │   ├── lifecycle_test.cpp         生命周期竞态（14 项）
 │   ├── lifecycle_order_test.cpp   锁前窗口顺序（17 项）
-│   ├── patch_lifecycle_test.cpp   Patch 两端与所有权（19 项）
+│   ├── patch_lifecycle_test.cpp   Patch 两端与所有权（26 项）
 │   ├── ffmpeg_probe.c             FFmpeg 输出格式实测
 │   ├── mp3_frame_size_test.cpp    MP3 三版本真实码流（17 项）
 │   ├── run-lifecycle-test.bat
@@ -155,7 +155,6 @@ PR A 单独   → 无法运行                 ← 上游已崩溃（测试依�
 │   ├── README.md                  测试说明与边界声明
 │   ├── lifecycle_test.cpp         NGS 生命周期竞态（14 项）
 │   ├── ffmpeg_probe.c             FFmpeg 输出格式探测
-│   ├── run-lifecycle-test.bat
 │   └── run-ffmpeg-probe.bat
 └── src/                           本仓库不含源码树，此目录保留为空
 ```
