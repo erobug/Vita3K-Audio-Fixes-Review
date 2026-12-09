@@ -1,0 +1,266 @@
+From 42960b7a0c8a199446ffeed4ba45f51797495f4e Mon Sep 17 00:00:00 2001
+From: vita3k-fix <fix@local>
+Date: Wed, 9 Dec 2026 09:10:34 +0800
+Subject: [PATCH 4/4] ngs: serialise table access against teardown and fix
+ envelope timing
+
+Review round 3 on the host-state work.
+
+Voice::mutex() returning shared ownership kept the mutex itself alive, but did
+nothing for Voice::datas() and Rack::patch_table_for(): those still return
+references to map elements that Voice::release_host_state() erases. The
+per-voice lock does not help, because teardown does not take it and would not
+wait for it.
+
+Closed with lock order instead of more ownership: teardown already runs with
+voice_scheduler().mutex held, so every export that reaches those accessors now
+takes that mutex first (lock_ngs_for_voice in SceNgs.cpp). Scheduler before
+voice, matching VoiceScheduler::update(), so the two cannot deadlock. This
+covers sceNgsVoiceGetInfo, sceNgsVoiceInit, sceNgsVoiceSetParamsBlock and
+sceNgsVoiceSetPreset, which previously took only the per-voice lock.
+
+Removed Voice::find_mutex(). It had no callers and handed out a raw pointer with
+no owner, which is the pattern this round is removing.
+
+Envelope: a point with uMsecsToNextPoint == 0 reset fPosition to 0 and then let
+the shared accumulator add one sample to it, so the next positive-length segment
+started partway into itself and interpolated from the wrong time. Instant points
+are now consumed in a loop before the sample is produced, without touching
+fPosition, so a run of them collapses into one sample as 'instant' means.
+Reverb: noted in the code that re-tuning drops the tail in flight, which is an
+accepted approximation rather than hardware behaviour.
+---
+ vita3k/modules/SceNgsUser/SceNgs.cpp | 17 +++++++
+ vita3k/ngs/include/ngs/system.h      |  2 -
+ vita3k/ngs/src/modules/envelope.cpp  | 66 +++++++++++++++++-----------
+ vita3k/ngs/src/modules/reverb.cpp    |  6 +++
+ vita3k/ngs/src/ngs.cpp               | 27 +++++-------
+ 5 files changed, 76 insertions(+), 42 deletions(-)
+
+diff --git a/vita3k/modules/SceNgsUser/SceNgs.cpp b/vita3k/modules/SceNgsUser/SceNgs.cpp
+index 72ac4124..46e02ad2 100644
+--- a/vita3k/modules/SceNgsUser/SceNgs.cpp
++++ b/vita3k/modules/SceNgsUser/SceNgs.cpp
+@@ -694,6 +694,19 @@ static SceUInt32 ngsVoiceStateFromHLEState(const ngs::Voice *voice) {
+     return state;
+ }
+ 
++// NGS objects and their host-side tables are only guaranteed to exist while the system is not being
++// torn down. Rack/system release runs with this mutex held, so taking it here keeps the voice's
++// datas() and patch table alive for as long as they are used below -- the per-voice lock alone only
++// serialises access to the voice, it does not stop release_host_state() from erasing the tables out
++// from under the accessor's reference.
++//
++// Lock order matches VoiceScheduler::update: scheduler first, then the voice. Taking them the other
++// way round here would deadlock against it.
++static std::unique_lock<std::recursive_mutex> lock_ngs_for_voice(ngs::Voice *voice) {
++    std::unique_lock<std::recursive_mutex> scheduler_lock(voice->rack->system->voice_scheduler().mutex);
++    return scheduler_lock;
++}
++
+ EXPORT(SceInt32, sceNgsVoiceGetInfo, ngs::Voice *voice, SceNgsVoiceInfo *info) {
+     TRACY_FUNC(sceNgsVoiceGetInfo, voice, info);
+     if (!emuenv.cfg.current_config.ngs_enable)
+@@ -703,6 +716,7 @@ EXPORT(SceInt32, sceNgsVoiceGetInfo, ngs::Voice *voice, SceNgsVoiceInfo *info) {
+         return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
+     }
+ 
++    auto scheduler_lock = lock_ngs_for_voice(voice);
+     ngs::VoiceLock guard(voice);
+ 
+     info->voice_state = ngsVoiceStateFromHLEState(voice);
+@@ -832,6 +846,7 @@ EXPORT(SceInt32, sceNgsVoiceInit, ngs::Voice *voice, const SceNgsVoicePreset *pr
+     if (voice->state == ngs::VoiceState::VOICE_STATE_ACTIVE)
+         return RET_ERROR(SCE_NGS_ERROR_INVALID_STATE);
+ 
++    auto scheduler_lock = lock_ngs_for_voice(voice);
+     ngs::VoiceLock guard(voice);
+ 
+     if (init_flags == SCE_NGS_VOICE_INIT_BASE || init_flags == SCE_NGS_VOICE_INIT_ALL) {
+@@ -1121,6 +1136,7 @@ EXPORT(SceInt32, sceNgsVoiceSetParamsBlock, ngs::Voice *voice, const SceNgsModul
+     if (!voice)
+         return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
+ 
++    auto scheduler_lock = lock_ngs_for_voice(voice);
+     ngs::VoiceLock guard(voice);
+ 
+     const SceInt32 num_errors = voice->parse_params_block(emuenv.mem, header, size);
+@@ -1142,6 +1158,7 @@ EXPORT(SceInt32, sceNgsVoiceSetPreset, ngs::Voice *voice, const SceNgsVoicePrese
+     if (!voice || !preset)
+         return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
+ 
++    auto scheduler_lock = lock_ngs_for_voice(voice);
+     ngs::VoiceLock guard(voice);
+     if (!voice->set_preset(emuenv.mem, preset))
+         return RET_ERROR(SCE_NGS_ERROR);
+diff --git a/vita3k/ngs/include/ngs/system.h b/vita3k/ngs/include/ngs/system.h
+index 6263aef2..15920b0f 100644
+--- a/vita3k/ngs/include/ngs/system.h
++++ b/vita3k/ngs/include/ngs/system.h
+@@ -308,8 +308,6 @@ struct Voice {
+      */
+     std::shared_ptr<std::mutex> mutex();
+ 
+-    /// The same object as mutex(), for callers that want to check for absence.
+-    std::mutex *find_mutex();
+ 
+     /**
+      * @brief Input queues for this voice.
+diff --git a/vita3k/ngs/src/modules/envelope.cpp b/vita3k/ngs/src/modules/envelope.cpp
+index 660515a0..59f6a4d9 100644
+--- a/vita3k/ngs/src/modules/envelope.cpp
++++ b/vita3k/ngs/src/modules/envelope.cpp
+@@ -91,6 +91,44 @@ bool EnvelopeModule::process(KernelState &kern, const MemState &mem, const SceUI
+     const float ms_per_sample = 1000.0f / static_cast<float>(sample_rate);
+ 
+     for (int32_t i = 0; i < granularity; ++i) {
++        // Consume any zero-length points before producing this sample's amplitude.
++        //
++        // A point with uMsecsToNextPoint == 0 is an instant jump: it contributes no time, so it
++        // completes before the sample it precedes, and a run of them all complete in the same sample.
++        // Doing this in a loop (rather than once per sample) is what makes a run of instant points
++        // collapse instead of taking one sample each.
++        //
++        // Handled before the shared time accumulator below, and it does not touch fPosition. The
++        // earlier version set fPosition = 0 and then let the accumulator add one sample to it, so the
++        // next positive-length segment started partway into itself and interpolated from the wrong
++        // time.
++        bool at_rest = false;
++        while (!state->nReleasing) {
++            const SceNgsEnvelopePoint &instant = params->envelopePoints[state->nCurrentPoint];
++            if (instant.uMsecsToNextPoint > 0)
++                break;
++
++            state->fCurrentHeight = instant.fAmplitude;
++
++            const int32_t next = state->nCurrentPoint + 1;
++            if (next < num_points) {
++                state->nCurrentPoint = next;
++                continue; // maybe another instant point follows
++            }
++
++            if (params->nLoopEnd > 0 && params->uLoopStart < params->uNumPoints
++                && static_cast<int32_t>(params->uLoopStart) != state->nCurrentPoint) {
++                state->nCurrentPoint = static_cast<int32_t>(params->uLoopStart);
++                continue;
++            }
++
++            // Last point with no loop: hold this amplitude. fPosition stays at 0 so the resting state
++            // is the same one a positive-length final segment ends in.
++            state->fPosition = 0.0f;
++            at_rest = true;
++            break;
++        }
++
+         const SceNgsEnvelopePoint &point = params->envelopePoints[state->nCurrentPoint];
+         const float segment_len = static_cast<float>(point.uMsecsToNextPoint);
+         const float target = point.fAmplitude;
+@@ -100,30 +138,8 @@ bool EnvelopeModule::process(KernelState &kern, const MemState &mem, const SceUI
+             const float step = ms_per_sample / static_cast<float>(params->uReleaseMsecs);
+             state->fReleaseScale = std::max(0.0f, state->fReleaseScale - step);
+             height = state->fCurrentHeight * state->fReleaseScale;
+-        } else if (segment_len <= 0.0f) {
+-            // A zero-length segment is an instant jump, so this sample takes the target amplitude
+-            // and the point list advances straight away.
+-            //
+-            // The advance has to happen here rather than in the shared block below, which is guarded
+-            // by `segment_len > 0.0f`. Without it a title that marks a point with uMsecsToNextPoint
+-            // == 0 would latch onto that point forever: nCurrentPoint never moved, so the envelope
+-            // stayed frozen at that amplitude for the rest of the voice instead of continuing to the
+-            // next point. Advancing here makes a run of zero-length points complete in the same
+-            // sample, which is what "instant" means.
+-            state->fCurrentHeight = target;
+-            state->fPosition = 0.0f;
++        } else if (at_rest) {
+             height = state->fCurrentHeight;
+-
+-            if (!state->nReleasing) {
+-                const int32_t next = state->nCurrentPoint + 1;
+-                if (next < num_points) {
+-                    state->nCurrentPoint = next;
+-                } else if (params->nLoopEnd > 0 && params->uLoopStart < params->uNumPoints) {
+-                    state->nCurrentPoint = static_cast<int32_t>(params->uLoopStart);
+-                }
+-                // With no loop and the last point reached, nCurrentPoint stays on that point and the
+-                // amplitude holds -- the same resting state the positive-length path ends in.
+-            }
+         } else {
+             const float t = state->fPosition / segment_len;
+             height = interpolate(state->fCurrentHeight, target, t, point.eCurveType);
+@@ -132,9 +148,9 @@ bool EnvelopeModule::process(KernelState &kern, const MemState &mem, const SceUI
+         samples[i * 2] *= height;
+         samples[i * 2 + 1] *= height;
+ 
+-        if (!state->nReleasing) {
++        if (!state->nReleasing && !at_rest) {
+             state->fPosition += ms_per_sample;
+-            if (segment_len > 0.0f && state->fPosition >= segment_len) {
++            if (state->fPosition >= segment_len) {
+                 state->fCurrentHeight = target;
+                 state->fPosition -= segment_len;
+ 
+diff --git a/vita3k/ngs/src/modules/reverb.cpp b/vita3k/ngs/src/modules/reverb.cpp
+index 682f9628..78c1e0b4 100644
+--- a/vita3k/ngs/src/modules/reverb.cpp
++++ b/vita3k/ngs/src/modules/reverb.cpp
+@@ -183,6 +183,12 @@ bool ReverbModule::process(KernelState &kern, const MemState &mem, const SceUID
+         || state->decay != desired_decay || state->diffusion != desired_diffusion) {
+         // Re-tuning reallocates every delay line. The vectors are constructed members here, so
+         // assign() is well defined -- unlike memset-ing the whole object as before.
++        //
++        // This also clears the reverb tail in flight: the buffers are reallocated and zero-filled, so
++        // whatever was still ringing from the old tuning is dropped rather than carried into the new
++        // one. That is a deliberate approximation, not how the hardware would behave -- it accepts a
++        // small discontinuity when a title retunes mid-note in exchange for never mixing two tunings
++        // in one tail.
+         state->sample_rate = sample_rate;
+         state->decay = desired_decay;
+         state->diffusion = desired_diffusion;
+diff --git a/vita3k/ngs/src/ngs.cpp b/vita3k/ngs/src/ngs.cpp
+index c98c1e05..21de0163 100644
+--- a/vita3k/ngs/src/ngs.cpp
++++ b/vita3k/ngs/src/ngs.cpp
+@@ -75,14 +75,18 @@ using HostKey = uintptr_t;
+ //
+ // What remains for the functions below (Voice::datas(), Rack::patch_table_for(), System::racks(),
+ // System::voice_scheduler()) is rule 1: they return a reference to a map element that
+-// Voice::release_host_state() / System::release_host_state() can erase. The audit in
+-// PR_AC_DELIVERY_FINAL.md walks every entry point that reaches them. The short version: most NGS
+-// exports take only the per-voice mutex (sceNgsVoiceGetInfo, sceNgsVoiceInit,
+-// sceNgsVoiceSetParamsBlock, sceNgsVoiceSetPreset), so they do NOT hold voice_scheduler().mutex and
+-// could in principle overlap a teardown. Teardown only runs when the guest releases the rack or
+-// system, and the guest cannot be inside those exports at the same moment on the same object, so
+-// the erasure cannot interleave with the use today. That is an argument about guest behaviour, not
+-// about a lock, and it is the part a reviewer should check hardest.
++// Voice::release_host_state() / System::release_host_state() can erase.
++//
++// That is handled by lock order, not by ownership. Teardown runs with voice_scheduler().mutex held
++// (see sceNgsRackRelease and sceNgsSystemRelease), and every export that reaches these accessors now
++// takes that same mutex first -- see lock_ngs_for_voice() in SceNgs.cpp. So an accessor's reference
++// stays valid for the whole call: the erase cannot run while it is held.
++//
++// The per-voice lock is not enough on its own; that was the earlier gap. It serialises access *to
++// the voice*, but Voice::release_host_state() does not take it and would not wait for it anyway.
++//
++// Lock order is scheduler mutex, then voice mutex, matching VoiceScheduler::update(). Reversing it
++// anywhere would deadlock against the update loop.
+ std::unordered_map<HostKey, Rack::PatchTable> patch_tables;
+ std::unordered_map<HostKey, std::shared_ptr<std::mutex>> voice_mutexes;
+ std::unordered_map<HostKey, std::vector<ModuleData>> voice_datas;
+@@ -165,13 +169,6 @@ std::shared_ptr<std::mutex> Voice::mutex() {
+     return slot;
+ }
+ 
+-std::mutex *Voice::find_mutex() {
+-    const auto k = key_of(this);
+-    const std::lock_guard<std::mutex> guard(host_tables_mutex);
+-    auto it = voice_mutexes.find(k);
+-    return it == voice_mutexes.end() ? nullptr : it->second.get();
+-}
+-
+ Voice::ModuleDatas &Voice::datas() {
+     const auto k = key_of(this);
+     const std::lock_guard<std::mutex> guard(host_tables_mutex);
+-- 
+2.56.0.windows.2
+

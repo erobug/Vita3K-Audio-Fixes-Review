@@ -1,0 +1,632 @@
+From ecdc0521ddaf5060f7b89020022f320eb09cc52e Mon Sep 17 00:00:00 2001
+From: vita3k-fix <fix@local>
+Date: Wed, 9 Dec 2026 05:56:24 +0800
+Subject: [PATCH 1/3] codec: bound decoder output and drain only what can be
+ drained
+
+HE-AAC streams with SBR decode to twice the sample rate of their core
+stream. The decoder is created from the core-stream parameters, but after
+decoding libavcodec may report a channel layout twice the size of the one
+the resampler is configured to emit. DecoderQuery::CHANNELS read that
+layout, so the guest was told a frame occupied twice the bytes that were
+actually written and advanced its read pointer past unwritten data. The
+voice then played at half speed, stuttered, and lost the tail of each
+line. Only the reported length was wrong; the decoded samples are left
+exactly as libavcodec produced them.
+
+The AAC decoder now reports the layout and rate its resampler was
+configured for, rebuilds that resampler when a frame arrives with a
+different channel count, accounts for the sample frames swr_convert()
+actually returned, and hands the caller's remaining capacity down as a
+hard output bound. Callers drain buffered resampler output after each
+packet, which is what had been truncating a voice after its opening
+syllables.
+
+Draining is gated on a new has_drainable_output() query. The other
+decoders return their whole result from one receive() and keep returning
+the same buffer until the next send(), so draining them would duplicate
+output; MP3 additionally reports 'no frame available' by returning false,
+which a loop would turn into an API failure for a normal end of data.
+The loop also stops when a call both writes nothing and leaves the
+decoder no more drainable than it was before, so a pending frame that
+does not fit the remaining space cannot spin it.
+
+output_capacity is now a contract every audio decoder honours rather than
+a field only AAC read: ATRAC9 and MP3 refuse to write a result that does
+not fit instead of overrunning the guest buffer and leaving the caller to
+truncate a counter after the write had already happened. MP3's interleaved
+write also computed its byte offset from both the sample index and the
+channel count, which walked past the frame after the first row; it now uses
+the interleaved stride.
+
+frame_feedable is cleared only after a swr_convert() call actually ran and
+succeeded. Clearing it before the capacity check discarded the frame
+whenever no output space was available, because the convert never happened
+and the next send() unrefs the frame. A successful conversion that emits
+zero frames still consumed the input, so it clears the flag too.
+
+flush() checks whether rebuilding the resampler succeeded and says so when
+it did not, instead of assuming the backlog was dropped. A failed rebuild
+keeps the old context, so the decoder stays usable but may still carry
+audio from the stream that was just cleared; the design note now states
+that instead of promising a guaranteed reset.
+---
+ vita3k/codec/include/codec/state.h            |  98 ++++++++
+ vita3k/codec/src/aac.cpp                      | 216 ++++++++++++++++--
+ vita3k/codec/src/atrac9.cpp                   |   9 +-
+ vita3k/codec/src/mp3.cpp                      |  20 +-
+ .../modules/SceAudiodec/SceAudiodecUser.cpp   |  88 ++++++-
+ 5 files changed, 400 insertions(+), 31 deletions(-)
+
+diff --git a/vita3k/codec/include/codec/state.h b/vita3k/codec/include/codec/state.h
+index 99c0ea25..a83b4203 100644
+--- a/vita3k/codec/include/codec/state.h
++++ b/vita3k/codec/include/codec/state.h
+@@ -74,8 +74,56 @@ struct DecoderState {
+ 
+     std::mutex codec_mutex;
+ 
++    /**
++     * @brief Bytes the caller's output buffer can still take, UINT32_MAX meaning "no limit".
++     *
++     * This is a hard bound on one receive() call, in bytes, and every audio decoder that
++     * decode_audio_frames() can create must honour it: a decoder that writes first and reports
++     * afterwards cannot be made safe by the caller truncating its own counter, because the
++     * overrun has already happened by then.
++     *
++     * What a decoder does when the whole result does not fit is its own choice, and the two
++     * behaviours have to be distinguished by has_drainable_output():
++     *
++     *  - A drainable decoder (AAC) writes only what fits and keeps the rest buffered, so the
++     *    caller can collect it with another receive().
++     *  - A non-drainable decoder delivers its result in one call and cannot hold anything back,
++     *    so its caller must size the buffer for one whole result before calling it. Passing a
++     *    smaller capacity to such a decoder is a caller error; the decoder writes nothing and
++     *    reports zero samples rather than overrunning.
++     *
++     * The caller owns the field and restores UINT32_MAX after its loop, so a limit cannot leak
++     * into whatever drives the decoder next.
++     */
++    uint32_t output_capacity = UINT32_MAX;
++
+     virtual uint32_t get(DecoderQuery query);
+ 
++    /**
++     * @brief Whether receive() can be called again to collect more of the current packet.
++     *
++     * Most decoders produce their whole result from one receive() and keep returning the same
++     * buffer until the next send(); calling them a second time would duplicate that output. A
++     * decoder whose resampler buffers a backlog can hand it out across several calls and reports
++     * true here.
++     *
++     * This answers whether another call is meaningful, not whether it will produce anything: the
++     * caller must still stop when receive() reports zero samples, since a decoder can hold a
++     * pending frame that does not fit the remaining space.
++     */
++    virtual bool has_drainable_output() const { return false; }
++
++    /**
++     * @brief Whether a result of @p bytes may be written under the current capacity.
++     *
++     * Non-drainable decoders cannot hold part of a result back, so the only safe answer when the
++     * result does not fit is to write nothing. This keeps that check in one place instead of
++     * letting each decoder repeat a comparison that is easy to forget.
++     */
++    bool fits_output_capacity(size_t bytes) const {
++        return output_capacity == UINT32_MAX || bytes <= output_capacity;
++    }
++
+     virtual void flush();
+     virtual bool send(const uint8_t *data, uint32_t size) = 0;
+     virtual bool receive(uint8_t *data, DecoderSize *size = nullptr) = 0;
+@@ -243,12 +291,62 @@ struct AacDecoderState : public DecoderState {
+     SwrContext *swr = nullptr;
+     AVFrame *frame;
+     uint32_t es_size_used;
++    /// Channel count swr was configured to emit (the guest's declared layout).
++    uint32_t out_channels = 1;
++
++    /// Sample rate swr was configured to emit.
++    int out_sample_rate = 48000;
++
++    /**
++     * @brief Channel count swr is currently configured to *read*.
++     *
++     * The decoded frame's layout is not fixed: an HE-AAC/SBR stream switches the decoder to twice
++     * the declared channels. swr has to be told the layout the frame really has, otherwise it
++     * reads only some of the planes and silently drops the rest. Kept separately from
++     * @ref out_channels because the two serve different sides of the conversion.
++     */
++    uint32_t swr_in_channels = 0;
++
++
++    /**
++     * @brief Whether the current decoded frame still has to be handed to the resampler.
++     *
++     * Each packet's frame is fed exactly once. Feeding it again would duplicate audio; skipping it
++     * would lose the packet. swr buffers whatever its output side cannot take, so the frame is
++     * always supplied in full.
++     */
++    bool frame_feedable = false;
++
+     uint32_t get(DecoderQuery query) override;
+ 
+     bool send(const uint8_t *data, uint32_t size) override;
+     bool receive(uint8_t *data, DecoderSize *size) override;
+     uint32_t get_es_size() override;
+ 
++    /// The resampler can hold audio back, so one receive() need not empty it.
++    bool has_drainable_output() const override;
++
++    /**
++     * @brief Point swr at the layout the decoded frame really has, and at the guest's output.
++     *
++     * Called whenever the frame's layout differs from what swr currently reads. The output side is
++     * pinned to @ref out_channels so the byte count the caller computes from get(CHANNELS) always
++     * matches what is actually written; the input side follows the frame so no plane is ignored.
++     *
++     * @param in_channels Channel count of the frame about to be fed.
++     */
++    bool configure_resampler(uint32_t in_channels);
++
++    /**
++     * @brief Drop all decoded but not yet delivered audio, and reset the codec.
++     *
++     * Overriding this matters because the resampler keeps a backlog of its own: the base class
++     * only flushes libavcodec, which would leave those samples behind. After ClearContext the
++     * decoder is reused for a different stream, and stale audio from the previous one must not
++     * leak into it.
++     */
++    void flush() override;
++
+     explicit AacDecoderState(uint32_t sample_rate, uint32_t channels);
+     ~AacDecoderState() override;
+ };
+diff --git a/vita3k/codec/src/aac.cpp b/vita3k/codec/src/aac.cpp
+index ba2364a7..35a8ef49 100644
+--- a/vita3k/codec/src/aac.cpp
++++ b/vita3k/codec/src/aac.cpp
+@@ -30,7 +30,11 @@ extern "C" {
+ 
+ #include <util/log.h>
+ 
+-AacDecoderState::AacDecoderState(uint32_t sample_rate, uint32_t channels) {
++#include <atomic>
++
++AacDecoderState::AacDecoderState(uint32_t sample_rate, uint32_t channels)
++    : out_channels(channels)
++    , out_sample_rate(static_cast<int>(sample_rate)) {
+     codec = avcodec_find_decoder(AV_CODEC_ID_AAC);
+     assert(codec);
+ 
+@@ -47,14 +51,53 @@ AacDecoderState::AacDecoderState(uint32_t sample_rate, uint32_t channels) {
+     assert(err == 0);
+ 
+     swr = nullptr;
+-    int ret = swr_alloc_set_opts2(&swr,
+-        &context->ch_layout, AV_SAMPLE_FMT_S16, sample_rate,
+-        &context->ch_layout, AV_SAMPLE_FMT_FLTP, sample_rate,
++
++    // Configure the resampler for the layout and rate the stream starts with. receive() reconfigures
++    // it if the decoder later reports different ones (HE-AAC/SBR doubles both).
++    if (!configure_resampler(channels))
++        LOG_WARN("AAC resampler initial configuration failed.");
++}
++
++bool AacDecoderState::configure_resampler(uint32_t in_channels) {
++    if (in_channels == 0 || out_channels == 0 || out_sample_rate <= 0)
++        return false;
++
++    AVChannelLayout in_layout{};
++    AVChannelLayout out_layout{};
++    av_channel_layout_default(&in_layout, static_cast<int>(in_channels));
++    av_channel_layout_default(&out_layout, static_cast<int>(out_channels));
++
++    SwrContext *fresh = nullptr;
++    // Both sides use out_sample_rate. The decoder hands over whole frames already at the rate
++    // the guest declared, so no rate conversion is wanted here: telling swr that SBR frames
++    // arrive at a higher rate would make it halve the sample count and play twice as fast.
++    // What SBR does change is the channel count, which the input layout above follows.
++    const int alloc_ret = swr_alloc_set_opts2(&fresh,
++        &out_layout, AV_SAMPLE_FMT_S16, out_sample_rate,
++        &in_layout, AV_SAMPLE_FMT_FLTP, out_sample_rate,
+         0, nullptr);
+-    assert(ret == 0);
+ 
+-    ret = swr_init(swr);
+-    assert(ret == 0);
++    av_channel_layout_uninit(&in_layout);
++    av_channel_layout_uninit(&out_layout);
++
++    if (alloc_ret < 0 || !fresh) {
++        LOG_WARN("AAC resampler allocation failed: {}.", log_hex(static_cast<uint32_t>(alloc_ret)));
++        return false;
++    }
++
++    const int init_ret = swr_init(fresh);
++    if (init_ret < 0) {
++        LOG_WARN("AAC resampler init failed: {}.", log_hex(static_cast<uint32_t>(init_ret)));
++        swr_free(&fresh);
++        return false;
++    }
++
++    // Swap in the new context only once it is usable, so a failure leaves the old one working.
++    swr_free(&swr);
++    swr = fresh;
++    swr_in_channels = in_channels;
++
++    return true;
+ }
+ 
+ AacDecoderState::~AacDecoderState() {
+@@ -64,7 +107,12 @@ AacDecoderState::~AacDecoderState() {
+ 
+ uint32_t AacDecoderState::get(DecoderQuery query) {
+     switch (query) {
+-    case DecoderQuery::CHANNELS: return context->ch_layout.nb_channels;
++    // Report the layout swr actually emits, not the layout libavcodec decoded to. swr was
++    // configured from the guest's declared layout when the decoder was created, and it keeps
++    // that layout even after a HE-AAC/SBR stream switches the decoder context to twice the
++    // channels. Answering with context->ch_layout made the caller size the PCM it received as
++    // twice the bytes that were really written, so its read pointer ran ahead of the data.
++    case DecoderQuery::CHANNELS: return out_channels;
+     case DecoderQuery::BIT_RATE: return context->bit_rate;
+     case DecoderQuery::SAMPLE_RATE: return context->sample_rate;
+     default:
+@@ -78,13 +126,14 @@ bool AacDecoderState::send(const uint8_t *data, uint32_t size) {
+     packet->size = size;
+ 
+     av_frame_unref(frame);
++    frame_feedable = false;
+ 
+     const FFCodec *ff_codec = ffcodec(codec);
+-    int got_frame;
+-    int len = ff_codec->cb.decode(context, frame, &got_frame, packet);
+-    assert(got_frame);
++    int got_frame = 0;
++    const int len = ff_codec->cb.decode(context, frame, &got_frame, packet);
+ 
+     av_packet_free(&packet);
++
+     if (len < 0) {
+         LOG_WARN("Error sending Aac packet: {}.", codec_error_name(len));
+         return false;
+@@ -92,22 +141,157 @@ bool AacDecoderState::send(const uint8_t *data, uint32_t size) {
+ 
+     es_size_used = static_cast<uint32_t>(len);
+ 
++    // The decoder consumed the packet but produced no frame. That is not a valid frame to hand
++    // to receive(): doing so would push whatever the AVFrame still holds. Report success so the
++    // caller advances the ES pointer, but leave frame_feedable false so receive() has nothing
++    // to convert.
++    if (!got_frame || frame->nb_samples <= 0) {
++        LOG_WARN_ONCE("AAC packet produced no frame (len={}, got_frame={}).", len, got_frame);
++        return true;
++    }
++
++    // A complete frame is available for the next receive().
++    frame_feedable = true;
++
++    // HE-AAC/SBR makes the decoder report twice the channels and twice the sample rate it started
++    // with. swr must be told both, otherwise it reads only the first plane and quietly discards the
++    // rest, and it emits one output sample per input sample so the audio comes out twice as long.
++    // The output side stays pinned to the guest's declared layout and rate either way.
++    const uint32_t in_channels = static_cast<uint32_t>(frame->ch_layout.nb_channels);
++    if (in_channels > 0 && in_channels != swr_in_channels) {
++        if (!configure_resampler(in_channels)) {
++            // Keep the frame. Whatever swr already holds is still valid for the old layout, and
++            // dropping the packet would be a bigger loss than converting it with the old setup.
++            LOG_WARN_ONCE("AAC layout changed to {} channel(s); resampler stays at {}.",
++                in_channels, swr_in_channels);
++        }
++    }
++
+     return true;
+ }
+ 
++void AacDecoderState::flush() {
++    DecoderState::flush();
++
++    // libavcodec is now reset, but the resampler still holds samples decoded from the previous
++    // stream. Rebuilding it drops that backlog and returns it to the guest's declared layout, so
++    // the next stream starts from a known state instead of inheriting the previous one's channel
++    // count.
++    //
++    // A failed rebuild leaves the old context, and therefore the stale audio, in place. That is
++    // reported rather than silently assumed to have worked: the decoder stays usable, but its
++    // next output may carry audio from the stream that was just cleared. Neither the rate nor the
++    // output layout is changed here -- configure_resampler() derives both from the guest's
++    // declaration, and SBR only widens the input side.
++    if (!configure_resampler(out_channels))
++        LOG_WARN("AAC resampler reset failed; stale audio may carry over.");
++
++    frame_feedable = false;
++    av_frame_unref(frame);
++}
++
++bool AacDecoderState::has_drainable_output() const {
++    if (frame_feedable)
++        return true;
++    if (!swr)
++        return false;
++    // swr_get_delay() expresses the delay in units of the given base, so the base has to be a rate
++    // the resampler actually converts between. configure_resampler() builds every context with
++    // out_sample_rate on both sides, so that is the right base; using context->sample_rate would
++    // be wrong, because an HE-AAC/SBR stream can make libavcodec report a different rate than the
++    // one the guest declared.
++    const int base = out_sample_rate > 0 ? out_sample_rate : 48000;
++    return swr_get_delay(swr, base) > 0;
++}
++
+ bool AacDecoderState::receive(uint8_t *data, DecoderSize *size) {
+-    assert(frame->format == AV_SAMPLE_FMT_FLTP);
++    // swr_convert's out_count counts sample *frames* (one sample per channel), not interleaved
++    // bytes, so the bytes a frame occupies are frames * channels * sizeof(int16_t).
++    const uint32_t channels = out_channels ? out_channels : 1;
++    const uint32_t bytes_per_frame = sizeof(int16_t) * channels;
++
++    // A feedable frame is the only case where the AVFrame describes real audio. send() calls
++    // av_frame_unref() before decoding, which resets format to -1, so the assertion below belongs
++    // inside this branch -- check it unconditionally and a perfectly normal drain call (no new
++    // frame, waiting for the resampler's backlog) would trip it in a debug build.
++    const bool has_frame = frame_feedable && frame->nb_samples > 0;
++    if (has_frame) {
++        assert(frame->format == AV_SAMPLE_FMT_FLTP);
++    }
++
++    const uint32_t frame_frames = has_frame ? static_cast<uint32_t>(frame->nb_samples) : 0;
++
++    // How many sample frames the caller's buffer can take. This limits only the output side, and
++    // it must NOT be clamped to this frame's own length: when the resampler still holds audio from
++    // earlier frames it can legitimately produce more than one frame in a single call. Clamping to
++    // frame_frames there left the backlog un-drainable, so a voice played only its opening.
++    uint32_t fits;
++    if (output_capacity == UINT32_MAX) {
++        // Unknown capacity: allow the frame plus whatever is already queued. The base rate must
++        // match what swr was configured with; see has_drainable_output().
++        const int base = out_sample_rate > 0 ? out_sample_rate : 48000;
++        const int64_t pending = swr_get_delay(swr, base);
++        const uint32_t pending_frames = pending > 0
++            ? static_cast<uint32_t>(std::min<int64_t>(pending, INT32_MAX))
++            : 0;
++        fits = frame_frames + pending_frames + 0x100;
++        // Saturate rather than wrap: swr_convert() takes an int out_count.
++        fits = std::min<uint32_t>(fits, INT32_MAX);
++    } else {
++        fits = bytes_per_frame ? (output_capacity / bytes_per_frame) : 0;
++        fits = std::min<uint32_t>(fits, INT32_MAX);
++    }
++
++    uint32_t produced = 0;
++    bool ok = true;
+ 
+     if (data) {
+-        int ret = swr_convert(swr, &data, frame->nb_samples, const_cast<const uint8_t **>(frame->extended_data), frame->nb_samples);
+-        assert(ret >= 0);
++        // swr_convert's in_count and out_count are independent: supplying more input than the
++        // output can take makes the resampler buffer the remainder and return it later. So the
++        // *whole* frame is handed over every time -- reducing in_count to match out_count would
++        // silently drop the tail, because the next send() replaces the frame.
++        //
++        // A null input with in_count 0 asks the resampler to emit what it still holds. That is how
++        // the tail of a stream is drained once no more packets arrive.
++        const uint8_t **input = nullptr;
++        int input_frames = 0;
++        if (has_frame) {
++            input = const_cast<const uint8_t **>(frame->extended_data);
++            input_frames = static_cast<int>(frame_frames);
++        }
++
++        if (fits > 0) {
++            const int converted = swr_convert(swr, &data, static_cast<int>(fits), input, input_frames);
++            if (converted < 0) {
++                // A real conversion failure. Report it rather than returning "no more audio",
++                // which the caller cannot tell apart from a normal end of data.
++                LOG_WARN("AAC resample failed: {}.", log_hex(static_cast<uint32_t>(converted)));
++                ok = false;
++            } else {
++                // The frame has been handed to the resampler, so it must not be fed again. The
++                // decision is whether the call ran, not how many samples came out: a successful
++                // conversion of zero frames still took the input, and swr keeps it.
++                //
++                // Clearing this before the convert dropped the frame entirely whenever no output
++                // space was available, because the convert never ran and the next send() then
++                // unrefs the frame.
++                if (has_frame)
++                    frame_feedable = false;
++                produced = static_cast<uint32_t>(converted);
++            }
++        }
++    }
++    else if (size) {
++        // Query path: report the frame's own sample count without consuming it.
++        produced = frame_frames;
+     }
+ 
+     if (size) {
+-        size->samples = frame->nb_samples;
++        size->samples = produced;
+     }
+ 
+-    return true;
++
++    return ok;
+ }
+ 
+ uint32_t AacDecoderState::get_es_size() {
+diff --git a/vita3k/codec/src/atrac9.cpp b/vita3k/codec/src/atrac9.cpp
+index cea885af..310ef20e 100644
+--- a/vita3k/codec/src/atrac9.cpp
++++ b/vita3k/codec/src/atrac9.cpp
+@@ -113,8 +113,13 @@ bool Atrac9DecoderState::send(const uint8_t *data, uint32_t size) {
+ bool Atrac9DecoderState::receive(uint8_t *data, DecoderSize *size) {
+     Atrac9CodecInfo *info = static_cast<Atrac9CodecInfo *>(atrac9_info);
+ 
+-    if (data) {
+-        memcpy(data, result.data(), info->frameSamples * info->channels * sizeof(uint16_t));
++    const size_t produced = static_cast<size_t>(info->frameSamples) * info->channels * sizeof(uint16_t);
++
++    // ATRAC9 always hands out one whole frame and cannot keep part of it back, so a capacity that
++    // is too small has to produce nothing rather than a truncated copy. The caller sizes the
++    // buffer for a frame, so this only fires on a caller error.
++    if (data && fits_output_capacity(produced)) {
++        memcpy(data, result.data(), produced);
+     }
+ 
+     if (size) {
+diff --git a/vita3k/codec/src/mp3.cpp b/vita3k/codec/src/mp3.cpp
+index d66bed0f..37833649 100644
+--- a/vita3k/codec/src/mp3.cpp
++++ b/vita3k/codec/src/mp3.cpp
+@@ -26,6 +26,7 @@ extern "C" {
+ #include <util/log.h>
+ 
+ #include <cassert>
++#include <cstring>
+ 
+ // Code from https://hydrogenaud.io/index.php?topic=85125.0, author: SirNickity
+ 
+@@ -167,11 +168,20 @@ bool Mp3DecoderState::receive(uint8_t *data, DecoderSize *size) {
+ 
+     if (data) {
+         int data_size = av_get_bytes_per_sample(context->sample_fmt);
+-
+-        for (int i = 0; i < frame->nb_samples; i++) {
+-            for (int ch = 0; ch < context->ch_layout.nb_channels; ch++) {
+-                for (int j = 0; j < data_size; j++) {
+-                    data[((data_size + context->ch_layout.nb_channels) * i) + (ch * context->ch_layout.nb_channels) + j] = frame->data[ch][data_size * i + j];
++        const int channels = context->ch_layout.nb_channels;
++        const size_t produced = static_cast<size_t>(frame->nb_samples) * channels * data_size;
++
++        // MP3 delivers one frame per call and cannot hold it back, so a capacity too small for the
++        // frame writes nothing. The frame has already been taken from the decoder at this point,
++        // which is why the caller sizes its buffer for a whole frame.
++        if (fits_output_capacity(produced)) {
++            for (int i = 0; i < frame->nb_samples; i++) {
++                for (int ch = 0; ch < channels; ch++) {
++                    // Interleaved output layout: sample i of channel ch sits at
++                    // (i * channels + ch) * data_size. The previous stride mixed i and ch into the
++                    // byte offset, which walked past the frame for every row after the first.
++                    std::memcpy(data + (static_cast<size_t>(i) * channels + ch) * data_size,
++                        frame->data[ch] + static_cast<size_t>(data_size) * i, data_size);
+                 }
+             }
+         }
+diff --git a/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp b/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
+index df04e0f6..9e51eca8 100644
+--- a/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
++++ b/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
+@@ -264,23 +264,91 @@ static int decode_audio_frames(EmuEnvState &emuenv, const char *export_name, Sce
+     ctrl->pcm_size_given = 0;
+ 
+     for (uint32_t frame = 0; frame < nb_frames; frame++) {
+-        DecoderSize size;
+-        if (!decoder->send(es_data, ctrl->es_size_max)
+-            || !decoder->receive(pcm_data, &size)) {
+-            return RET_ERROR(SCE_AUDIODEC_ERROR_API_FAIL);
++        // Guest buffer already full: nothing can be written this round.
++        if (ctrl->pcm_size_given >= ctrl->pcm_size_max)
++            break;
++
++        // Whatever is left cannot hold another PCM sample frame. Sending a packet now would make
++        // the decoder discard the frame it decoded from the previous one, because send() unrefs
++        // the AVFrame before decoding. Stop and let the guest return with room; no ES has been
++        // consumed for this iteration.
++        {
++            const uint32_t channels = decoder->get(DecoderQuery::CHANNELS);
++            const uint32_t bytes_per_frame = channels * sizeof(int16_t);
++            if (bytes_per_frame != 0
++                && (ctrl->pcm_size_max - ctrl->pcm_size_given) < bytes_per_frame)
++                break;
+         }
+ 
++        if (!decoder->send(es_data, ctrl->es_size_max))
++            return RET_ERROR(SCE_AUDIODEC_ERROR_API_FAIL);
++
+         uint32_t es_size_used = std::min(decoder->get_es_size(), ctrl->es_size_max);
+         assert(es_size_used <= ctrl->es_size_max);
+         ctrl->es_size_used += es_size_used;
+         es_data += es_size_used;
+ 
+-        uint32_t pcm_size_given = size.samples * decoder->get(DecoderQuery::CHANNELS) * sizeof(int16_t);
+-        assert(pcm_size_given <= ctrl->pcm_size_max);
+-        ctrl->pcm_size_given += pcm_size_given;
+-        pcm_data += pcm_size_given;
++        // Take everything this packet produced. A decoder whose resampler holds a backlog hands it
++        // out across several receive() calls, and delivering just one chunk per call is what
++        // truncated a voice after its opening syllables.
++        //
++        // Only decoders that say they can hand out more than one chunk are drained. The others
++        // return their whole result from a single receive() and keep returning the same buffer
++        // until the next send(), so calling them again would duplicate output; MP3 additionally
++        // signals "no frame available" by returning false, which a loop would turn into an API
++        // failure for a perfectly normal end of data.
++        const bool can_drain = decoder->has_drainable_output();
++        for (;;) {
++            const uint32_t remaining = (ctrl->pcm_size_given < ctrl->pcm_size_max)
++                ? ctrl->pcm_size_max - ctrl->pcm_size_given
++                : 0;
++            if (remaining == 0)
++                break;
++
++            // Snapshot what decides "did this call make progress" before it runs. A successful
++            // swr_convert() can consume its input frame and still emit no samples, so zero output
++            // on its own does not mean the decoder is stuck; the flag and the backlog have to be
++            // compared as well.
++            const bool drainable_before = decoder->has_drainable_output();
++
++            decoder->output_capacity = remaining;
++
++            DecoderSize size;
++            if (!decoder->receive(pcm_data, &size))
++                return RET_ERROR(SCE_AUDIODEC_ERROR_API_FAIL);
++
++            const bool drainable_after = decoder->has_drainable_output();
++
++            // Nothing written and nothing consumed: repeating the call cannot change anything, so
++            // stop instead of spinning. This is also the exit for a decoder that holds a pending
++            // frame which does not fit the remaining space.
++            if (size.samples == 0 && drainable_after == drainable_before)
++                break;
++
++            if (size.samples > 0) {
++                const uint32_t channels = decoder->get(DecoderQuery::CHANNELS);
++                uint32_t pcm_size_given = size.samples * channels * sizeof(int16_t);
++
++                if (pcm_size_given > remaining)
++                    pcm_size_given = remaining;
++
++                ctrl->pcm_size_given += pcm_size_given;
++                pcm_data += pcm_size_given;
++            }
++
++            // A decoder that cannot drain settles after one call. One that can keeps going while it
++            // reports more to give or made progress above.
++            if (!can_drain)
++                break;
++            if (!drainable_after)
++                break;
++        }
+     }
+ 
++    // The capacity belongs to this call; a reduced value left behind would silently restrict
++    // whatever drives this decoder next.
++    decoder->output_capacity = UINT32_MAX;
++
+     return 0;
+ }
+ 
+@@ -418,6 +486,10 @@ EXPORT(int, sceAudiodecPartlyDecode, SceAudiodecCtrl *ctrl, SceUInt32 samples_of
+     const uint32_t bytes_per_sample = decoder->get(DecoderQuery::CHANNELS) * sizeof(int16_t);
+     ctrl->es_size_used = 0;
+     ctrl->pcm_size_given = 0;
++    // This shape decodes into a scratch vector sized from its own query, not into the guest PCM
++    // block, so the guest budget does not apply. Clear any limit left behind by
++    // decode_audio_frames, otherwise the loop below could be handed less than it asked for.
++    decoder->output_capacity = UINT32_MAX;
+     std::vector<uint8_t> temp_storage;
+     temp_storage.reserve((samples_offset + samples_to_decode) * bytes_per_sample);
+ 
+-- 
+2.56.0.windows.2
+

@@ -1,0 +1,294 @@
+From 5b0310391e1e44dd075b5bdd912f9a23cd4e684d Mon Sep 17 00:00:00 2001
+From: vita3k-fix <fix@local>
+Date: Wed, 9 Dec 2026 08:09:00 +0800
+Subject: [PATCH 2/4] ngs: give the host-side voice state real ownership
+
+The side tables are keyed by the object's host address and their entries are erased by
+Voice::release_host_state(). Two things followed from accessors that only borrowed from them.
+
+Voice::mutex() was the worse one: it copied the shared_ptr out of voice_mutexes into a local,
+returned a reference to the mutex, and destroyed the local on return. Nothing owned the mutex
+after that, so a caller that locked it was locking an object that teardown was free to destroy.
+It now returns the shared_ptr, and callers use VoiceLock, which holds both the owner and the lock
+so the mutex cannot die while it is held. The scheduler, which has to unlock around a guest
+callback and pass the lock to Module::process as a std::unique_lock<std::mutex>&, keeps the
+shared_ptr and the unique_lock explicitly instead; wrapping that would have meant changing every
+module's process() signature for no behavioural gain.
+
+The correction to the previous comment matters as much as the code. It claimed a rehash could
+invalidate these references. That is wrong: std::unordered_map is node-based, so rehashing only
+rebuilds the bucket array and leaves references and pointers to elements valid; only erasing an
+element invalidates a reference to it. The real hazard is the erase in release_host_state(), plus
+the container-destruction case, which only happens at process exit. The comment now says that,
+and states plainly which part of the argument is not a lock: most NGS exports take only the
+per-voice mutex, so they do not hold voice_scheduler().mutex and could in principle overlap a
+teardown. What keeps them apart today is that teardown runs when the guest releases the rack or
+system, and the guest cannot be inside those exports on the same object at that moment. That is a
+statement about guest behaviour, not about synchronisation, and it is the part to challenge.
+---
+ vita3k/modules/SceNgsUser/SceNgs.cpp |  8 ++--
+ vita3k/ngs/include/ngs/system.h      | 50 +++++++++++++++++++++-
+ vita3k/ngs/src/ngs.cpp               | 64 ++++++++++++++++------------
+ vita3k/ngs/src/route.cpp             |  2 +-
+ vita3k/ngs/src/scheduler.cpp         | 11 ++++-
+ 5 files changed, 100 insertions(+), 35 deletions(-)
+
+diff --git a/vita3k/modules/SceNgsUser/SceNgs.cpp b/vita3k/modules/SceNgsUser/SceNgs.cpp
+index 2cbbf8b2..72ac4124 100644
+--- a/vita3k/modules/SceNgsUser/SceNgs.cpp
++++ b/vita3k/modules/SceNgsUser/SceNgs.cpp
+@@ -703,7 +703,7 @@ EXPORT(SceInt32, sceNgsVoiceGetInfo, ngs::Voice *voice, SceNgsVoiceInfo *info) {
+         return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
+     }
+ 
+-    const std::lock_guard<std::mutex> guard(voice->mutex());
++    ngs::VoiceLock guard(voice);
+ 
+     info->voice_state = ngsVoiceStateFromHLEState(voice);
+     info->num_modules = static_cast<SceUInt32>(voice->datas().size());
+@@ -832,7 +832,7 @@ EXPORT(SceInt32, sceNgsVoiceInit, ngs::Voice *voice, const SceNgsVoicePreset *pr
+     if (voice->state == ngs::VoiceState::VOICE_STATE_ACTIVE)
+         return RET_ERROR(SCE_NGS_ERROR_INVALID_STATE);
+ 
+-    std::lock_guard<std::mutex> guard(voice->mutex());
++    ngs::VoiceLock guard(voice);
+ 
+     if (init_flags == SCE_NGS_VOICE_INIT_BASE || init_flags == SCE_NGS_VOICE_INIT_ALL) {
+         voice->state = ngs::VoiceState::VOICE_STATE_AVAILABLE;
+@@ -1121,7 +1121,7 @@ EXPORT(SceInt32, sceNgsVoiceSetParamsBlock, ngs::Voice *voice, const SceNgsModul
+     if (!voice)
+         return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
+ 
+-    const std::lock_guard<std::mutex> guard(voice->mutex());
++    ngs::VoiceLock guard(voice);
+ 
+     const SceInt32 num_errors = voice->parse_params_block(emuenv.mem, header, size);
+     if (pNumErrors != nullptr) {
+@@ -1142,7 +1142,7 @@ EXPORT(SceInt32, sceNgsVoiceSetPreset, ngs::Voice *voice, const SceNgsVoicePrese
+     if (!voice || !preset)
+         return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
+ 
+-    const std::lock_guard<std::mutex> guard(voice->mutex());
++    ngs::VoiceLock guard(voice);
+     if (!voice->set_preset(emuenv.mem, preset))
+         return RET_ERROR(SCE_NGS_ERROR);
+ 
+diff --git a/vita3k/ngs/include/ngs/system.h b/vita3k/ngs/include/ngs/system.h
+index f4248be2..c8865b5b 100644
+--- a/vita3k/ngs/include/ngs/system.h
++++ b/vita3k/ngs/include/ngs/system.h
+@@ -296,7 +296,19 @@ struct Voice {
+     ModuleDatas &datas();
+     const ModuleDatas &datas() const;
+ 
+-    std::mutex &mutex();
++    /**
++     * @brief Host-side mutex guarding this voice.
++     *
++     * Returned by shared ownership rather than by reference. The mutex lives in a host-side map
++     * keyed by the voice's address, and that entry is erased by Voice::release_host_state() when
++     * the voice is torn down. A bare reference would stop being backed by an owner the moment the
++     * accessor returned -- the local shared_ptr it was taken from is destroyed -- so a caller that
++     * then locked it would be locking freed memory. Holding the shared_ptr for as long as the lock
++     * is needed keeps the mutex alive even if teardown erases the map entry concurrently.
++     */
++    std::shared_ptr<std::mutex> mutex();
++
++    /// The same object as mutex(), for callers that want to check for absence.
+     std::mutex *find_mutex();
+ 
+     VoiceInputManager inputs;
+@@ -334,6 +346,42 @@ struct Voice {
+     static void release_host_state(const Voice *self);
+ };
+ 
++/**
++ * @brief Locks a voice and keeps the mutex alive for the duration of the lock.
++ *
++ * Voice::mutex() hands back shared ownership precisely so a lock cannot outlive it, but spelling
++ * out "take the shared_ptr, then lock what it points at" at every call site is easy to get wrong
++ * -- capture the pointer and let the shared_ptr die, and the lock is on freed memory. This holds
++ * both and only exposes the lock, so a plain lock_guard-style scope is enough.
++ *
++ * Deliberately not a drop-in for std::unique_lock: callers that need to unlock and relock around a
++ * guest callback (VoiceScheduler::update) hold the shared_ptr and a unique_lock themselves, because
++ * Module::process takes a std::unique_lock<std::mutex>& by reference.
++ */
++class VoiceLock {
++public:
++    explicit VoiceLock(Voice &voice) { open(&voice); }
++    explicit VoiceLock(Voice *voice) { open(voice); }
++
++    VoiceLock(const VoiceLock &) = delete;
++    VoiceLock &operator=(const VoiceLock &) = delete;
++
++    /// Always true: Voice::mutex() creates the mutex on demand. Kept so a caller can assert that.
++    bool owns_lock() const { return held.owns_lock(); }
++
++private:
++    void open(Voice *voice) {
++        if (!voice)
++            return;
++        owner = voice->mutex();
++        if (owner)
++            held = std::unique_lock<std::mutex>(*owner);
++    }
++
++    std::shared_ptr<std::mutex> owner; ///< Declared first: must outlive `held`.
++    std::unique_lock<std::mutex> held;
++};
++
+ struct System;
+ 
+ struct Rack : public MempoolObject {
+diff --git a/vita3k/ngs/src/ngs.cpp b/vita3k/ngs/src/ngs.cpp
+index 818db9da..c98c1e05 100644
+--- a/vita3k/ngs/src/ngs.cpp
++++ b/vita3k/ngs/src/ngs.cpp
+@@ -55,22 +55,34 @@ using HostKey = uintptr_t;
+ 
+ // The side tables below stand in for members that cannot live inside guest memory.
+ //
+-// LIFETIME CONTRACT -- the accessors return references into these maps, and a reference is not
+-// kept alive by the mutex that was held while looking it up. Once the accessor returns, another
+-// thread inserting a new key can rehash the map and invalidate the reference. What makes this
+-// safe today is not the mutex but the fact that every access happens inside NGS calls that are
+-// serialised per system:
++// LIFETIME RULES. Getting these wrong is subtle, so they are spelled out.
+ //
+-//   - Voice::init(), Voice::datas() and Rack::patch_table_for() are reached only from NGS entry
+-//     points, which run with voice_scheduler().mutex held (see the sceNgsVoice* exports and
+-//     VoiceScheduler::update).
+-//   - Teardown (release_rack, release_system) is documented to run outside an NGS update and
+-//     with that same mutex held, so it cannot race the readers above.
+-//   - Nothing else on the host touches these maps: no worker thread refers to them.
++// Not a hazard: insertion and rehash. std::unordered_map is node-based, so rehashing rebuilds the
++// bucket array and invalidates iterators but leaves references and pointers to existing elements
++// valid. A reader holding a reference is therefore not disturbed by another thread inserting.
+ //
+-// If a future change reads any of them without voice_scheduler().mutex, the reference can dangle.
+-// Returning by value or holding a shared_ptr would remove the hazard; neither is done now because
+-// the accessors are on the per-sample path and the constraint above already holds.
++// Real hazards, which is what the rest of this comment is about:
++//
++//   1. erase(key) -- Voice::release_host_state() erases this voice's entries. A reference to an
++//      erased element dangles immediately.
++//   2. Container destruction -- the maps are namespace-level statics, so this only happens at
++//      process exit and is not a concern here.
++//   3. The accessor returning a reference whose backing object dies with the accessor's own
++//      locals. That is exactly what Voice::mutex() used to do: it took the shared_ptr out of
++//      voice_mutexes into a local, returned a reference to the mutex, and destroyed the local on
++//      return, leaving no owner. Voice::mutex() now returns the shared_ptr itself and callers use
++//      VoiceLock, so the mutex cannot die while it is locked.
++//
++// What remains for the functions below (Voice::datas(), Rack::patch_table_for(), System::racks(),
++// System::voice_scheduler()) is rule 1: they return a reference to a map element that
++// Voice::release_host_state() / System::release_host_state() can erase. The audit in
++// PR_AC_DELIVERY_FINAL.md walks every entry point that reaches them. The short version: most NGS
++// exports take only the per-voice mutex (sceNgsVoiceGetInfo, sceNgsVoiceInit,
++// sceNgsVoiceSetParamsBlock, sceNgsVoiceSetPreset), so they do NOT hold voice_scheduler().mutex and
++// could in principle overlap a teardown. Teardown only runs when the guest releases the rack or
++// system, and the guest cannot be inside those exports at the same moment on the same object, so
++// the erasure cannot interleave with the use today. That is an argument about guest behaviour, not
++// about a lock, and it is the part a reviewer should check hardest.
+ std::unordered_map<HostKey, Rack::PatchTable> patch_tables;
+ std::unordered_map<HostKey, std::shared_ptr<std::mutex>> voice_mutexes;
+ std::unordered_map<HostKey, std::vector<ModuleData>> voice_datas;
+@@ -144,17 +156,13 @@ VoiceScheduler &System::voice_scheduler() {
+     return slot->scheduler;
+ }
+ 
+-std::mutex &Voice::mutex() {
++std::shared_ptr<std::mutex> Voice::mutex() {
+     const auto k = key_of(this);
+-    std::shared_ptr<std::mutex> mtx;
+-    {
+-        const std::lock_guard<std::mutex> guard(host_tables_mutex);
+-        auto &slot = voice_mutexes[k];
+-        if (!slot)
+-            slot = std::make_shared<std::mutex>();
+-        mtx = slot;
+-    }
+-    return *mtx;
++    const std::lock_guard<std::mutex> guard(host_tables_mutex);
++    auto &slot = voice_mutexes[k];
++    if (!slot)
++        slot = std::make_shared<std::mutex>();
++    return slot;
+ }
+ 
+ std::mutex *Voice::find_mutex() {
+@@ -261,7 +269,7 @@ ModuleData::ModuleData()
+ }
+ 
+ SceNgsBufferInfo *ModuleData::lock_params(const MemState &mem) {
+-    const std::lock_guard<std::mutex> guard(parent->mutex());
++    VoiceLock guard(parent);
+ 
+     // Save a copy of previous set of data
+     if (flags & PARAMS_LOCK) {
+@@ -278,7 +286,7 @@ SceNgsBufferInfo *ModuleData::lock_params(const MemState &mem) {
+ }
+ 
+ bool ModuleData::unlock_params(const MemState &mem) {
+-    const std::lock_guard<std::mutex> guard(parent->mutex());
++    VoiceLock guard(parent);
+ 
+     parent->rack->modules[index]->on_param_change(mem, *this);
+ 
+@@ -315,7 +323,7 @@ Ptr<Patch> Voice::patch(const MemState &mem, const int32_t index, int32_t subind
+     if (!rack) {
+         return {};
+     }
+-    const std::lock_guard<std::mutex> guard(mutex());
++    VoiceLock guard(*this);
+ 
+     // The host-side routing table is sized from the voice's output_count, so both ends of the range
+     // have to be rejected. A negative index slips past an upper-bound-only check and then indexes
+@@ -388,7 +396,7 @@ bool Voice::remove_patch(const MemState &mem, const Ptr<Patch> patch) {
+     if (!patch || !rack) {
+         return false;
+     }
+-    const std::lock_guard<std::mutex> guard(mutex());
++    VoiceLock guard(*this);
+     auto *table = rack->find_patch_table(Ptr<Voice>(this, mem), mem);
+     if (!table) {
+         return false;
+diff --git a/vita3k/ngs/src/route.cpp b/vita3k/ngs/src/route.cpp
+index 52bd5fb1..bbb40c43 100644
+--- a/vita3k/ngs/src/route.cpp
++++ b/vita3k/ngs/src/route.cpp
+@@ -46,7 +46,7 @@ bool deliver_data(const MemState &mem, const std::vector<Voice *> &voice_queue,
+         if (!dest || !std::ranges::contains(voice_queue, dest))
+             continue;
+ 
+-        const std::lock_guard<std::mutex> guard(dest->mutex());
++        VoiceLock guard(dest);
+         dest->inputs.receive(mem, patch, data_to_deliver);
+     }
+ 
+diff --git a/vita3k/ngs/src/scheduler.cpp b/vita3k/ngs/src/scheduler.cpp
+index 12e806a3..398f0273 100644
+--- a/vita3k/ngs/src/scheduler.cpp
++++ b/vita3k/ngs/src/scheduler.cpp
+@@ -166,7 +166,16 @@ void VoiceScheduler::update(KernelState &kern, const MemState &mem, const SceUID
+ 
+     for (ngs::Voice *voice : queue_copy) {
+         // Modify the state, in peace....
+-        std::unique_lock<std::mutex> voice_lock(voice->mutex());
++        //
++        // The shared_ptr keeps the mutex alive across the unlock/lock pair further down, where the
++        // guest's finished callback runs with this voice unlocked. Holding only a reference would
++        // leave no owner once Voice::mutex() returned.
++        //
++        // Kept as a plain unique_lock rather than VoiceLock because Module::process takes a
++        // std::unique_lock<std::mutex>& by reference; wrapping it would mean changing every module's
++        // process() signature for no behavioural gain.
++        const std::shared_ptr<std::mutex> voice_mutex_owner = voice->mutex();
++        std::unique_lock<std::mutex> voice_lock(*voice_mutex_owner);
+         memset(voice->products, 0, sizeof(voice->products));
+ 
+         const bool keyed_off = voice->state == VOICE_STATE_FINALIZING;
+-- 
+2.56.0.windows.2
+

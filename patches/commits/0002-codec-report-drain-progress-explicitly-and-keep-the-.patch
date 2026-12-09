@@ -1,0 +1,222 @@
+From 7f77725661f4986e51fd60759211f714ca4fed1c Mon Sep 17 00:00:00 2001
+From: vita3k-fix <fix@local>
+Date: Wed, 9 Dec 2026 08:12:56 +0800
+Subject: [PATCH 2/3] codec: report drain progress explicitly and keep the
+ resampler honest
+
+Three problems in the previous round, all found by review.
+
+Progress could not be inferred from a boolean. has_drainable_output() is an OR of " a frame is
+---
+ vita3k/codec/include/codec/state.h            | 17 +++++++
+ vita3k/codec/src/aac.cpp                      | 36 ++++++++++---
+ vita3k/codec/src/atrac9.cpp                   |  1 +
+ vita3k/codec/src/mp3.cpp                      |  1 +
+ .../modules/SceAudiodec/SceAudiodecUser.cpp   | 50 ++++++++++++-------
+ 5 files changed, 80 insertions(+), 25 deletions(-)
+
+diff --git a/vita3k/codec/include/codec/state.h b/vita3k/codec/include/codec/state.h
+index a83b4203..3ca6fbab 100644
+--- a/vita3k/codec/include/codec/state.h
++++ b/vita3k/codec/include/codec/state.h
+@@ -113,6 +113,23 @@ struct DecoderState {
+      */
+     virtual bool has_drainable_output() const { return false; }
+ 
++    /**
++     * @brief Monotonic count of receive() calls that changed anything.
++     *
++     * Answers "did the last receive() make progress" without having to infer it from
++     * has_drainable_output(), which is an OR of several conditions and can therefore read the same
++     * before and after a call that did real work. The case that forces this: an input frame is
++     * consumed (frame_feedable true -> false) while the resampler already holds a backlog, so the
++     * query is true both times even though the call took the frame.
++     *
++     * A decoder increments it when a receive() either consumed input or delivered output. A call
++     * that could not run because the caller had no room, or that produced nothing and consumed
++     * nothing, leaves it unchanged -- which is exactly the condition for stopping a drain loop.
++     *
++     * Not written to by the caller. Decoders that do not drain never need to touch it.
++     */
++    uint32_t progress_count = 0;
++
+     /**
+      * @brief Whether a result of @p bytes may be written under the current capacity.
+      *
+diff --git a/vita3k/codec/src/aac.cpp b/vita3k/codec/src/aac.cpp
+index 35a8ef49..0bb0ecc8 100644
+--- a/vita3k/codec/src/aac.cpp
++++ b/vita3k/codec/src/aac.cpp
+@@ -107,14 +107,19 @@ AacDecoderState::~AacDecoderState() {
+ 
+ uint32_t AacDecoderState::get(DecoderQuery query) {
+     switch (query) {
+-    // Report the layout swr actually emits, not the layout libavcodec decoded to. swr was
+-    // configured from the guest's declared layout when the decoder was created, and it keeps
+-    // that layout even after a HE-AAC/SBR stream switches the decoder context to twice the
+-    // channels. Answering with context->ch_layout made the caller size the PCM it received as
+-    // twice the bytes that were really written, so its read pointer ran ahead of the data.
++    // These answer "what does this decoder hand the caller", which is the resampler's output
++    // configuration, not the decoder context's input configuration.
++    //
++    // SBR makes those two differ: the context can switch to twice the channels and twice the rate
++    // the guest declared, while the resampler keeps emitting the declared layout. Reporting the
++    // context's values made the caller size the PCM as twice the bytes that were really written, so
++    // its read pointer ran ahead of the data -- the half-speed voice.
++    //
++    // Both queries report the output side so they stay consistent with each other; answering one
++    // side's channels and the other side's rate would describe a configuration that does not exist.
+     case DecoderQuery::CHANNELS: return out_channels;
+     case DecoderQuery::BIT_RATE: return context->bit_rate;
+-    case DecoderQuery::SAMPLE_RATE: return context->sample_rate;
++    case DecoderQuery::SAMPLE_RATE: return static_cast<uint32_t>(out_sample_rate > 0 ? out_sample_rate : 0);
+     default:
+         return 0;
+     }
+@@ -205,6 +210,18 @@ bool AacDecoderState::has_drainable_output() const {
+ }
+ 
+ bool AacDecoderState::receive(uint8_t *data, DecoderSize *size) {
++    // No resampler: the initial configuration failed and no replacement has been built since.
++    // Every path below would dereference swr, so refuse the call instead. Reporting zero samples
++    // and success keeps the caller's drain loop from spinning -- the counter is not bumped, so it
++    // stops after this call -- while still distinguishing "no audio can be produced" from the
++    // conversion failure below, which the caller must treat as an API error.
++    if (!swr) {
++        LOG_WARN_ONCE("AAC receive called without a usable resampler; no audio produced.");
++        if (size)
++            size->samples = 0;
++        return true;
++    }
++
+     // swr_convert's out_count counts sample *frames* (one sample per channel), not interleaved
+     // bytes, so the bytes a frame occupies are frames * channels * sizeof(int16_t).
+     const uint32_t channels = out_channels ? out_channels : 1;
+@@ -278,6 +295,13 @@ bool AacDecoderState::receive(uint8_t *data, DecoderSize *size) {
+                 if (has_frame)
+                     frame_feedable = false;
+                 produced = static_cast<uint32_t>(converted);
++
++                // The call ran, so it did something even when it produced no samples: it either
++                // took the input frame or asked swr to emit from its backlog. Report that through
++                // the counter, because has_drainable_output() cannot distinguish it -- both before
++                // and after this call the resampler may hold a backlog, so its value is unchanged
++                // even though a frame was consumed here.
++                progress_count++;
+             }
+         }
+     }
+diff --git a/vita3k/codec/src/atrac9.cpp b/vita3k/codec/src/atrac9.cpp
+index 310ef20e..1b22671b 100644
+--- a/vita3k/codec/src/atrac9.cpp
++++ b/vita3k/codec/src/atrac9.cpp
+@@ -120,6 +120,7 @@ bool Atrac9DecoderState::receive(uint8_t *data, DecoderSize *size) {
+     // buffer for a frame, so this only fires on a caller error.
+     if (data && fits_output_capacity(produced)) {
+         memcpy(data, result.data(), produced);
++        progress_count++;
+     }
+ 
+     if (size) {
+diff --git a/vita3k/codec/src/mp3.cpp b/vita3k/codec/src/mp3.cpp
+index 37833649..39f0f4a8 100644
+--- a/vita3k/codec/src/mp3.cpp
++++ b/vita3k/codec/src/mp3.cpp
+@@ -175,6 +175,7 @@ bool Mp3DecoderState::receive(uint8_t *data, DecoderSize *size) {
+         // frame writes nothing. The frame has already been taken from the decoder at this point,
+         // which is why the caller sizes its buffer for a whole frame.
+         if (fits_output_capacity(produced)) {
++            progress_count++;
+             for (int i = 0; i < frame->nb_samples; i++) {
+                 for (int ch = 0; ch < channels; ch++) {
+                     // Interleaved output layout: sample i of channel ch sits at
+diff --git a/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp b/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
+index 9e51eca8..9321b999 100644
+--- a/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
++++ b/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
+@@ -257,6 +257,24 @@ static int decode_audio_frames(EmuEnvState &emuenv, const char *export_name, Sce
+     const auto state = emuenv.kernel.obj_store.get<AudiodecState>();
+     const DecoderPtr &decoder = lock_and_find(ctrl->handle, state->decoders, state->mutex);
+ 
++    // The capacity limit belongs to this call. Restoring it on the way out of the function rather
++    // than at the end of the loop body matters: the receive() failure below returns directly, and a
++    // manual restore further down would be skipped, leaving a reduced capacity behind for whatever
++    // drives this decoder next.
++    class CapacityGuard {
++    public:
++        explicit CapacityGuard(DecoderState &decoder)
++            : decoder(decoder)
++            , saved(decoder.output_capacity) {}
++        ~CapacityGuard() { decoder.output_capacity = saved; }
++        CapacityGuard(const CapacityGuard &) = delete;
++        CapacityGuard &operator=(const CapacityGuard &) = delete;
++
++    private:
++        DecoderState &decoder;
++        uint32_t saved;
++    } capacity_guard(*decoder);
++
+     uint8_t *es_data = ctrl->es_data.get(emuenv.mem);
+     uint8_t *pcm_data = ctrl->pcm_data.get(emuenv.mem);
+ 
+@@ -305,11 +323,12 @@ static int decode_audio_frames(EmuEnvState &emuenv, const char *export_name, Sce
+             if (remaining == 0)
+                 break;
+ 
+-            // Snapshot what decides "did this call make progress" before it runs. A successful
+-            // swr_convert() can consume its input frame and still emit no samples, so zero output
+-            // on its own does not mean the decoder is stuck; the flag and the backlog have to be
+-            // compared as well.
+-            const bool drainable_before = decoder->has_drainable_output();
++            // Progress is measured with a counter, not with has_drainable_output(). That query is an
++            // OR over "a frame is waiting to be fed" and "the resampler holds a backlog", so it reads
++            // the same before and after a call that consumed a frame while a backlog was already
++            // present -- a real step that the boolean cannot show. The counter is bumped by the
++            // decoder only when it consumed input or delivered output.
++            const uint32_t progress_before = decoder->progress_count;
+ 
+             decoder->output_capacity = remaining;
+ 
+@@ -317,12 +336,10 @@ static int decode_audio_frames(EmuEnvState &emuenv, const char *export_name, Sce
+             if (!decoder->receive(pcm_data, &size))
+                 return RET_ERROR(SCE_AUDIODEC_ERROR_API_FAIL);
+ 
+-            const bool drainable_after = decoder->has_drainable_output();
+-
+-            // Nothing written and nothing consumed: repeating the call cannot change anything, so
+-            // stop instead of spinning. This is also the exit for a decoder that holds a pending
+-            // frame which does not fit the remaining space.
+-            if (size.samples == 0 && drainable_after == drainable_before)
++            // Nothing consumed and nothing delivered: another call cannot change anything. This is
++            // the exit for a decoder that holds a frame which does not fit the remaining space, and
++            // the guard against spinning.
++            if (decoder->progress_count == progress_before)
+                 break;
+ 
+             if (size.samples > 0) {
+@@ -336,19 +353,14 @@ static int decode_audio_frames(EmuEnvState &emuenv, const char *export_name, Sce
+                 pcm_data += pcm_size_given;
+             }
+ 
+-            // A decoder that cannot drain settles after one call. One that can keeps going while it
+-            // reports more to give or made progress above.
++            // A decoder that cannot drain settles after one call. One that can keeps going: the
++            // progress check above already exited if the last call changed nothing.
+             if (!can_drain)
+                 break;
+-            if (!drainable_after)
+-                break;
+         }
+     }
+ 
+-    // The capacity belongs to this call; a reduced value left behind would silently restrict
+-    // whatever drives this decoder next.
+-    decoder->output_capacity = UINT32_MAX;
+-
++    // output_capacity is restored by capacity_guard, including on the early return above.
+     return 0;
+ }
+ 
+-- 
+2.56.0.windows.2
+

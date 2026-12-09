@@ -1,0 +1,334 @@
+# 本次任务说明
+
+**任务：** 向 Vita3K 提交两个独立 PR，修复 NGS 音频启动崩溃与 AAC 语音半速问题
+**基线：** `upstream/master` @ `7babe8b2`
+**状态：** 第三轮修订完成，构建 3/3 通过，运行时验证通过，等待审阅
+
+---
+
+## 一、修复目标
+
+《遥かなる時空の中で3 Ultimate》(PCSG00992) 及金色琴弦系列在 Vita3K 上的两个独立缺陷：
+
+| 症状 | 归属 | PR |
+|---|---|---|
+| 游戏启动即崩溃（NGS 相关位置）| NGS 对象生命周期 | **C** |
+| 启动正常但语音半速、卡顿、句尾截断 | HE-AAC/SBR 解码长度错报 | **A** |
+
+**这两个问题是独立的**，实测已确认（见第四节）。
+
+---
+
+## 二、PR A —— AAC / HE-AAC SBR 语音修复
+
+### 根因
+
+HE-AAC 的 SBR（Spectral Band Replication）在解码时**同时把采样率和声道数翻倍**。而解码器是用 guest 声明的核心流参数创建的。
+
+问题出在上报路径：
+
+```cpp
+// 修复前
+case DecoderQuery::CHANNELS: return context->ch_layout.nb_channels;   // 解码后的布局（双倍）
+```
+
+`context->ch_layout` 在 SBR 帧到达后变成双倍声道，但 resampler 仍按 guest 声明的布局输出。于是：
+
+- **上报给 guest 的一帧字节数是实际写入的两倍**
+- guest 按此推进读取指针，**跨过了未写入的数据**
+- 听感：语音半速、卡顿、句尾丢失
+
+**只有上报长度错了，解码出的样本本身没有问题。**
+
+### 修复设计（保留 V5 架构）
+
+| 要点 | 实现 |
+|---|---|
+| **完整帧只交给 SWR 一次** | `in_count = frame_frames`，绝不削减 |
+| **SWR 负责暂存** | `out_count = fits` 由容量决定，放不下的 swr 自己留着 |
+| **用实际返回值记账** | `produced = swr_convert(...)` 的返回值 |
+| **写入前约束容量** | `output_capacity` 换算成 `fits` |
+| **支持多次 receive** | 调用方 drain 循环 |
+
+**关键约束：输入输出采样率相同（都是 `out_sample_rate`）。** SBR 只改声道数，不改速率。曾错误地加入采样率转换，导致语音变 2 倍速，已完整回退（见 `docs/CHANGELOG.md` 第三轮的记录）。
+
+### 三轮修复的递进
+
+| 轮次 | 修了什么 | 触发原因 |
+|---|---|---|
+| **R1** | 上报 swr 输出布局；按帧重建 resampler；用实际返回值；调用方 drain | 原始问题 |
+| **R2** | drain 能力门控；`output_capacity` 覆盖所有 decoder；`frame_feedable` 时机；`swr_init` 检查 | 第一轮复审 |
+| **R3** | `progress_count` 只计真实进展；ATRAC9/MP3 容量不足报 0；MP3 取帧前预检；`resampler_broken` 状态 | 第二轮复审 |
+
+### 代码位置（PR A）
+
+```
+vita3k/codec/include/codec/state.h                 +126
+vita3k/codec/src/aac.cpp                           +292
+vita3k/modules/SceAudiodec/SceAudiodecUser.cpp     +101
+vita3k/codec/src/atrac9.cpp                        +14
+vita3k/codec/src/mp3.cpp                           +36
+```
+
+### R3 的三个关键修复
+
+**1. `progress_count` 只计真实进展**
+
+```cpp
+// 问题：swr_convert 成功就自增，包括无输入、无积压、返回 0 的空调用
+// → 调用方看到"进展"，但无输出推进游标 → 循环在该空调用上永久打转
+
+// 修复：
+const bool consumed_input = has_frame;
+if (has_frame) frame_feedable = false;
+produced = converted;
+if (consumed_input || produced > 0)
+    progress_count++;
+```
+
+**2. ATRAC9 / MP3 容量不足时报 0**
+
+```cpp
+// 问题：跳过 memcpy 却报完整 samples → 调用方推进未写入的字节
+// 修复（ATRAC9）：装不下则 samples = 0，且不递增 progress_count
+// 修复（MP3）：取帧前按最大帧长预检（1152 × ch × bytes）
+//   —— avcodec_receive_frame() 已取走帧就无法再给，必须提前判断
+```
+
+**3. `resampler_broken` 固定错误状态**
+
+```cpp
+// 问题：布局变更重建失败后仍用旧 context 转换 → 读错平面 / 静音
+// 修复：send() 拒绝后续包、receive() 报 0、flush() 成功则清除
+```
+
+---
+
+## 三、PR C —— NGS 状态生命周期 + DSP
+
+### 根因一：宿主对象构造在 guest 内存
+
+NGS 对象用 `placement new` 构造在 guest 地址空间（`ngs.cpp:628`）：
+
+```cpp
+Rack *rack = init_info->data.cast<Rack>().get(mem);
+rack = new (rack) Rack(system, init_info->data, init_info->size);
+```
+
+而 `Rack` / `Voice` 携带宿主侧成员（`std::vector`、`std::unique_ptr`、`std::mutex`）。**guest 写入该内存后，宿主持有的是损坏对象** → 空指针解引用 / fastfail。
+
+**修复：** 宿主状态迁到按对象主机地址索引的旁路表。
+
+```
+Voice 大小：248 → 152 字节
+32-voice rack：32,880 → 23,280 字节
+```
+
+**这也修正了 `RackGetRequiredMemorySize` 报给 guest 的大小。**
+
+### 根因二：DSP 模块空实现
+
+`Envelope` / `Filter` / `Equalizer` / `Reverb` 只打日志说未实现。使用这些模块的游戏无法正常播放。
+
+**修复：** 实现四个模块，**明确标注为近似实现**：
+
+| 模块 | 状态 |
+|---|---|
+| Envelope | 支持点多段插值、release、loop |
+| Filter | 支持低通/高通/带通/峰值 |
+| Equalizer | 多段 |
+| Reverb | 梳状+全通网络 |
+
+**不宣称硬件级一致**：`fDryMB` 疑似 millibel（EAX 参数集对应字段范围 `[-10000, 0]`），`nLoopEnd` 语义未知。两者都标 `approximate`，未猜转换公式。
+
+### 三轮修复的递进
+
+| 轮次 | 修了什么 |
+|---|---|
+| **R1** | 宿主状态迁移；四个 DSP 实现；patch 预算按 `output_count`；无 buffer 的 ATRAC9 视为未开始 |
+| **R2** | patch index 负数边界；`Voice::mutex()` 真实所有权；Envelope 零时长段冻结；Reverb 参数更新 |
+| **R3** | **锁序同步关闭 side-table 生命周期**；删除 `find_mutex()`；Envelope `fPosition` 污染 |
+
+### 代码位置（PR C）
+
+20 个文件，`vita3k/ngs/` 18 个 + `vita3k/modules/SceNgsUser/SceNgs.cpp`。
+
+**核心：** `ngs.cpp`（旁路表 + 生命周期）、`reverb.cpp`（195 行）、`envelope.cpp`（137 行）、`filter.cpp`（230 行）、`equalizer.cpp`（138 行）。
+
+### R3 的关键修复：C2 锁序
+
+**R2 只延长了 `Voice::mutex()` 的生命周期，对 `datas()` / `patch_table_for()` 返回的引用毫无帮助** —— 它们指向会被 `release_host_state()` erase 的 map 元素。per-voice 锁不足以保护：teardown 不取它，也不会等它。
+
+**R3 用锁序同步：**
+
+```cpp
+// SceNgs.cpp：teardown 已持 scheduler mutex，让访问者先取同一把
+static std::unique_lock<std::recursive_mutex> lock_ngs_for_voice(ngs::Voice *voice) {
+    return std::unique_lock<std::recursive_mutex>(
+        voice->rack->system->voice_scheduler().mutex);
+}
+```
+
+覆盖原先只取 per-voice 锁的 4 个入口：
+
+| 入口 | 改动前 | 改动后 |
+|---|---|---|
+| `sceNgsVoiceGetInfo` | per-voice | **scheduler → voice** |
+| `sceNgsVoiceInit` | per-voice | **scheduler → voice** |
+| `sceNgsVoiceSetParamsBlock` | per-voice | **scheduler → voice** |
+| `sceNgsVoiceSetPreset` | per-voice | **scheduler → voice** |
+
+**锁序与 `VoiceScheduler::update()` 一致（scheduler 先，voice 后），不会死锁。** 用户实机测试确认无卡顿。
+
+**同时删除 `Voice::find_mutex()`** —— 无调用点，又一种"交出无所有者裸指针"的模式。
+
+### R3 修复的 Envelope bug
+
+```cpp
+// 问题：零时长分支设 fPosition = 0，随后的共享块又 fPosition += ms_per_sample
+//   → 污染下一段起点，下一个正时长段从中间开始插值
+//   → 且连续零时长点每个 sample 只推进一个
+
+// 修复：产出样本前循环消费所有即时点，且不碰 fPosition
+bool at_rest = false;
+while (!state->nReleasing) {
+    const SceNgsEnvelopePoint &instant = params->envelopePoints[state->nCurrentPoint];
+    if (instant.uMsecsToNextPoint > 0) break;
+    state->fCurrentHeight = instant.fAmplitude;
+    // 推进到下一个；到末尾则循环或保持
+}
+```
+
+---
+
+## 四、独立性证明
+
+### 文件层面
+
+| 检查 | 结果 |
+|---|---|
+| 文件重叠 | **0** —— A 改 `codec/` + `SceAudiodec/`，C 改 `ngs/` + `SceNgsUser/` |
+| `PR_A.patch` 含 `ngs/` 路径 | **0** |
+| `PR_C.patch` 含 `codec/` 路径 | **0** |
+
+### 符号层面
+
+| 检查 | 结果 |
+|---|---|
+| `PR_C.patch` 含 `progress_count` | **0** |
+| `PR_A.patch` 含 `lock_ngs_for_voice` | **0** |
+| `PR_C.patch` 含 `output_capacity` | **0** |
+
+### 构建层面
+
+| 状态 | 结果 |
+|---|---|
+| PR A 独立 apply | ✅ |
+| PR C 独立 apply | ✅ |
+| **PR A 独立全量编译** | ✅ `BUILD = 0` |
+| **PR C 独立全量编译** | ✅ `BUILD = 0` |
+| A + C 联合编译 | ✅ `BUILD = 0` |
+
+### 测试依赖（不是代码依赖）
+
+**A 单独无法运行目标游戏** —— 纯上游已存在 NGS 启动崩溃，A 应用后仍崩溃。所以 A 的运行验证必须在 C 已应用的环境下进行。
+
+**这是测试依赖：A 的代码不引用 C 的任何符号，可独立编译。**
+
+---
+
+## 五、实测矩阵
+
+| 组合 | 文件数 | 构建 | 运行 | 验证人 |
+|---|---|---|---|---|
+| 纯上游 | 0 | — | ❌ 启动崩溃 | — |
+| PR A 单独 | 5 | ✅ | ❌ 上游已崩溃 | — |
+| PR C 单独 | 20 | ✅ | ✅ **正常启动，语音半速** | 用户 |
+| PR C + B + D | 23 | ✅ | ✅ 正常启动，语音半速 | 用户 |
+| **PR A + C** | 25 | ✅ | ✅ **一切正常** | 用户 |
+| A + B + C + D | 26 | ✅ | ✅ 一切正常 | 用户 |
+
+**每一轮都是清除全部 `.obj`/`.pdb` 后全量重建。**
+
+---
+
+## 六、构建纪律（重要）
+
+**本项目曾多次因增量构建跨提交复用陈旧 `.obj` 得出错误结论：**
+
+> 崩溃「稳定复现」和「指纹一致」都**不能**证明是代码缺陷，必须先排除构建状态本身。
+
+**本轮每轮验证均遵循：**
+
+1. `git reset --hard <commit>`
+2. **删除 build 目录下全部 `*.obj`/`*.pdb`**（约 1084 个）
+3. 全量 `cmake --build --config Release`
+4. **全文搜索日志** `error C|error LNK|fatal error|FAILED:`（不只看最后几行）
+
+**本轮过程中曾发现一次用旧日志充当证据的错误**（A 的构建证据来自 R2 版本），已重新构建并替换。
+
+---
+
+## 七、待审阅者判断
+
+### 1. C2 的锁序方案
+
+**选择：** 加锁（teardown 与访问者共用 scheduler mutex）
+**备选：** 所有 accessor 改返回 `shared_ptr`，由调用方持有
+
+**取舍：** 后者要动大量调用点，且 accessor 在每采样路径上，`shared_ptr` 有原子开销。锁序方案与现有 teardown 约定一致，改动集中在 4 个导出的锁获取顺序。
+
+**请确认这个取舍。**
+
+### 2. C3 的 guest 对象残留容器
+
+`Rack::voices`（`vector<Ptr<Voice>>`）、`Rack::modules`（`vector<unique_ptr<Module>>`）、`Voice::inputs`（`vector<vector<uint8_t>>`）**仍在 guest 内存中**。
+
+**论证：** guest 只知道 `SceNgsBufferInfo` 给的总大小，不知道内部布局；游戏按接口写参数，不会写这些向量头。
+
+**但这只是分配顺序上的未使用，不是格式上的不可写。** 三个都迁移会显著增加复杂度（`Voice::inputs` 在 `route.cpp` 的热路径上），本轮未做。
+
+### 3. DSP 硬件语义
+
+| 参数 | 状态 |
+|---|---|
+| `SceNgsReverbParams::fDryMB` | 疑似 millibel（EAX 参数集对应字段 `[-10000, 0]`），**无 Sony 文档佐证** |
+| `SceNgsEnvelopeParams::nLoopEnd` | **语义未知**，当前只测是否 > 0 |
+
+**两者都未猜转换公式**，代码标 `approximate`。若有参考实现，`reverb.cpp` 与 `envelope.cpp` 的注释标出了替换位置。
+
+### 4. A2 的容量契约形式
+
+**当前：** 成员字段 `output_capacity` + `fits_output_capacity()` 辅助
+**备选：** 作为 `receive()` 显式参数（要改 6 个实现签名）
+
+**当前方案的理由：** 改动小，且调用方在 receive 前设置、接收后由 RAII 恢复。
+
+---
+
+## 八、未验证事项（如实记录）
+
+| 项 | 状态 | 原因 |
+|---|---|---|
+| **ClearContext 专项测试** | **未做** | 未找到能触发 `sceAudiodecClearContext` 的游戏内操作 |
+| **PCM decoder 回归** | **不适用** | 严格论证：`PCMDecoderState` 只由 NGS player 创建，从不进入 `AudiodecState::decoders`，`decode_audio_frames()` 永远拿不到它 |
+| **MP3 decoder 回归** | **未单独测** | 无测试样本 |
+| **ATRAC9 回归** | 间接验证 | BGM 播放正常 |
+| **NGS 生命周期 / DSP 连续状态** | **未做** | 无对应的游戏内触发路径 |
+| **DSP 与硬件一致性** | **未验证** | 近似实现，非周期级复现 |
+
+**未验证不等于失败，但必须明确标注。**
+
+---
+
+## 九、不包含的内容
+
+| 项 | 原因 |
+|---|---|
+| `vita3k/main.cpp` 的 Haptic fallback | 仅服务特殊工程启动路径，用户端双击无需 |
+| `.gitignore` 的 `/patch/` | 本地工具改动 |
+| `docs/ngs-audio-fixes-v6/` | 描述整个 fork 补丁栈；且「BGM 循环非模拟器缺陷」的结论因其他证据和实机经验已不再成立 |
+| **PR B**（`pcm.cpp`）| 独立。**A2 经论证不需要它** |
+| **PR D**（`audio pacing`）| 独立 |
+
+**BGM 循环失效**（`smpl.loop_end` 余量不足 1024 samples）**与本次 PR 无关** —— 修复在资源侧（修改 `Bgm.dat`），不涉及模拟器代码。已验证 44 首（PCSG00921）+ 33 首（PCSG01157）。
