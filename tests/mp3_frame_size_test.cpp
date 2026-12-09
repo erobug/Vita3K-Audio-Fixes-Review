@@ -1,0 +1,226 @@
+// Real MP3 stream test for the per-version frame sizing.
+//
+// R4 review asked for actual MPEG-1 / MPEG-2 / MPEG-2.5 streams rather than only the
+// capacity arithmetic. The bundled FFmpeg cannot produce them: it is built with
+// --disable-everything and enables only --enable-decoder=mp3, with no MP3 encoder and
+// no libmp3lame. So the bitstreams are constructed directly -- a valid Layer III frame
+// header plus a zeroed main_data section -- and fed to the real decoder. The sample
+// rate and version come from the header, which is exactly what decides the frame size,
+// so nb_samples and the output format are genuine even though the audio is silence.
+//
+// What this checks, per version:
+//
+//   1. the real decoder emits frames of the version's size (1152 vs 576);
+//   2. the output format is s16p at 2 bytes per sample, so the interleaved write loop
+//      and the caller's samples * channels * 2 accounting agree;
+//   3. every real frame fits the budget the caller allocates for that version, so the
+//      pre-check in receive() cannot reject valid data;
+//   4. the R3 bug reproduces: applying the MPEG-1 bound to an MPEG-2 stream rejects
+//      every frame of a stream that is in fact fine.
+#include <stdio.h>
+#include <stdint.h>
+#include <string.h>
+#include <stdlib.h>
+
+extern "C" {
+#include <libavcodec/avcodec.h>
+#include <libavutil/channel_layout.h>
+#include <libavutil/samplefmt.h>
+}
+
+static int failures = 0;
+static void check(const char *what, int ok) {
+    printf("  [%s] %s\n", ok ? "PASS" : "FAIL", what);
+    if (!ok) failures++;
+}
+
+// ---- build a valid Layer III stream --------------------------------------
+struct MpegSpec {
+    const char *name;
+    int version_bits;   ///< 3 = MPEG-1, 2 = MPEG-2, 0 = MPEG-2.5
+    int sample_rate;
+    int bitrate;        ///< bits per second
+    int samples_per_frame;
+};
+
+// Bitrate index tables (kbps) for Layer III, indexed by the 4-bit header field.
+static const int kBitrateV1L3[16] = { 0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0 };
+static const int kBitrateV2L3[16] = { 0,  8, 16, 24, 32, 40, 48, 56,  64,  80,  96, 112, 128, 144, 160, 0 };
+
+static int bitrate_index(int version_bits, int bitrate_kbps) {
+    const int *tab = (version_bits == 3) ? kBitrateV1L3 : kBitrateV2L3;
+    for (int i = 1; i < 15; i++)
+        if (tab[i] == bitrate_kbps) return i;
+    return -1;
+}
+
+// Encode one 4-byte Layer III frame header.
+//   AAAAAAAA AAABBCCD EEEEFFGH IIJJKLMM
+static void frame_header(uint8_t *h, int version_bits, int bitrate_idx, int sr_idx, int padding, int mono) {
+    const int protection_bit = 1;   // 1 = no CRC
+    const int layer_bits = 1;       // 01 = Layer III
+    h[0] = 0xFF;
+    h[1] = (uint8_t)(0xE0 | (version_bits << 3) | (layer_bits << 1) | protection_bit);
+    h[2] = (uint8_t)((bitrate_idx << 4) | (sr_idx << 2) | (padding << 1));
+    h[3] = (uint8_t)(mono ? 0xC0 : 0x00);
+}
+
+static int sample_rate_index(int version_bits, int sample_rate) {
+    // Index tables differ by version; check the version's own table.
+    static const int v1[3] = { 44100, 48000, 32000 };
+    static const int v2[3] = { 22050, 24000, 16000 };
+    static const int v25[3] = { 11025, 12000, 8000 };
+    const int *tab = (version_bits == 3) ? v1 : (version_bits == 2) ? v2 : v25;
+    for (int i = 0; i < 3; i++)
+        if (tab[i] == sample_rate) return i;
+    return -1;
+}
+
+// Returns the stream size, or 0 on failure.
+static int build_mp3_stream(const MpegSpec &spec, int frames, uint8_t **out) {
+    const int version_bits = spec.version_bits;
+    const int bi = bitrate_index(version_bits, spec.bitrate / 1000);
+    const int si = sample_rate_index(version_bits, spec.sample_rate);
+    if (bi < 0 || si < 0) return 0;
+
+    // Frame length: floor(144 * bitrate / sample_rate) + padding for MPEG-1 Layer III,
+    // floor(72 * bitrate / sample_rate) + padding for MPEG-2 / MPEG-2.5.
+    const int coef = (version_bits == 3) ? 144 : 72;
+    const int frame_len = coef * spec.bitrate / spec.sample_rate;
+
+    uint8_t *buf = (uint8_t *)calloc((size_t)frames * frame_len, 1);
+    if (!buf) return 0;
+
+    for (int i = 0; i < frames; i++) {
+        uint8_t *p = buf + (size_t)i * frame_len;
+        frame_header(p, version_bits, bi, si, 0, 0);
+        // The rest stays zero: side info and main_data of silence. The decoder only needs
+        // the header to know the version, rate and size -- which is what this test is about.
+    }
+    *out = buf;
+    return frames * frame_len;
+}
+
+// ---- decode it the way Mp3DecoderState does ------------------------------
+struct DecodeStats {
+    int frames;
+    int max_nb_samples;
+    int fmt_ok;
+    int bytes_per_sample;
+    int admitted;
+};
+
+static DecodeStats decode_mp3(const uint8_t *data, int size, int channels,
+                              uint32_t max_frame_samples, uint32_t pcm_size_max) {
+    DecodeStats st;
+    memset(&st, 0, sizeof(st));
+
+    const AVCodec *codec = avcodec_find_decoder(AV_CODEC_ID_MP3);
+    AVCodecContext *ctx = avcodec_alloc_context3(codec);
+    av_channel_layout_default(&ctx->ch_layout, channels);
+    ctx->request_sample_fmt = AV_SAMPLE_FMT_S16P;   // the format the fix pins
+    if (avcodec_open2(ctx, codec, NULL) < 0) { avcodec_free_context(&ctx); return st; }
+
+    st.bytes_per_sample = av_get_bytes_per_sample(ctx->sample_fmt);
+
+    AVPacket *pkt = av_packet_alloc();
+    AVFrame *frame = av_frame_alloc();
+
+    pkt->data = const_cast<uint8_t *>(data);
+    pkt->size = size;
+
+    if (avcodec_send_packet(ctx, pkt) == 0) {
+        while (avcodec_receive_frame(ctx, frame) == 0) {
+            st.frames++;
+            if (frame->nb_samples > st.max_nb_samples) st.max_nb_samples = frame->nb_samples;
+            if (frame->format == AV_SAMPLE_FMT_S16P) st.fmt_ok++;
+
+            // Mirrors the pre-check in Mp3DecoderState::receive():
+            //   worst = max_frame_samples * channels * bytes_per_sample
+            //   admitted only while worst and the real frame both fit pcm_size_max
+            const uint64_t worst = (uint64_t)max_frame_samples * channels * st.bytes_per_sample;
+            const uint64_t real = (uint64_t)frame->nb_samples * channels * st.bytes_per_sample;
+            if (worst <= pcm_size_max && real <= pcm_size_max) st.admitted++;
+
+            av_frame_unref(frame);
+        }
+    }
+
+    av_packet_free(&pkt);
+    av_frame_free(&frame);
+    avcodec_free_context(&ctx);
+    return st;
+}
+
+int main(void) {
+    const int channels = 2;
+    // What SceAudiodecUser.cpp sets as the per-channel PCM budget, doubled for stereo.
+    struct Case { MpegSpec spec; uint32_t max_frame_samples; uint32_t pcm_size_max; };
+    const Case cases[] = {
+        { { "MPEG-1 44100 Hz",  3, 44100, 128000, 1152 }, 1152, 1152u * 2 * 2 },
+        { { "MPEG-2 22050 Hz",  2, 22050,  64000,  576 },  576,  576u * 2 * 2 },
+        { { "MPEG-2.5 11025 Hz", 0, 11025,  64000,  576 },  576,  576u * 2 * 2 },
+    };
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        const Case &c = cases[i];
+        printf("=== %s  (%d samples/frame by spec) ===\n", c.spec.name, c.spec.samples_per_frame);
+
+        uint8_t *stream = NULL;
+        const int n = build_mp3_stream(c.spec, 16, &stream);
+        if (n <= 0) {
+            printf("  [FAIL] could not build a stream for this version\n");
+            failures++;
+            printf("\n");
+            continue;
+        }
+        printf("  built %d bytes of Layer III silence\n", n);
+
+        DecodeStats st = decode_mp3(stream, n, channels, c.max_frame_samples, c.pcm_size_max);
+        printf("  decoded frames=%d  max nb_samples=%d  bytes/sample=%d\n",
+               st.frames, st.max_nb_samples, st.bytes_per_sample);
+
+        check("the decoder accepted the stream", st.frames > 0);
+        check("frame size matches the version", st.max_nb_samples == c.spec.samples_per_frame);
+        check("output format is s16p on every frame", st.frames > 0 && st.fmt_ok == st.frames);
+        check("bytes per sample is 2", st.bytes_per_sample == 2);
+        check("every frame fits the version's budget (pre-check admits real data)",
+              st.frames > 0 && st.admitted == st.frames);
+
+        free(stream);
+        printf("\n");
+    }
+
+    printf("=== the R3 regression, on real MPEG-2 frames ===\n");
+    {
+        uint8_t *stream = NULL;
+        MpegSpec mpeg2 = { "MPEG-2 22050 Hz", 2, 22050, 64000, 576 };
+        const int n = build_mp3_stream(mpeg2, 16, &stream);
+        if (n > 0) {
+            // Apply the MPEG-1 bound to an MPEG-2 budget: the pre-check demands twice the
+            // buffer the caller actually provides, so every valid frame is rejected.
+            DecodeStats wrong = decode_mp3(stream, n, channels, 1152, 576u * 2 * 2);
+            check("the MPEG-1 bound rejects every frame of a valid MPEG-2 stream",
+                  wrong.frames > 0 && wrong.admitted == 0);
+
+            DecodeStats right = decode_mp3(stream, n, channels, 576, 576u * 2 * 2);
+            check("the correct bound admits them all",
+                  right.frames > 0 && right.admitted == right.frames);
+            free(stream);
+        } else {
+            printf("  [FAIL] could not build the MPEG-2 stream\n");
+            failures++;
+        }
+    }
+
+    printf("\n=== what this does not cover ===\n");
+    printf("  - The audio is silence: frame headers and sizes are real, the spectrum is not.\n");
+    printf("    That is enough for sizing and format, not for judging decoded sound.\n");
+    printf("  - It calls FFmpeg the way receive() does but does not go through\n");
+    printf("    Mp3DecoderState, so it cannot prove the export path uses these bounds.\n");
+    printf("  - The bundled FFmpeg has no MP3 encoder (--disable-everything, decoder only),\n");
+    printf("    which is why the streams are constructed rather than encoded.\n");
+
+    printf("\n=== summary: %d failure(s) ===\n", failures);
+    return failures ? 1 : 0;
+}

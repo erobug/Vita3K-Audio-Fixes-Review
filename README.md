@@ -110,7 +110,7 @@ PR A 单独   → 无法运行                 ← 上游已崩溃（测试依�
 | **FFmpeg MP3 输出格式** | ✅ **实测 s16p**（`tests/ffmpeg_probe.c`）|
 | **MP3 容量边界** | ✅ 三版本算式边界已测（逻辑测试，非样本解码）|
 | ClearContext 专项 | ⚠️ 未测（无游戏内触发路径；失败分支已由代码路径覆盖）|
-| **MP3 MPEG-1/2/2.5 真实样本** | ⚠️ **未测** —— 只有容量算式的边界验证，没有真实码流解码验证 |
+| **MP3 MPEG-1/2/2.5 真实码流** | ✅ **17 项通过**（`tests/mp3_frame_size_test.cpp`）—— 真实解码器确认 1152/576/576；音频内容为静音 |
 | NGS 连续状态 / DSP 复用 | ⚠️ 未测（无触发路径）|
 | DSP 与硬件一致性 | ⚠️ 未验证（近似实现）|
 
@@ -147,9 +147,11 @@ PR A 单独   → 无法运行                 ← 上游已崩溃（测试依�
 │   ├── lifecycle_order_test.cpp   锁前窗口顺序（17 项）
 │   ├── patch_lifecycle_test.cpp   Patch 两端与所有权（19 项）
 │   ├── ffmpeg_probe.c             FFmpeg 输出格式实测
+│   ├── mp3_frame_size_test.cpp    MP3 三版本真实码流（17 项）
 │   ├── run-lifecycle-test.bat
 │   ├── run-lifecycle-order-test.bat
-│   └── run-patch-lifecycle-test.bat
+│   ├── run-patch-lifecycle-test.bat
+│   └── run-mp3-frame-size-test.bat
 │   ├── README.md                  测试说明与边界声明
 │   ├── lifecycle_test.cpp         NGS 生命周期竞态（14 项）
 │   ├── ffmpeg_probe.c             FFmpeg 输出格式探测

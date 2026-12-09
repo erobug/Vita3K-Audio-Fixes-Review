@@ -80,3 +80,39 @@ production code calls the rule, or that the guard is constructed on every path.
 In particular, if `SceNgs.cpp` stopped calling `still_live()` or reused the R7 ordering,
 every test here would still pass. That linkage has to be established by reading the
 export bodies (and by the emulator actually running the title), not by these files.
+
+---
+
+## `mp3_frame_size_test.cpp` — real bitstreams, all three MPEG versions (17 checks)
+
+This closes the gap R4 raised: previously the MP3 work was only justified by the
+capacity arithmetic, which says nothing about what the real decoder emits.
+
+The bundled FFmpeg cannot encode MP3 -- it is built with `--disable-everything` and
+enables only `--enable-decoder=mp3`, with no MP3 encoder and no libmp3lame. So the
+streams are constructed instead: a valid Layer III frame header per frame (which carries
+the version, sample rate and bitrate that decide the frame length) followed by a zeroed
+main_data section. The decoder then reports the frame size and format for real.
+
+| Version | Spec frame size | Decoder reported | Budget admitted |
+|---|---:|---:|---:|
+| MPEG-1 @ 44100 Hz | 1152 | **1152** | all 16 frames |
+| MPEG-2 @ 22050 Hz | 576 | **576** | all 16 frames |
+| MPEG-2.5 @ 11025 Hz | 576 | **576** | all 16 frames |
+
+It also reproduces the R3 defect on real frames: applying the MPEG-1 bound of 1152 to an
+MPEG-2 stream rejects every frame of a stream that decodes perfectly.
+
+**Boundary, stated plainly.** The audio is silence -- frame headers, frame sizes, sample
+rates and output format are real, the spectrum is not. That is sufficient for sizing and
+format questions and for nothing else. And as with every test here, it calls FFmpeg the
+way `receive()` does without going through `Mp3DecoderState`, so it cannot prove the
+export path uses these bounds.
+
+### Running
+
+```
+run-mp3-frame-size-test.bat
+```
+
+Needs the FFmpeg import libraries from a Vita3K build tree; set `FFDIR` to that checkout.
