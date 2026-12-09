@@ -1,7 +1,7 @@
-From e474f3ec5500be158a47421ac71d4061e24af7bb Mon Sep 17 00:00:00 2001
+From 001452b4e5ccb09b992e4a009e7aa378ccb0d295 Mon Sep 17 00:00:00 2001
 From: vita3k-fix <fix@local>
 Date: Wed, 9 Dec 2026 09:49:37 +0800
-Subject: [PATCH 4/4] codec: size frame delivery per stream and harden
+Subject: [PATCH 4/5] codec: size frame delivery per stream and harden
  resampler failure
 
 Review round 4 on the decoder output accounting.
@@ -35,15 +35,15 @@ warned, so the next stream could inherit the previous one's backlog. The failure
 path now marks the decoder broken, which already stops send() and receive();
 only a successful rebuild clears it.
 ---
- vita3k/codec/include/codec/state.h            | 42 ++++++++++++-
- vita3k/codec/src/aac.cpp                      | 26 ++++----
+ vita3k/codec/include/codec/state.h            | 43 ++++++++++++-
+ vita3k/codec/src/aac.cpp                      | 30 ++++-----
  vita3k/codec/src/atrac9.cpp                   |  7 +++
  vita3k/codec/src/mp3.cpp                      | 63 +++++++++++++++----
  .../modules/SceAudiodec/SceAudiodecUser.cpp   | 60 ++++++++++++++----
- 5 files changed, 160 insertions(+), 38 deletions(-)
+ 5 files changed, 161 insertions(+), 42 deletions(-)
 
 diff --git a/vita3k/codec/include/codec/state.h b/vita3k/codec/include/codec/state.h
-index aa255eb6..b0d3530c 100644
+index aa255eb6..a23e5ccb 100644
 --- a/vita3k/codec/include/codec/state.h
 +++ b/vita3k/codec/include/codec/state.h
 @@ -113,6 +113,26 @@ struct DecoderState {
@@ -115,8 +115,16 @@ index aa255eb6..b0d3530c 100644
  };
  
  struct ADPCMHistory {
+@@ -324,7 +364,6 @@ struct AacDecoderState : public DecoderState {
+      */
+     uint32_t swr_in_channels = 0;
+ 
+-
+     /**
+      * @brief Whether the current decoded frame still has to be handed to the resampler.
+      *
 diff --git a/vita3k/codec/src/aac.cpp b/vita3k/codec/src/aac.cpp
-index 6f5c3776..5b06f0f4 100644
+index 6f5c3776..d87831eb 100644
 --- a/vita3k/codec/src/aac.cpp
 +++ b/vita3k/codec/src/aac.cpp
 @@ -201,20 +201,22 @@ void AacDecoderState::flush() {
@@ -154,6 +162,24 @@ index 6f5c3776..5b06f0f4 100644
  
      frame_feedable = false;
      av_frame_unref(frame);
+@@ -328,8 +330,7 @@ bool AacDecoderState::receive(uint8_t *data, DecoderSize *size) {
+                     progress_count++;
+             }
+         }
+-    }
+-    else if (size) {
++    } else if (size) {
+         // Query path: report the frame's own sample count without consuming it.
+         produced = frame_frames;
+     }
+@@ -338,7 +339,6 @@ bool AacDecoderState::receive(uint8_t *data, DecoderSize *size) {
+         size->samples = produced;
+     }
+ 
+-
+     return ok;
+ }
+ 
 diff --git a/vita3k/codec/src/atrac9.cpp b/vita3k/codec/src/atrac9.cpp
 index e6a2b4be..dcd08191 100644
 --- a/vita3k/codec/src/atrac9.cpp

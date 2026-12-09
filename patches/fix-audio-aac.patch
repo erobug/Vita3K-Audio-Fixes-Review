@@ -1,5 +1,5 @@
 diff --git a/vita3k/codec/include/codec/state.h b/vita3k/codec/include/codec/state.h
-index 99c0ea25..b0d3530c 100644
+index 99c0ea25..a23e5ccb 100644
 --- a/vita3k/codec/include/codec/state.h
 +++ b/vita3k/codec/include/codec/state.h
 @@ -74,8 +74,93 @@ struct DecoderState {
@@ -138,7 +138,7 @@ index 99c0ea25..b0d3530c 100644
  };
  
  struct ADPCMHistory {
-@@ -243,12 +348,73 @@ struct AacDecoderState : public DecoderState {
+@@ -243,12 +348,72 @@ struct AacDecoderState : public DecoderState {
      SwrContext *swr = nullptr;
      AVFrame *frame;
      uint32_t es_size_used;
@@ -157,7 +157,6 @@ index 99c0ea25..b0d3530c 100644
 +     * @ref out_channels because the two serve different sides of the conversion.
 +     */
 +    uint32_t swr_in_channels = 0;
-+
 +
 +    /**
 +     * @brief Whether the current decoded frame still has to be handed to the resampler.
@@ -213,7 +212,7 @@ index 99c0ea25..b0d3530c 100644
      ~AacDecoderState() override;
  };
 diff --git a/vita3k/codec/src/aac.cpp b/vita3k/codec/src/aac.cpp
-index ba2364a7..5b06f0f4 100644
+index ba2364a7..d87831eb 100644
 --- a/vita3k/codec/src/aac.cpp
 +++ b/vita3k/codec/src/aac.cpp
 @@ -30,7 +30,11 @@ extern "C" {
@@ -341,7 +340,7 @@ index ba2364a7..5b06f0f4 100644
      if (len < 0) {
          LOG_WARN("Error sending Aac packet: {}.", codec_error_name(len));
          return false;
-@@ -92,22 +154,194 @@ bool AacDecoderState::send(const uint8_t *data, uint32_t size) {
+@@ -92,22 +154,192 @@ bool AacDecoderState::send(const uint8_t *data, uint32_t size) {
  
      es_size_used = static_cast<uint32_t>(len);
  
@@ -524,8 +523,7 @@ index ba2364a7..5b06f0f4 100644
 +                    progress_count++;
 +            }
 +        }
-+    }
-+    else if (size) {
++    } else if (size) {
 +        // Query path: report the frame's own sample count without consuming it.
 +        produced = frame_frames;
      }
@@ -536,7 +534,6 @@ index ba2364a7..5b06f0f4 100644
      }
  
 -    return true;
-+
 +    return ok;
  }
  
@@ -705,7 +702,7 @@ index d66bed0f..4d48a086 100644
 +    }
  }
 diff --git a/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp b/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
-index df04e0f6..5429f369 100644
+index df04e0f6..515d6bcb 100644
 --- a/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
 +++ b/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
 @@ -204,19 +204,27 @@ static int create_decoder(EmuEnvState &emuenv, SceAudiodecCtrl *ctrl, SceAudiode
@@ -741,7 +738,7 @@ index df04e0f6..5429f369 100644
          default:
              LOG_ERROR("Invalid MPEG version {}.", info.version);
              return SCE_AUDIODEC_MP3_ERROR_INVALID_MPEG_VERSION;
-@@ -257,6 +265,24 @@ static int decode_audio_frames(EmuEnvState &emuenv, const char *export_name, Sce
+@@ -257,6 +265,28 @@ static int decode_audio_frames(EmuEnvState &emuenv, const char *export_name, Sce
      const auto state = emuenv.kernel.obj_store.get<AudiodecState>();
      const DecoderPtr &decoder = lock_and_find(ctrl->handle, state->decoders, state->mutex);
  
@@ -763,10 +760,14 @@ index df04e0f6..5429f369 100644
 +        uint32_t saved;
 +    } capacity_guard(*decoder);
 +
++    // Output count at the start of the current frame. pcm_size_max is a per-frame limit, so every
++    // capacity check below is made relative to this rather than to ctrl->pcm_size_given.
++    uint32_t frame_start = 0;
++
      uint8_t *es_data = ctrl->es_data.get(emuenv.mem);
      uint8_t *pcm_data = ctrl->pcm_data.get(emuenv.mem);
  
-@@ -264,23 +290,119 @@ static int decode_audio_frames(EmuEnvState &emuenv, const char *export_name, Sce
+@@ -264,23 +294,133 @@ static int decode_audio_frames(EmuEnvState &emuenv, const char *export_name, Sce
      ctrl->pcm_size_given = 0;
  
      for (uint32_t frame = 0; frame < nb_frames; frame++) {
@@ -774,9 +775,20 @@ index df04e0f6..5429f369 100644
 -        if (!decoder->send(es_data, ctrl->es_size_max)
 -            || !decoder->receive(pcm_data, &size)) {
 -            return RET_ERROR(SCE_AUDIODEC_ERROR_API_FAIL);
-+        // Guest buffer already full: nothing can be written this round.
-+        if (ctrl->pcm_size_given >= ctrl->pcm_size_max)
-+            break;
++        // pcm_size_max bounds ONE frame's output; the guest buffer holds nb_frames of them.
++        //
++        // Measuring against the running total instead -- which an earlier version of this loop did --
++        // makes the second frame of sceAudiodecDecodeNFrames(ctrl, 4) look like an overflow and breaks
++        // out, so the call reports success after decoding a quarter of what was asked for. This is the
++        // same per-frame reading upstream used, where each frame was asserted against pcm_size_max
++        // before being added to the total.
++        //
++        // `frame_used` starts at zero for every frame and grows as this frame's output is written;
++        // `frame_bytes` below is what one whole frame of this decoder needs, so the check is "does the
++        // rest of this frame still fit". There is deliberately no up-front "frame already full" test:
++        // it would be dead, since frame_used just became zero.
++        frame_start = ctrl->pcm_size_given;
++        uint32_t frame_used = 0;
 +
 +        // Stop unless the room left can hold one whole frame of this decoder.
 +        //
@@ -813,7 +825,7 @@ index df04e0f6..5429f369 100644
 +                if (frame_bytes > ctrl->pcm_size_max)
 +                    break;
 +
-+                if ((ctrl->pcm_size_max - ctrl->pcm_size_given) < frame_bytes)
++                if ((ctrl->pcm_size_max - frame_used) < frame_bytes)
 +                    break;
 +            }
          }
@@ -841,8 +853,11 @@ index df04e0f6..5429f369 100644
 +        // "no frame available" by returning false, which a loop would turn into an API failure for a
 +        // perfectly normal end of data.
 +        for (bool first = true;; first = false) {
-+            const uint32_t remaining = (ctrl->pcm_size_given < ctrl->pcm_size_max)
-+                ? ctrl->pcm_size_max - ctrl->pcm_size_given
++            // Also per frame: the backlog the resampler hands out here belongs to the frame just
++            // sent, and measuring against the call's total would truncate it after the first frame.
++            frame_used = ctrl->pcm_size_given - frame_start;
++            const uint32_t remaining = (frame_used < ctrl->pcm_size_max)
++                ? ctrl->pcm_size_max - frame_used
 +                : 0;
 +            if (remaining == 0)
 +                break;
@@ -894,7 +909,7 @@ index df04e0f6..5429f369 100644
      return 0;
  }
  
-@@ -418,6 +540,10 @@ EXPORT(int, sceAudiodecPartlyDecode, SceAudiodecCtrl *ctrl, SceUInt32 samples_of
+@@ -418,6 +558,10 @@ EXPORT(int, sceAudiodecPartlyDecode, SceAudiodecCtrl *ctrl, SceUInt32 samples_of
      const uint32_t bytes_per_sample = decoder->get(DecoderQuery::CHANNELS) * sizeof(int16_t);
      ctrl->es_size_used = 0;
      ctrl->pcm_size_given = 0;

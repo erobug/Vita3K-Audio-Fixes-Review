@@ -1,0 +1,92 @@
+From 02af40ed12847625aad6a082fa835f1aa7987e22 Mon Sep 17 00:00:00 2001
+From: vita3k-fix <fix@local>
+Date: Wed, 9 Dec 2026 15:57:41 +0800
+Subject: [PATCH 5/5] codec: treat pcm_size_max as a per-frame bound, not a
+ per-call budget
+
+Review found that the capacity check introduced earlier in this series broke
+sceAudiodecDecodeNFrames(): it compared the running total written for the whole call
+against pcm_size_max, which create_decoder() sizes to a single frame. Decoding four
+frames of an ATRAC9 stream filled pcm_size_given to exactly pcm_size_max on the first
+one, so the loop broke on the second and the call returned success having delivered a
+quarter of the audio the guest asked for.
+
+Upstream used the per-frame reading: each frame was asserted against pcm_size_max and
+then added to the running total, so the guest buffer is understood to hold nb_frames
+frames of that size.
+
+Both checks are now relative to the start of the current frame: the whole-frame
+pre-check before send(), and the remaining-room test in the drain loop, where the
+backlog the resampler hands out belongs to the frame just sent. The up-front "frame
+already full" guard is gone rather than kept as a comparison that is always false.
+
+Verified by building the modules target: BUILD = 0.
+---
+ .../modules/SceAudiodec/SceAudiodecUser.cpp   | 30 +++++++++++++++----
+ 1 file changed, 24 insertions(+), 6 deletions(-)
+
+diff --git a/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp b/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
+index 5429f369..515d6bcb 100644
+--- a/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
++++ b/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
+@@ -283,6 +283,10 @@ static int decode_audio_frames(EmuEnvState &emuenv, const char *export_name, Sce
+         uint32_t saved;
+     } capacity_guard(*decoder);
+ 
++    // Output count at the start of the current frame. pcm_size_max is a per-frame limit, so every
++    // capacity check below is made relative to this rather than to ctrl->pcm_size_given.
++    uint32_t frame_start = 0;
++
+     uint8_t *es_data = ctrl->es_data.get(emuenv.mem);
+     uint8_t *pcm_data = ctrl->pcm_data.get(emuenv.mem);
+ 
+@@ -290,9 +294,20 @@ static int decode_audio_frames(EmuEnvState &emuenv, const char *export_name, Sce
+     ctrl->pcm_size_given = 0;
+ 
+     for (uint32_t frame = 0; frame < nb_frames; frame++) {
+-        // Guest buffer already full: nothing can be written this round.
+-        if (ctrl->pcm_size_given >= ctrl->pcm_size_max)
+-            break;
++        // pcm_size_max bounds ONE frame's output; the guest buffer holds nb_frames of them.
++        //
++        // Measuring against the running total instead -- which an earlier version of this loop did --
++        // makes the second frame of sceAudiodecDecodeNFrames(ctrl, 4) look like an overflow and breaks
++        // out, so the call reports success after decoding a quarter of what was asked for. This is the
++        // same per-frame reading upstream used, where each frame was asserted against pcm_size_max
++        // before being added to the total.
++        //
++        // `frame_used` starts at zero for every frame and grows as this frame's output is written;
++        // `frame_bytes` below is what one whole frame of this decoder needs, so the check is "does the
++        // rest of this frame still fit". There is deliberately no up-front "frame already full" test:
++        // it would be dead, since frame_used just became zero.
++        frame_start = ctrl->pcm_size_given;
++        uint32_t frame_used = 0;
+ 
+         // Stop unless the room left can hold one whole frame of this decoder.
+         //
+@@ -329,7 +344,7 @@ static int decode_audio_frames(EmuEnvState &emuenv, const char *export_name, Sce
+                 if (frame_bytes > ctrl->pcm_size_max)
+                     break;
+ 
+-                if ((ctrl->pcm_size_max - ctrl->pcm_size_given) < frame_bytes)
++                if ((ctrl->pcm_size_max - frame_used) < frame_bytes)
+                     break;
+             }
+         }
+@@ -353,8 +368,11 @@ static int decode_audio_frames(EmuEnvState &emuenv, const char *export_name, Sce
+         // "no frame available" by returning false, which a loop would turn into an API failure for a
+         // perfectly normal end of data.
+         for (bool first = true;; first = false) {
+-            const uint32_t remaining = (ctrl->pcm_size_given < ctrl->pcm_size_max)
+-                ? ctrl->pcm_size_max - ctrl->pcm_size_given
++            // Also per frame: the backlog the resampler hands out here belongs to the frame just
++            // sent, and measuring against the call's total would truncate it after the first frame.
++            frame_used = ctrl->pcm_size_given - frame_start;
++            const uint32_t remaining = (frame_used < ctrl->pcm_size_max)
++                ? ctrl->pcm_size_max - frame_used
+                 : 0;
+             if (remaining == 0)
+                 break;
+-- 
+2.56.0.windows.2
+

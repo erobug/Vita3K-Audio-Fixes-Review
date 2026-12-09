@@ -62,6 +62,136 @@
 
 ---
 
+## 第十轮：CodeRabbit 复审九条（2026-12-09）
+
+上游 PR 建好后 CodeRabbit 自动审阅：#4576（NGS）8 条 Major，#4577（codec）1 条 Major。
+**九条全部成立，没有误报。** 其中五条是本系列补丁自己引入的回归。
+
+### 我引入的回归（四个）
+
+**#4576-2 死锁。** 给 `sceNgsSystemUpdate` 加外层 scheduler 锁后，`VoiceScheduler::update`
+内部又锁一次（recursive_mutex）。`update` 在跑 finished callback 时释放的是**它自己那次**
+acquire，外层仍持有 —— 回调里若等另一 guest 线程调同一 system 的 voice API，就永久阻塞。
+
+修法：导出层不再持锁，只保留 shared_ptr 保活；`closing` 检查交给 `update` 内部那次可释放的
+acquire。
+
+**#4576-4 patch 槽位泄漏。** R9 删掉全局扫描后，`release_rack` 删除 patch owner 记录时不再
+清存活那一端的 `ports[out][sub]`。之后 `PatchRemoveRouting` 因查不到记录拒绝，`Voice::patch`
+又看到槽位被占 —— 该槽位永久泄漏。
+
+修法：`PatchOwner` 记录 `output_index`/`output_sub_index`，删记录前先清存活端槽位。
+
+**#4576-8 Voice 错位。** 我删掉「第二份 VoiceLock 拷贝」（312→156 字节）省了内存，但
+156 % 8 = 4，第二个 voice 落在 8 字节边界偏 4 的位置。
+
+修法见下文「对齐」一节。
+
+**#4576-6 volume 被清空。** R9 让「未路由 patch 也能写 volume」成为合法操作，但
+`Voice::patch()` 无条件 `memset` matrix，于是「写了又被清」。
+
+修法：只在新分配 patch 时清零。
+
+### 遗漏的三条
+
+**#4576-1** `release_system` 按地址重查 host state，而不是用调用者已验证的那个。
+同地址重建后会把 teardown 指向新对象。修法：加形参传入。
+
+**#4576-3** envelope 的 release 分支从不可达 —— `nReleasing` 全代码库只有读，**没有任何赋值点**。
+`keyOff` 走 `FINALIZING`，scheduler 跳过所有模块直接 stop。
+
+修法：新增 `Voice::is_releasing`；`off()` 置位，`update()` 在 release 期间继续跑模块链，
+envelope ramp 到零后返回 true 并清标志。
+
+**#4576-7** `init_rack` 失败不回滚已注册的 host state（`patch_table_for` 条目、live 登记）。
+修法：失败路径回滚。
+
+### 上游缺陷一条
+
+**#4576-5** `MempoolObject::alloc_and_init()` 无条件 placement new，`alloc_raw` 返回空时
+在空指针上构造。修法：调用点拆成 `alloc()` + 显式 placement new，**不改上游 `mempool.h`**。
+
+### codec 回归一条
+
+**#4577-1** `pcm_size_max` 是**单帧**大小，我当成了整次调用的总预算。上游原版是
+`assert(pcm_size_given <= pcm_size_max)` 每帧断言后累加；我写成累计总量比较，导致
+`sceAudiodecDecodeNFrames(ctrl, 4)` 解完第 1 帧就 break，返回 0 却只交付 1/4 音频。
+
+修法：每帧用 `frame_start` 重新起算。
+
+---
+
+### 修复过程中又引入的一次回归
+
+修完上述九条后，目标游戏**完全无声**，`sceNgsRackInit` 返回 `SCE_NGS_ERROR`。
+
+原因是我为修 #4576-7 加的「分配失败要回滚」检查：
+
+```cpp
+if (!v->datas()[i].info.data) { rollback(); return false; }
+```
+
+而 `mixer.h` 和 `output.h` 的 `get_max_parameter_size()` **返回 0**，
+`BUSS_SAS_EMULATION` 的 voice 链包含它们，于是 `alloc_raw(0)` 被调用。它不是无操作：
+
+```cpp
+aligned_size = align(0, 4) = 0
+if (blocks[i].free && blocks[i].size >= 0)   // 恒真
+    division.offset = blocks[i].offset + 0   // 游标不前进
+    blocks[i].free  = false                  // 但块被标为已占用
+```
+
+返回 offset 0（空 Ptr），并吞掉唯一空闲块。**原来的代码不检查返回值，所以这个状态损坏被
+忽略了；我加了检查，就把它读成"分配失败"，整条音轨没了。**
+
+修法：零大小参数缓冲直接跳过，不碰池。
+
+**定位靠的是临时加的诊断日志**（`requested=0 memspace_size=232 free_blocks=0`）。
+这条日志保留在失败路径上 —— rack 初始化失败会让游戏完全失去音频，值得留证据。
+
+### 内存布局的两个独立问题（必须分开看）
+
+**预算不足**和**地址错位**是两件事，预算够不代表对齐，对齐也不代表空间够。
+
+**预算：** `get_required_memspace_size` 原来把整块相加后取整一次，而 mempool 对**每次**
+分配各自 `align(size, 4)`。合并取整丢掉了每次分配的余量，报告值小于实际消耗，多 rack 时
+后一个块落进前一个里。
+
+修法：按 `init_rack` 的真实分配序列**逐项 4 字节取整累加**。
+
+**对齐：实测确认存在，且不需要改 mempool。**
+
+```
+sizeof(Rack)=112  sizeof(Voice)=120  alignof(Voice)=8
+sizeof(Player)=84  sizeof(Envelope)=72  sum=156 (mod 8 = 4)
+
+原顺序: Rack, [Voice, player, envelope]×2
+  Voice #0 @112  aligned
+  Voice #1 @388  MISALIGNED (388 % 8 = 4)
+
+新顺序: Rack, Voice, Voice, [params]×2
+  Voice #0 @112  aligned
+  Voice #1 @232  aligned
+  总字节数 664，完全不变
+```
+
+原理：C++ 保证 `sizeof(T)` 必是 `alignof(T)` 的倍数，`Rack` 和 `Voice` 的 `alignof` 都是 8，
+所以连续分配的所有 Voice 偏移都是 8 的倍数。参数缓冲只需 4 字节对齐，落在哪都合法。
+
+**没有给通用 `mempool` 增加 `align` 参数** —— 那会改变其他调用方的布局与释放逻辑。
+
+### 本轮验证
+
+| 项 | 结果 |
+|---|---|
+| PR C 全量构建 | `BUILD = 0`，199,934 行，0 错误 |
+| A+C 全量构建 | `BUILD = 0`，199,934 行，0 错误 |
+| 格式检查（clang-format 22.1.3 / 23.1.6）| 0 处违规，两版本一致 |
+| PR C 单独运行 | ✅ 声音正常，语音半速（A 未应用时的基线）|
+| A+C 运行 | ✅ 语音、BGM、音效全部正常 |
+
+---
+
 ## 第九轮（2026-12-09）
 
 **触发：** R8 复审确认「没有发现必须阻止提交的 P0/P1 级新问题」，剩两处 P2 一致性问题和文档收尾。

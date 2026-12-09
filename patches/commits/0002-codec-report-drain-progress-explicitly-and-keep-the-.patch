@@ -1,7 +1,7 @@
-From 7f77725661f4986e51fd60759211f714ca4fed1c Mon Sep 17 00:00:00 2001
+From fcfb30f4d91cc0e6a8a5f8c652655fc34a3e92a3 Mon Sep 17 00:00:00 2001
 From: vita3k-fix <fix@local>
 Date: Wed, 9 Dec 2026 08:12:56 +0800
-Subject: [PATCH 2/4] codec: report drain progress explicitly and keep the
+Subject: [PATCH 2/5] codec: report drain progress explicitly and keep the
  resampler honest
 
 Three problems in the previous round, all found by review.

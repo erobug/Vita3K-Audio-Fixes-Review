@@ -2,7 +2,7 @@
 
 **任务：** 向 Vita3K 提交两个独立 PR，修复 NGS 音频启动崩溃与 AAC 语音半速问题
 **基线：** `upstream/master` @ `7babe8b2`
-**状态：** PR A 至 R4 稳定；PR C 至 R9。三种构建配置全部 `BUILD = 0`，运行验证通过，等待审阅
+**状态：** PR A 至 R4 稳定（R14 加了 codec 容量修正）；PR C 至 R14。CodeRabbit 九条已全部修复并实机验证。三种构建配置全部 `BUILD = 0`，运行验证通过，等待审阅
 
 ---
 
@@ -157,6 +157,7 @@ Voice 大小：248 → 152 字节
 | **R7** | **完整清点全部 59 个导出**，补齐 14 个遗漏入口 → 28 个纳入门控；`PatchRemoveRouting` 不再全局扫描；`PatchCreateRouting` 校验 destination 同 system |
 | **R8** | 统一 `PatchAccess` 守护 5 个 Patch 入口：先查 registry 取两端 + owner，再锁，验证通过前不读 patch 字段；`PatchOwner` 记录 source/dest 两端；`host` 声明在 `held` 之前，owner 必然比锁活得久；registry miss 语义明确为「已销毁」 |
 | **R9** | `PatchAccess` 锁内二次读取 registry，比对两端指针与 generation，检测「等待期间被重新路由」；`Voice::patch()` 写入点要求 `dest_owner == source_owner`，不只依赖导出函数检查 |
+| **R14** | CodeRabbit 九条全部修复：跨回调死锁、patch 槽位泄漏、envelope release 接线、rack 预算逐项取整、Voice 8 字节对齐（重排分配顺序，未改 mempool）、零大小参数缓冲跳过（修掉一次完全无声的回归）|
 
 ### R9 门禁静态审计（复审第 8 节第 4 项）
 
@@ -301,8 +302,8 @@ while (!state->nReleasing) {
 | PR A 独立 apply | — | — | — | ✅ |
 | PR C 独立 apply | — | — | — | ✅ |
 | **PR A 独立全量编译** | 199,728 | **0** | `5BF0DCDF` | ✅ `BUILD = 0` |
-| **PR C 独立全量编译** | 199,934 | **0** | `1F9884FD` | ✅ `BUILD = 0` |
-| **A + C 联合编译** | 199,934 | **0** | `5286109E` | ✅ `BUILD = 0` |
+| **PR C 独立全量编译** | 199,934 | **0** | `66EE7D65` | ✅ `BUILD = 0` |
+| **A + C 联合编译** | 199,934 | **0** | `12A85397` | ✅ `BUILD = 0` |
 
 **三种状态均清除全部 `.obj`/`.pdb`（1084 个）后全量重建，日志全文搜索无错误。**
 
