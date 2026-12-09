@@ -1,0 +1,125 @@
+From c2288dcd6c87882034f9163f1f66fe291d4abbec Mon Sep 17 00:00:00 2001
+From: vita3k-fix <fix@local>
+Date: Wed, 9 Dec 2026 23:39:15 +0800
+Subject: [PATCH 14/15] ngs: clamp the envelope point index before use, and
+ reset release state per playback
+
+Two findings from the R15 pre-review, both of which could silence a voice.
+
+The point index was clamped against uNumPoints only after the release-start capture had already
+indexed envelopePoints with it. nCurrentPoint lives in the guest-visible state block, so a title
+that shortens uNumPoints while a voice is playing leaves it pointing past the new end; a KeyOff
+in that window read out of bounds. The clamp now runs first, and the position within the segment
+is bounded too, since the segment may have been replaced by a shorter one.
+
+release_silent was only cleared when the next release began. A voice that was keyed off, released,
+stopped and then played again kept the flag and stayed silent for the rest of its life. The
+envelope now resets its host-side state when the voice enters ACTIVE. The check compares the
+previous state, so a pause and resume -- which do not change VoiceState -- do not disturb a
+release that is still ramping.
+
+tests/envelope_lifecycle_test.cpp covers both: a shortened point list with a stale index, a
+released voice that is stopped and played again, and a pause/resume in the middle of a release
+that must not be reset.
+---
+ vita3k/ngs/include/ngs/modules/envelope.h | 14 ++++++++
+ vita3k/ngs/src/modules/envelope.cpp       | 41 ++++++++++++++++++++---
+ 2 files changed, 51 insertions(+), 4 deletions(-)
+
+diff --git a/vita3k/ngs/include/ngs/modules/envelope.h b/vita3k/ngs/include/ngs/modules/envelope.h
+index 5e78de26..e6eb7e79 100644
+--- a/vita3k/ngs/include/ngs/modules/envelope.h
++++ b/vita3k/ngs/include/ngs/modules/envelope.h
+@@ -84,6 +84,20 @@ public:
+         return std::make_unique<EnvelopeLogicalState>();
+     }
+ 
++    /**
++     * @brief Drop per-playback release state when a voice starts playing again.
++     *
++     * release_silent is set when a release finishes, and nothing in the normal path clears it: Stop
++     * only returns the voice to AVAILABLE, and Play then moves it back to ACTIVE without touching the
++     * envelope. A voice that was keyed off and then replayed therefore kept forcing its gain to zero,
++     * which is silent forever from the title's point of view.
++     *
++     * Resetting on the transition into ACTIVE is the one point every replay path goes through. Pause
++     * and Resume do not change VoiceState, so an in-progress release survives them, which is what the
++     * pause path needs.
++     */
++    void on_state_change(const MemState &mem, ModuleData &data, const VoiceState previous) override;
++
+     static constexpr uint32_t get_max_parameter_size() {
+         return sizeof(SceNgsEnvelopeParams);
+     }
+diff --git a/vita3k/ngs/src/modules/envelope.cpp b/vita3k/ngs/src/modules/envelope.cpp
+index fc7bc7c9..b087315e 100644
+--- a/vita3k/ngs/src/modules/envelope.cpp
++++ b/vita3k/ngs/src/modules/envelope.cpp
+@@ -49,6 +49,20 @@ float interpolate(float from, float to, float t, SceNgsEnvelopeCurveType curve)
+ }
+ } // namespace
+ 
++void EnvelopeModule::on_state_change(const MemState &mem, ModuleData &data, const VoiceState previous) {
++    // Only on the transition into a fresh playback. Comparing against `previous` rather than just
++    // testing the current state matters: transition() is called for every state change, and clearing
++    // on, say, FINALIZING->ACTIVE is the case that must be handled, while a Resume does not go through
++    // here at all because it does not change the state.
++    if (data.parent->state != VOICE_STATE_ACTIVE || previous == VOICE_STATE_ACTIVE)
++        return;
++
++    if (EnvelopeLogicalState *logical = data.get_logical_state<EnvelopeLogicalState>()) {
++        logical->release_silent = false;
++        logical->release_start = 0.0f;
++    }
++}
++
+ bool EnvelopeModule::process(KernelState &kern, const MemState &mem, const SceUID thread_id, ModuleData &data, std::unique_lock<std::recursive_mutex> &scheduler_lock, std::unique_lock<std::mutex> &voice_lock) {
+     if (data.is_bypassed) {
+         return false;
+@@ -82,9 +96,32 @@ bool EnvelopeModule::process(KernelState &kern, const MemState &mem, const SceUI
+     }
+ 
+     const int32_t num_points = static_cast<int32_t>(params->uNumPoints);
++    // Normalise the point index BEFORE anything indexes envelopePoints with it.
++    //
++    // nCurrentPoint lives in the guest-visible state block, so it survives a parameter update: if the
++    // title shortens uNumPoints while a voice is playing, the stored index can still point past the new
++    // end. Clamping it here covers every reader below -- including the release-start capture, which
++    // used to run between the lower clamp and the upper one and could therefore index the array with
++    // a stale value.
+     if (state->nCurrentPoint < 0) {
+         state->nCurrentPoint = 0;
+     }
++    if (state->nCurrentPoint >= num_points) {
++        state->nCurrentPoint = num_points - 1;
++    }
++
++    // The position within the current segment is relative to that segment's length, and the segment
++    // may have been replaced by a shorter one. Keeping the old position would make the interpolation
++    // parameter exceed 1 for this sample; interpolate() clamps, but the envelope would then jump to the
++    // segment end instead of resuming near its start.
++    {
++        const float current_segment_len = static_cast<float>(params->envelopePoints[state->nCurrentPoint].uMsecsToNextPoint);
++        if (current_segment_len > 0.0f) {
++            state->fPosition = std::clamp(state->fPosition, 0.0f, current_segment_len);
++        } else {
++            state->fPosition = 0.0f;
++        }
++    }
+ 
+     // Translate the voice's release request into the envelope's own state.
+     //
+@@ -118,10 +155,6 @@ bool EnvelopeModule::process(KernelState &kern, const MemState &mem, const SceUI
+         // A fresh release must not inherit the previous one's finished state.
+         logical->release_silent = false;
+     }
+-    if (state->nCurrentPoint >= num_points) {
+-        state->nCurrentPoint = num_points - 1;
+-    }
+-
+     const float ms_per_sample = 1000.0f / static_cast<float>(sample_rate);
+ 
+     bool release_done = false;
+-- 
+2.56.0.windows.2
+

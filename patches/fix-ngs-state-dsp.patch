@@ -882,10 +882,10 @@ index de115924..19c28f1f 100644
  
      if (!data) {
 diff --git a/vita3k/ngs/include/ngs/modules/envelope.h b/vita3k/ngs/include/ngs/modules/envelope.h
-index b78e5fd7..5e78de26 100644
+index b78e5fd7..e6eb7e79 100644
 --- a/vita3k/ngs/include/ngs/modules/envelope.h
 +++ b/vita3k/ngs/include/ngs/modules/envelope.h
-@@ -53,11 +53,37 @@ struct SceNgsEnvelopeStates {
+@@ -53,11 +53,51 @@ struct SceNgsEnvelopeStates {
  
  namespace ngs {
  
@@ -919,6 +919,20 @@ index b78e5fd7..5e78de26 100644
 +    std::unique_ptr<ModuleLogicalState> create_logical_state() const override {
 +        return std::make_unique<EnvelopeLogicalState>();
 +    }
++
++    /**
++     * @brief Drop per-playback release state when a voice starts playing again.
++     *
++     * release_silent is set when a release finishes, and nothing in the normal path clears it: Stop
++     * only returns the voice to AVAILABLE, and Play then moves it back to ACTIVE without touching the
++     * envelope. A voice that was keyed off and then replayed therefore kept forcing its gain to zero,
++     * which is silent forever from the title's point of view.
++     *
++     * Resetting on the transition into ACTIVE is the one point every replay path goes through. Pause
++     * and Resume do not change VoiceState, so an in-progress release survives them, which is what the
++     * pause path needs.
++     */
++    void on_state_change(const MemState &mem, ModuleData &data, const VoiceState previous) override;
 +
      static constexpr uint32_t get_max_parameter_size() {
          return sizeof(SceNgsEnvelopeParams);
@@ -1467,7 +1481,7 @@ index 6dbde123..d42f9b3b 100644
              LOG_WARN_ONCE("Game is using unimplemented distortion audio module");
          }
 diff --git a/vita3k/ngs/src/modules/envelope.cpp b/vita3k/ngs/src/modules/envelope.cpp
-index 2a3bd20e..fc7bc7c9 100644
+index 2a3bd20e..4e75f025 100644
 --- a/vita3k/ngs/src/modules/envelope.cpp
 +++ b/vita3k/ngs/src/modules/envelope.cpp
 @@ -1,4 +1,3 @@
@@ -1475,7 +1489,7 @@ index 2a3bd20e..fc7bc7c9 100644
  // Copyright (C) 2026 Vita3K team
  //
  // This program is free software; you can redistribute it and/or modify
-@@ -18,16 +17,256 @@
+@@ -18,16 +17,309 @@
  #include <ngs/modules/envelope.h>
  #include <util/log.h>
  
@@ -1510,6 +1524,40 @@ index 2a3bd20e..fc7bc7c9 100644
 +    return from + (to - from) * t;
 +}
 +} // namespace
++
++void EnvelopeModule::on_state_change(const MemState &mem, ModuleData &data, const VoiceState previous) {
++    // Only on the transition into a fresh playback. Comparing against `previous` rather than just
++    // testing the current state matters: transition() is called for every state change, and clearing
++    // on, say, FINALIZING->ACTIVE is the case that must be handled, while a Resume does not go through
++    // here at all because it does not change the state.
++    if (data.parent->state != VOICE_STATE_ACTIVE || previous == VOICE_STATE_ACTIVE)
++        return;
++
++    // Reset the whole release state, not just the host-side part.
++    //
++    // All of it has to go, because the three pieces are set and cleared at different times and a
++    // leftover in any one of them silences the next playback:
++    //
++    //   * nReleasing lives in the guest-visible block and is set by process(), but cleared only by the
++    //     ramp reaching zero. A voice stopped or killed mid-release leaves it at 1 for ever, and the
++    //     next process() would then take the release branch immediately and emit silence for the whole
++    //     voice -- which is exactly the "some sound effects stop working" report this fixes.
++    //   * fReleaseScale is the remaining fraction; stale at 0 it makes that same first sample silent.
++    //   * release_silent suppresses the rest of a block after a ramp finished.
++    //
++    // The scheduler clears the host-side Voice::is_releasing in stop(), but it cannot clear these two
++    // guest-side values, so the reset has to happen here.
++    SceNgsEnvelopeStates *state = data.get_state<SceNgsEnvelopeStates>();
++    if (state) {
++        state->nReleasing = 0;
++        state->fReleaseScale = 1.0f;
++    }
++
++    if (EnvelopeLogicalState *logical = data.get_logical_state<EnvelopeLogicalState>()) {
++        logical->release_silent = false;
++        logical->release_start = 0.0f;
++    }
++}
 +
  bool EnvelopeModule::process(KernelState &kern, const MemState &mem, const SceUID thread_id, ModuleData &data, std::unique_lock<std::recursive_mutex> &scheduler_lock, std::unique_lock<std::mutex> &voice_lock) {
 -    if (!data.is_bypassed) {
@@ -1548,10 +1596,34 @@ index 2a3bd20e..fc7bc7c9 100644
 +    }
 +
 +    const int32_t num_points = static_cast<int32_t>(params->uNumPoints);
++    // Normalise the point index BEFORE anything indexes envelopePoints with it.
++    //
++    // nCurrentPoint lives in the guest-visible state block, so it survives a parameter update: if the
++    // title shortens uNumPoints while a voice is playing, the stored index can still point past the new
++    // end. Clamping it here covers every reader below -- including the release-start capture, which
++    // used to run between the lower clamp and the upper one and could therefore index the array with
++    // a stale value.
 +    if (state->nCurrentPoint < 0) {
 +        state->nCurrentPoint = 0;
 +    }
++    if (state->nCurrentPoint >= num_points) {
++        state->nCurrentPoint = num_points - 1;
++    }
 +
++    // The position within the current segment is relative to that segment's length, and the segment
++    // may have been replaced by a shorter one. Keeping the old position would make the interpolation
++    // parameter exceed 1 for this sample; interpolate() clamps, but the envelope would then jump to the
++    // segment end instead of resuming near its start.
++    {
++        const float current_segment_len = static_cast<float>(params->envelopePoints[state->nCurrentPoint].uMsecsToNextPoint);
++        if (current_segment_len > 0.0f) {
++            state->fPosition = std::clamp(state->fPosition, 0.0f, current_segment_len);
++        } else {
++            state->fPosition = 0.0f;
+         }
+     }
+ 
+-    return false;
 +    // Translate the voice's release request into the envelope's own state.
 +    //
 +    // VoiceScheduler::off() sets Voice::is_releasing; this is the only place that turns it into a gain.
@@ -1579,16 +1651,11 @@ index 2a3bd20e..fc7bc7c9 100644
 +            logical->release_start = interpolate(state->fCurrentHeight, point.fAmplitude, t, point.eCurveType);
 +        } else {
 +            logical->release_start = state->fCurrentHeight;
-         }
++        }
 +
 +        // A fresh release must not inherit the previous one's finished state.
 +        logical->release_silent = false;
 +    }
-+    if (state->nCurrentPoint >= num_points) {
-+        state->nCurrentPoint = num_points - 1;
-     }
- 
--    return false;
 +    const float ms_per_sample = 1000.0f / static_cast<float>(sample_rate);
 +
 +    bool release_done = false;

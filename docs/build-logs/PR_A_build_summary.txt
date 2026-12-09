@@ -1,4 +1,4 @@
-PR A alone (R4) -- 5 files, exe 5BF0DCDF
+PR A alone (R17) -- 5 files, exe F4BFED97
 ======================================================================
 log lines scanned : 199728
 compile errors    : 0
@@ -11,5 +11,5 @@ ERROR LINES (must be empty):
 
 FINAL LINK STEPS:
 ----------------------------------------------------------------------
-[510/512] Linking CXX executable vita3k\cheat\Release\cheat-tests.exe
+[465/512] Linking CXX executable vita3k\cheat\Release\cheat-tests.exe
 [511/512] Linking CXX executable bin\Release\Vita3K.exe

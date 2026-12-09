@@ -1,4 +1,4 @@
-PR C alone (R15) -- 20 files, exe 2BB4D715
+PR C alone (R17) -- 21 files, exe CF38D3F1
 ======================================================================
 log lines scanned : 199934
 compile errors    : 0
@@ -11,5 +11,5 @@ ERROR LINES (must be empty):
 
 FINAL LINK STEPS:
 ----------------------------------------------------------------------
-[510/512] Linking CXX executable vita3k\cheat\Release\cheat-tests.exe
+[465/512] Linking CXX executable vita3k\mem\Release\mem-tests.exe
 [511/512] Linking CXX executable bin\Release\Vita3K.exe

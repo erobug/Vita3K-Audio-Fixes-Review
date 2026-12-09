@@ -1,7 +1,7 @@
 From a471d8626b59575e6f41f1e560d63d365b8245f0 Mon Sep 17 00:00:00 2001
 From: vita3k-fix <fix@local>
 Date: Wed, 9 Dec 2026 17:27:57 +0800
-Subject: [PATCH 13/13] ngs: close the release and lifecycle gaps found
+Subject: [PATCH 13/15] ngs: close the release and lifecycle gaps found
  reviewing the review fixes
 
 Seven findings from a second review pass over the CodeRabbit fixes. All correct.

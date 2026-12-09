@@ -51,7 +51,12 @@ git am ../patches/commits/0001-ngs-*.patch \
        ../patches/commits/0007-ngs-*.patch \
        ../patches/commits/0008-ngs-*.patch \
        ../patches/commits/0009-ngs-*.patch \
-       ../patches/commits/0010-ngs-*.patch
+       ../patches/commits/0010-ngs-*.patch \
+       ../patches/commits/0011-ngs-*.patch \
+       ../patches/commits/0012-ngs-*.patch \
+       ../patches/commits/0013-ngs-*.patch \
+       ../patches/commits/0014-ngs-*.patch \
+       ../patches/commits/0015-ngs-*.patch
 ```
 
 或用合并补丁：`git apply ../patches/fix-audio-aac.patch`
@@ -61,7 +66,7 @@ git am ../patches/commits/0001-ngs-*.patch \
 | 文件 | 大小 | SHA-256 |
 |---|---|---|
 | `patches/fix-audio-aac.patch` | 45.1 KB | `EC8C4F235506AAC7C9EAA166BEDB93266C689C4AABAB4B1896C1BACD86DD146F` |
-| `patches/fix-ngs-state-dsp.patch` | 170.7 KB | `0967D7645537A03A2AE954A4958FA1DC9AA29BE0C17CEEEB0D4EE88C5E61DBF3` |
+| `patches/fix-ngs-state-dsp.patch` | 174.6 KB | `1E8268E5E1FB7D263C0B55BC92FAEC18F6FA66A1354E53808971032EAE1C0FA3` |
 
 补丁用 `eol=lf` 固定换行（见 `.gitattributes`），因此这些哈希在任何检出下都一致。
 
@@ -81,8 +86,8 @@ PR A 单独   → 无法运行                 ← 上游已崩溃（测试依�
 |---|---|---|
 | 纯上游 | — | ❌ 启动崩溃 |
 | **PR A 单独** | ✅ | ❌ 上游已崩溃 |
-| **PR C 单独** | ✅ | ✅ 正常启动，语音半速（R15 exe `2BB4D715`）|
-| **PR A + C** | ✅ | ✅ **语音、BGM、音效全部正常**（R15 exe `B2D0D49C`）|
+| **PR C 单独** | ✅ | ✅ 正常启动，语音半速（R17 exe `CF38D3F1`）|
+| **PR A + C** | ✅ | ✅ **语音、BGM、音效全部正常**（R15 exe `1149E7FE`）|
 
 **A 单独无法运行目标游戏，这是测试依赖而非代码依赖** —— 两个 PR 的代码完全独立（见 `docs/current-task.md` 的独立性证明）。
 
@@ -137,8 +142,8 @@ PR A 单独   → 无法运行                 ← 上游已崩溃（测试依�
 │   └── build-logs/                三次全量构建的日志摘要
 ├── patches/
 │   ├── fix-audio-aac.patch        PR A 合并补丁（45.1 KB）
-│   ├── fix-ngs-state-dsp.patch    PR C 合并补丁（170.7 KB）
-│   └── commits/                   分提交补丁（18 个：A 5 + C 13，供 git am）
+│   ├── fix-ngs-state-dsp.patch    PR C 合并补丁（174.6 KB）
+│   └── commits/                   分提交补丁（20 个：A 5 + C 15，供 git am）
 ├── tests/                         专项测试源码与运行脚本
 │   ├── .gitignore                     忽略 runner 编译产物
 │   ├── README.md                      测试说明与边界声明

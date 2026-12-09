@@ -1,7 +1,7 @@
 From 3c1b07e84ed7b413dd9fc7c5faa39a76a0352450 Mon Sep 17 00:00:00 2001
 From: vita3k-fix <fix@local>
 Date: Wed, 9 Dec 2026 13:26:18 +0800
-Subject: [PATCH 08/13] ngs: gate every export that touches guest state or a
+Subject: [PATCH 08/15] ngs: gate every export that touches guest state or a
  side table
 
 R6 gated thirteen exports. There are fifty-nine. The review's point stands: a list of the entry points

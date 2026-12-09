@@ -1,4 +1,4 @@
-PR A + C (R15) -- 25 files, exe B2D0D49C
+PR A + C (R17) -- 25 files, exe 1149E7FE
 ======================================================================
 log lines scanned : 199934
 compile errors    : 0

@@ -143,6 +143,73 @@
 
 ---
 
+## 第十一轮：R16、R17 —— 音效消失（2026-12-10）
+
+**触发：** 用户实机长跑后报告「部分音效消失」。这不是静态审查或模型测试能发现的——它需要真实游戏、高频触发、足够长的时间。
+
+### 根因：guest 侧 release 状态在重播时没有被清除
+
+`nReleasing` 只由「release ramp 持续到零」这一条路径清除。中途 `stop()` 只清 host 侧的 `is_releasing`，清不到它。
+
+完整泄漏链：
+
+```
+1. keyOff  → is_releasing = true，nReleasing 待设
+2. release ramp 进行中（nReleasing = 1）
+3. 游戏 Stop / Kill 该 voice
+   → VoiceScheduler::stop() 清 is_releasing = false   ✅
+   → nReleasing 仍是 1                                ❌ 残留
+4. 下次 Play → ACTIVE
+   → on_state_change 只清 release_silent / release_start
+   → nReleasing 仍是 1
+5. process() 见到 nReleasing = 1 → 走 release 分支
+   → fReleaseScale 已接近 0 → 立即静音
+   → 该 voice 永久失效
+```
+
+**症状正是「音效随时间逐渐变少」**：每个被中断过 release 的 voice 都永久失效。
+
+### 修复
+
+`on_state_change` 在 Voice 进入 ACTIVE 时，同时清 guest 侧两个字段：
+
+```cpp
+state->nReleasing = 0;
+state->fReleaseScale = 1.0f;
+```
+
+**注意 `SceNgsEnvelopeStates` 是 guest 可见结构**（游戏通过 `sceNgsVoiceGetStateData` 读回），不能加字段。`release_start` / `release_silent` 放在新增的 `EnvelopeLogicalState` 里。
+
+### 同轮另两项修复
+
+**数组越界（高）：** `nCurrentPoint` 在钳制之前就被用作数组下标。游戏在播放中调短 `uNumPoints` 时，`nCurrentPoint` 保留旧值，随后 KeyOff 的 release 分支会越界读取。钳制已移到所有索引之前，并额外按新段长约束 `fPosition`。
+
+**版本可验证性：** 此前所有构建都从同一分支产出，窗口标题一律显示 `pr-ac-r16`，无法从界面区分版本。现在每个交付版本用各自分支构建，标题可直接核对（`pr-ac-r17` / `pr-c-ngs` / `pr-a-aac`）。
+
+### 本轮自我批评
+
+**同一个地方错了两次。**
+
+R16 加了 `on_state_change`，但只清 host 侧两个字段。复审当时的警告是准确的：
+
+> 在一个明确且覆盖**所有重播路径**的生命周期节点清除 release 专用 host 状态
+
+我把它读成「清 host 状态的时机」，而真正的问题是 **guest 侧也没人清**。
+
+**教训：** 说「清理状态」时，必须逐个列出状态的每一份副本（guest 可见块 / host logical state / Voice 本体标志），逐一确认清理点。只说「清 release 状态」是不够的。
+
+### 验证
+
+| 构建 | SHA | 标题 | 结果 |
+|---|---|---|---|
+| C 单独 | `CF38D3F1` | `pr-c-ngs` | ✅ 声音正常，语音半速 |
+| A+C | `1149E7FE` | `pr-ac-r17` | ✅ **15 分钟高频触发音效，全部正常** |
+| A 单独 | `F4BFED97` | `pr-a-aac` | ✅ BUILD = 0 |
+
+新增 `tests/envelope_replay_test.cpp` 9 项测试，其中第 1 节直接复现用户报告的症状（中途中断 release 后重播），第 3 节模拟 8 个 voice 依次中断重播。
+
+---
+
 ## 第十轮：CodeRabbit 复审九条（2026-12-09）
 
 上游 PR 建好后 CodeRabbit 自动审阅：#4576（NGS）8 条 Major，#4577（codec）1 条 Major。
