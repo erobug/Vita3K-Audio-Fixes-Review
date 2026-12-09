@@ -702,7 +702,7 @@ index d66bed0f..4d48a086 100644
 +    }
  }
 diff --git a/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp b/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
-index df04e0f6..515d6bcb 100644
+index df04e0f6..bdf78a9f 100644
 --- a/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
 +++ b/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
 @@ -204,19 +204,27 @@ static int create_decoder(EmuEnvState &emuenv, SceAudiodecCtrl *ctrl, SceAudiode
@@ -767,7 +767,7 @@ index df04e0f6..515d6bcb 100644
      uint8_t *es_data = ctrl->es_data.get(emuenv.mem);
      uint8_t *pcm_data = ctrl->pcm_data.get(emuenv.mem);
  
-@@ -264,23 +294,133 @@ static int decode_audio_frames(EmuEnvState &emuenv, const char *export_name, Sce
+@@ -264,23 +294,146 @@ static int decode_audio_frames(EmuEnvState &emuenv, const char *export_name, Sce
      ctrl->pcm_size_given = 0;
  
      for (uint32_t frame = 0; frame < nb_frames; frame++) {
@@ -815,6 +815,19 @@ index df04e0f6..515d6bcb 100644
 +            const uint32_t frame_samples = decoder->get_max_frame_samples();
 +
 +            if (bytes_per_sample == 0)
++                break;
++
++            // A budget that cannot hold one interleaved sample cannot receive anything either, and
++            // send() would consume the packet regardless, losing its audio while still reporting
++            // success.
++            //
++            // This is a guard, not a fix for a live path: pcm_size_max is sized per frame in
++            // create_decoder() (channels * 2 KiB for AAC, channels * 1152/2304 for MP3, one ATRAC9
++            // frame), so it is thousands of times bytes_per_sample for any stream that decoder was
++            // built from, and the only way to make it smaller -- channels == 0 -- is already caught
++            // above. Stated anyway because it is the one condition under which a packet is thrown away
++            // rather than deferred, and it costs a comparison to rule out.
++            if (ctrl->pcm_size_max < bytes_per_sample)
 +                break;
 +
 +            if (frame_samples != 0) {
@@ -909,7 +922,7 @@ index df04e0f6..515d6bcb 100644
      return 0;
  }
  
-@@ -418,6 +558,10 @@ EXPORT(int, sceAudiodecPartlyDecode, SceAudiodecCtrl *ctrl, SceUInt32 samples_of
+@@ -418,6 +571,10 @@ EXPORT(int, sceAudiodecPartlyDecode, SceAudiodecCtrl *ctrl, SceUInt32 samples_of
      const uint32_t bytes_per_sample = decoder->get(DecoderQuery::CHANNELS) * sizeof(int16_t);
      ctrl->es_size_used = 0;
      ctrl->pcm_size_given = 0;

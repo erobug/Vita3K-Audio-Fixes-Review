@@ -1,4 +1,4 @@
-From fcfb30f4d91cc0e6a8a5f8c652655fc34a3e92a3 Mon Sep 17 00:00:00 2001
+From 1720f4e40c5f88a78e5e92d8358c546bdeb38040 Mon Sep 17 00:00:00 2001
 From: vita3k-fix <fix@local>
 Date: Wed, 9 Dec 2026 08:12:56 +0800
 Subject: [PATCH 2/5] codec: report drain progress explicitly and keep the
@@ -218,5 +218,5 @@ index 9e51eca8..9321b999 100644
  }
  
 -- 
-2.56.0.windows.2
+2.56.0.windows.4.niugit
 

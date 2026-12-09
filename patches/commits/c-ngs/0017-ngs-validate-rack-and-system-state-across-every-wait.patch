@@ -1,0 +1,121 @@
+From e7a24d696b158491afe4d746fd1e6bb91d397cb9 Mon Sep 17 00:00:00 2001
+From: vita3k-fix <fix@local>
+Date: Thu, 10 Dec 2026 02:13:06 +0800
+Subject: [PATCH 17/19] ngs: validate rack and system state across every wait
+ and deferred release
+
+Four places where a wait or a queued operation outlived the check that preceded it.
+
+sceNgsRackRelease's synchronous path waited on the condition variable and then read
+rack->system. The update that held the mutex can process a deferred release of that very
+rack before notifying waiters, so the rack could already be destroyed. The registration
+stamp captured before the wait is re-checked first, and nothing inside the rack is touched
+until it passes.
+
+A rack released twice from callback context in one update was queued twice; the scheduler
+then destroyed it for the first entry and handed the same dead pointer to release_rack for
+the second. The queue is a deque now so the callers can look for a duplicate, a release is
+queued once per registration stamp, and the scheduler re-checks that stamp before using
+the entry.
+
+sceNgsSystemRelease used a bare wait() after finding the scheduler busy. A notify can be
+consumed by a second update acquiring the mutex first, which then drops it again during a
+callback, so the waiter could observe closing == false and tear the system down while that
+update still held a voice snapshot. The wait takes a predicate now: idle or closing.
+
+sceNgsSystemUpdate maps UpdateResult onto the API instead of a bool, so a nested call
+reports an error rather than claiming the queue advanced.
+---
+ vita3k/modules/SceNgsUser/SceNgs.cpp | 50 +++++++++++++++++++++++++---
+ 1 file changed, 46 insertions(+), 4 deletions(-)
+
+diff --git a/vita3k/modules/SceNgsUser/SceNgs.cpp b/vita3k/modules/SceNgsUser/SceNgs.cpp
+index 19c28f1f..dca2485c 100644
+--- a/vita3k/modules/SceNgsUser/SceNgs.cpp
++++ b/vita3k/modules/SceNgsUser/SceNgs.cpp
+@@ -579,17 +579,42 @@ EXPORT(SceInt32, sceNgsRackRelease, ngs::Rack *rack, Ptr<void> callback) {
+         LOG_WARN_ONCE("sceNgsRackRelease called in a synchronous way during a ngs update, contact devs if your game softlocks now.");
+ 
+         host->scheduler.condvar.wait(lock);
++
++        // The wait released the mutex, and the update that held it can process a *deferred* release of
++        // this very rack before notifying waiters. Re-read the registration stamp captured before the
++        // wait, and touch no rack field until it checks out: rack->system in particular is inside the
++        // object the update may have just destroyed.
++        if (host->scheduler.closing || !ngs::Rack::still_live(rack, rack_generation))
++            return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
++
+         ngs::Rack::unregister_live(rack);
+         ngs::release_rack(emuenv.ngs, emuenv.mem, rack->system, rack);
+     } else {
+         // destroy rack asynchronously
++        //
++        // Only once per registration: a title can release the same rack twice from callback context
++        // within one update, and the second entry would otherwise be handed the rack the first entry
++        // already destroyed. The stamp travels with the entry so the scheduler can re-check it at
++        // execution time as well.
++        bool already_queued = false;
++        for (const ngs::OperationPending &pending : host->scheduler.operations_pending)
++            if (pending.type == ngs::PendingType::ReleaseRack && pending.release_data.rack == rack
++                && pending.release_data.rack_generation == rack_generation)
++                already_queued = true;
++
++        if (already_queued) {
++            LOG_WARN_ONCE("sceNgsRackRelease queued twice for the same rack; keeping the first.");
++            return SCE_NGS_OK;
++        }
++
+         ngs::OperationPending op;
+         op.type = ngs::PendingType::ReleaseRack;
+         op.system = rack->system;
+         op.release_data.state = &emuenv.ngs;
+         op.release_data.rack = rack;
++        op.release_data.rack_generation = rack_generation;
+         op.release_data.callback = callback.address();
+-        host->scheduler.operations_pending.push(op);
++        host->scheduler.operations_pending.push_back(op);
+     }
+ 
+     return SCE_NGS_OK;
+@@ -669,9 +694,17 @@ EXPORT(SceInt32, sceNgsSystemRelease, ngs::System *system) {
+         if (host->scheduler.is_updating) {
+             LOG_WARN_ONCE("sceNgsSystemRelease called during a ngs update, contact devs if your game softlocks now.");
+ 
+-            host->scheduler.condvar.wait(lock);
++            // Wait until the scheduler is genuinely idle, not for a single notification.
++            //
++            // A bare wait() returns on the first notify, and update A's notify can be consumed by
++            // update B acquiring the mutex first. B then drops the mutex during a finished callback,
++            // this waiter wakes, still sees closing == false, and destroys the system while B is
++            // holding a voice snapshot. Requiring !is_updating (or closing, which makes the retry
++            // pointless) closes that.
++            host->scheduler.condvar.wait(lock, [&host] {
++                return !host->scheduler.is_updating || host->scheduler.closing;
++            });
+ 
+-            // The wait released the mutex. Whoever held it may have finished a release in the meantime.
+             if (host->scheduler.closing)
+                 return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
+         }
+@@ -732,8 +765,17 @@ EXPORT(SceUInt32, sceNgsSystemUpdate, ngs::System *system) {
+     if (!host)
+         return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
+ 
+-    if (!host->scheduler.update(emuenv.kernel, emuenv.mem, thread_id))
++    switch (host->scheduler.update(emuenv.kernel, emuenv.mem, thread_id)) {
++    case ngs::VoiceScheduler::UpdateResult::Ok:
++        return SCE_NGS_OK;
++    case ngs::VoiceScheduler::UpdateResult::Closing:
+         return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
++    case ngs::VoiceScheduler::UpdateResult::Busy:
++        // A pass started from inside a running pass (a finished callback calling back in). Reporting
++        // success would claim the queue advanced when it did not.
++        LOG_WARN_ONCE("sceNgsSystemUpdate re-entered from a callback; ignoring the nested call.");
++        return RET_ERROR(SCE_NGS_ERROR);
++    }
+ 
+     return SCE_NGS_OK;
+ }
+-- 
+2.56.0.windows.4.niugit
+

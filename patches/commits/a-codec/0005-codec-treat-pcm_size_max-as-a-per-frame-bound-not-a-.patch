@@ -1,4 +1,4 @@
-From 02af40ed12847625aad6a082fa835f1aa7987e22 Mon Sep 17 00:00:00 2001
+From 85f919be9d44888ade4732747cf66101e20ff5e4 Mon Sep 17 00:00:00 2001
 From: vita3k-fix <fix@local>
 Date: Wed, 9 Dec 2026 15:57:41 +0800
 Subject: [PATCH 5/5] codec: treat pcm_size_max as a per-frame bound, not a
@@ -20,13 +20,22 @@ pre-check before send(), and the remaining-room test in the drain loop, where th
 backlog the resampler hands out belongs to the frame just sent. The up-front "frame
 already full" guard is gone rather than kept as a comparison that is always false.
 
+A second review pass also asked for a budget that cannot hold one interleaved sample to
+stop before send(), since send() consumes the packet regardless and the packet's audio
+would be lost while the call still reported success. That is added, and the comment says
+plainly that it is a guard rather than a fix for a live path: pcm_size_max is thousands
+of times bytes_per_sample for any stream create_decoder() was given, and the only input
+that shrinks it to zero -- zero channels -- is caught by the check just above. The zero
+return from get_max_frame_samples() still means "no whole-frame bound", not "cannot
+deliver"; that distinction is what makes the AAC voice path work at all.
+
 Verified by building the modules target: BUILD = 0.
 ---
- .../modules/SceAudiodec/SceAudiodecUser.cpp   | 30 +++++++++++++++----
- 1 file changed, 24 insertions(+), 6 deletions(-)
+ .../modules/SceAudiodec/SceAudiodecUser.cpp   | 43 ++++++++++++++++---
+ 1 file changed, 37 insertions(+), 6 deletions(-)
 
 diff --git a/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp b/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
-index 5429f369..515d6bcb 100644
+index 5429f369..bdf78a9f 100644
 --- a/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
 +++ b/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
 @@ -283,6 +283,10 @@ static int decode_audio_frames(EmuEnvState &emuenv, const char *export_name, Sce
@@ -64,7 +73,27 @@ index 5429f369..515d6bcb 100644
  
          // Stop unless the room left can hold one whole frame of this decoder.
          //
-@@ -329,7 +344,7 @@ static int decode_audio_frames(EmuEnvState &emuenv, const char *export_name, Sce
+@@ -321,6 +336,19 @@ static int decode_audio_frames(EmuEnvState &emuenv, const char *export_name, Sce
+             if (bytes_per_sample == 0)
+                 break;
+ 
++            // A budget that cannot hold one interleaved sample cannot receive anything either, and
++            // send() would consume the packet regardless, losing its audio while still reporting
++            // success.
++            //
++            // This is a guard, not a fix for a live path: pcm_size_max is sized per frame in
++            // create_decoder() (channels * 2 KiB for AAC, channels * 1152/2304 for MP3, one ATRAC9
++            // frame), so it is thousands of times bytes_per_sample for any stream that decoder was
++            // built from, and the only way to make it smaller -- channels == 0 -- is already caught
++            // above. Stated anyway because it is the one condition under which a packet is thrown away
++            // rather than deferred, and it costs a comparison to rule out.
++            if (ctrl->pcm_size_max < bytes_per_sample)
++                break;
++
+             if (frame_samples != 0) {
+                 const uint64_t frame_bytes = static_cast<uint64_t>(bytes_per_sample) * frame_samples;
+ 
+@@ -329,7 +357,7 @@ static int decode_audio_frames(EmuEnvState &emuenv, const char *export_name, Sce
                  if (frame_bytes > ctrl->pcm_size_max)
                      break;
  
@@ -73,7 +102,7 @@ index 5429f369..515d6bcb 100644
                      break;
              }
          }
-@@ -353,8 +368,11 @@ static int decode_audio_frames(EmuEnvState &emuenv, const char *export_name, Sce
+@@ -353,8 +381,11 @@ static int decode_audio_frames(EmuEnvState &emuenv, const char *export_name, Sce
          // "no frame available" by returning false, which a loop would turn into an API failure for a
          // perfectly normal end of data.
          for (bool first = true;; first = false) {
@@ -88,5 +117,5 @@ index 5429f369..515d6bcb 100644
              if (remaining == 0)
                  break;
 -- 
-2.56.0.windows.2
+2.56.0.windows.4.niugit
 

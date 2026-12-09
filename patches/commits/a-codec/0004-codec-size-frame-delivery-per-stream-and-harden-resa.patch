@@ -1,4 +1,4 @@
-From 001452b4e5ccb09b992e4a009e7aa378ccb0d295 Mon Sep 17 00:00:00 2001
+From b9e7a734122245ea9d3f50ea06bc55f435018376 Mon Sep 17 00:00:00 2001
 From: vita3k-fix <fix@local>
 Date: Wed, 9 Dec 2026 09:49:37 +0800
 Subject: [PATCH 4/5] codec: size frame delivery per stream and harden
@@ -385,5 +385,5 @@ index 93c9700d..5429f369 100644
  
          if (!decoder->send(es_data, ctrl->es_size_max))
 -- 
-2.56.0.windows.2
+2.56.0.windows.4.niugit
 

@@ -1,7 +1,7 @@
-From c2288dcd6c87882034f9163f1f66fe291d4abbec Mon Sep 17 00:00:00 2001
+From 07eb7155c1633f722b9e068744d89787e00cb496 Mon Sep 17 00:00:00 2001
 From: vita3k-fix <fix@local>
 Date: Wed, 9 Dec 2026 23:39:15 +0800
-Subject: [PATCH 14/15] ngs: clamp the envelope point index before use, and
+Subject: [PATCH 14/19] ngs: clamp the envelope point index before use, and
  reset release state per playback
 
 Two findings from the R15 pre-review, both of which could silence a voice.
@@ -18,7 +18,7 @@ envelope now resets its host-side state when the voice enters ACTIVE. The check 
 previous state, so a pause and resume -- which do not change VoiceState -- do not disturb a
 release that is still ramping.
 
-tests/envelope_lifecycle_test.cpp covers both: a shortened point list with a stale index, a
+the companion lifecycle harness (a shortened point list with a stale index, a released voice stopped and replayed, and a pause/resume mid-release that must not reset it) covers both: a shortened point list with a stale index, a
 released voice that is stopped and played again, and a pause/resume in the middle of a release
 that must not be reset.
 ---
@@ -121,5 +121,5 @@ index fc7bc7c9..b087315e 100644
  
      bool release_done = false;
 -- 
-2.56.0.windows.2
+2.56.0.windows.4.niugit
 

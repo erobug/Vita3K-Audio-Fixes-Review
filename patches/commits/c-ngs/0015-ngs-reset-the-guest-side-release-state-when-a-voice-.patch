@@ -1,7 +1,7 @@
-From 59228f64f7675ffe3895a1b0a63ce050ce096ef5 Mon Sep 17 00:00:00 2001
+From 419e91c68801c5cb6c1ca5de54c3f55816912920 Mon Sep 17 00:00:00 2001
 From: vita3k-fix <fix@local>
 Date: Thu, 10 Dec 2026 00:22:53 +0800
-Subject: [PATCH 15/15] ngs: reset the guest-side release state when a voice
+Subject: [PATCH 15/19] ngs: reset the guest-side release state when a voice
  starts playing again
 
 A voice keyed off and then stopped before its release ramp finished left nReleasing at 1 in
@@ -16,7 +16,7 @@ release_silent and release_start. The three are set and cleared at different tim
 only the host-side pair (which is what the previous round did) still left the guest block
 poisoned.
 
-tests/envelope_replay_test.c covers the reported sequence: keyoff, partial ramp, stop, replay.
+the companion replay harness (release state across playback cycles) covers the reported sequence: keyoff, partial ramp, stop, replay.
 Eight voices replayed in turn are all audible afterwards.
 ---
  vita3k/ngs/src/modules/envelope.cpp | 20 ++++++++++++++++++++
@@ -54,5 +54,5 @@ index b087315e..4e75f025 100644
          logical->release_silent = false;
          logical->release_start = 0.0f;
 -- 
-2.56.0.windows.2
+2.56.0.windows.4.niugit
 

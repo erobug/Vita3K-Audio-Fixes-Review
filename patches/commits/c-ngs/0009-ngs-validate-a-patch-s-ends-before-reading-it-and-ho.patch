@@ -1,7 +1,7 @@
-From c6e0de947f07e9c56f2f88f0727176329746819a Mon Sep 17 00:00:00 2001
+From d64a2129ab37c83a3f037d1d644ff8d24649a134 Mon Sep 17 00:00:00 2001
 From: vita3k-fix <fix@local>
 Date: Wed, 9 Dec 2026 13:54:02 +0800
-Subject: [PATCH 09/15] ngs: validate a patch's ends before reading it, and
+Subject: [PATCH 09/19] ngs: validate a patch's ends before reading it, and
  hold its owner while locked
 
 R7 review found three ways the patch exports still got it wrong, and all three were
@@ -31,7 +31,7 @@ Voice::remove_patch() clears output_sub_index without erasing the record, so an
 unrouted patch still resolves, and a miss therefore means teardown destroyed it. A
 miss is now refused, and the comment says why the two cases are distinguishable.
 
-tests/patch_lifecycle_test.c covers the destination-released case, the ownership
+the companion patch-lifecycle harness covers the destination-released case, the ownership
 ordering, and the miss-means-destroyed rule, and keeps R7's wrong sequence beside
 R8's so the difference is visible rather than merely asserted.
 ---
@@ -417,5 +417,5 @@ index ee305b81..af8095e5 100644
  
      // Initialize the matrix
 -- 
-2.56.0.windows.2
+2.56.0.windows.4.niugit
 

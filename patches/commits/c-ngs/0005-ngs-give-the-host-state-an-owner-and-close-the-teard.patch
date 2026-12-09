@@ -1,7 +1,7 @@
-From d1129b4d4cd2250ec796fae5c64a6b54184d910d Mon Sep 17 00:00:00 2001
+From 87909abd17538ec634d01e241c751ffb80b4b8ef Mon Sep 17 00:00:00 2001
 From: vita3k-fix <fix@local>
 Date: Wed, 9 Dec 2026 09:54:51 +0800
-Subject: [PATCH 05/15] ngs: give the host state an owner and close the
+Subject: [PATCH 05/19] ngs: give the host state an owner and close the
  teardown window
 
 Review round 4 on the side-table lifetime and the envelope edge cases.
@@ -455,5 +455,5 @@ index 21de0163..f0510918 100644
      const auto k = key_of(this);
      const std::lock_guard<std::mutex> guard(host_tables_mutex);
 -- 
-2.56.0.windows.2
+2.56.0.windows.4.niugit
 

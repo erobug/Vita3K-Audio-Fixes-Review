@@ -1,7 +1,7 @@
-From 207328ff07190bc9242561278e64340947369217 Mon Sep 17 00:00:00 2001
+From ada1e5d55e9eed9ad3a889ea214197af6b76f2d5 Mon Sep 17 00:00:00 2001
 From: vita3k-fix <fix@local>
 Date: Wed, 9 Dec 2026 09:10:34 +0800
-Subject: [PATCH 04/15] ngs: serialise table access against teardown and fix
+Subject: [PATCH 04/19] ngs: serialise table access against teardown and fix
  envelope timing
 
 Review round 3 on the host-state work.
@@ -262,5 +262,5 @@ index c98c1e05..21de0163 100644
      const auto k = key_of(this);
      const std::lock_guard<std::mutex> guard(host_tables_mutex);
 -- 
-2.56.0.windows.2
+2.56.0.windows.4.niugit
 
