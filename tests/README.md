@@ -13,6 +13,8 @@ dependency on the emulator build (only `ffmpeg_probe.c` and `mp3_frame_size_test
 | `envelope_release_test.cpp` | Release ramp: start gain, completion, and silence for the rest of the block | 12 |
 | `envelope_replay_test.cpp` | Release state across playback cycles: an interrupted release must not silence the voice when it plays again | 9 |
 | `envelope_lifecycle_test.cpp` | Point-index clamping before use, and pause/resume leaving a mid-release ramp alone | 14 |
+| `scheduler_release_test.c` | A ramping release keeps the voice queued for every block it lasts; downstream modules still see the last block; a bypassed envelope does not own the release | 16 |
+| `envelope_segment_test.c` | Segment rewind on replay, steady amplitude for an all-instant loop, and the player keeping its position while a release ramps | 12 |
 
 Run with the matching `.bat`, from a Developer Command Prompt.
 

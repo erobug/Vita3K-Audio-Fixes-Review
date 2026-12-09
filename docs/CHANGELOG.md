@@ -62,6 +62,143 @@
 
 ---
 
+## 第十二轮：R18、R19 —— CodeRabbit 对 PR #4576 的十三条复审（2026-12-10）
+
+**触发：** PR #4576 第二轮自动复审新增 13 条意见。
+
+**用户指令：「全修」** —— 不区分严重程度，不argue哪些是误报。
+
+**十三条全部成立，其中至少四条是本系列自己引入的回归。**
+
+### 最严重的一条：release 修复实际上是空的（#13）
+
+第十一轮交付的 release ramp，在实机上**只跑了约 5 ms 就结束**，而配置的 release 是 100 ms。
+
+原因在 `VoiceScheduler::update()` 的回退分支：
+
+```cpp
+// 修复前
+if (FINALIZING && is_releasing && !finished) {
+    is_releasing = false;
+    finished = true;      // → stop()
+}
+```
+
+**这个条件无法区分「ramp 进行中」和「ramp 已完成」。** envelope 在 ramp 中途返回 `false` 并保持 `is_releasing = true`，一个**完全没有 envelope 的链**看起来一模一样。
+
+48 kHz、256 帧一块 → 每块 5.33 ms。100 ms 的 release 有约 19 块，**第 1 块之后就被判定为「没完成」而 stop() 了**。
+
+#### 修复：让「谁负责 release」变成显式声明
+
+新增 `Module::owns_release()`，默认 `false`，`EnvelopeModule` 覆写为 `true`。回退分支只在**链里没人认领**时才跑：
+
+```cpp
+if (FINALIZING && is_releasing && !finished && !release_owned) { ... }
+```
+
+其中 `release_owned` 只统计 `owns_release() && !is_bypassed` —— **被 bypass 的 envelope 不算认领**，否则一个被旁路的 rampler 会让 voice 永远停不下来。
+
+### 我上一轮的测试为什么没抓到
+
+**测试只测了 envelope 模块本身，从没测过它与 scheduler 的交互。**
+
+`envelope_release_test.cpp` 直接调用 `process()` 并循环推进时间，ramp 自然跑满 100 ms —— 全程通过。而真实路径是 scheduler 决定要不要继续调用 `process()`，**那一层完全没被覆盖**。
+
+新增 `tests/scheduler_release_test.c` **16 项**，第 1 节直接量化缺陷：
+
+```
+[PASS] blocks survived before completing: 5 of 5
+```
+
+**修复前这个值是 1。**
+
+### 我在修复过程中又改错了一次（#12）
+
+CR 原文是「用**进入时状态**决定是否跑链」，我读成了「取消这个判断」，把循环写成无条件：
+
+```cpp
+for (size_t i = 0; /* 没有条件 */; i++)
+```
+
+**新写的测试用例 6 立刻失败** —— 已 FINALIZING 的 voice 也会跑一遍模块链。改为：
+
+```cpp
+for (size_t i = 0; !entered_finalizing && i < voice->rack->modules.size(); i++)
+```
+
+**这是本轮唯一一次「测试在我提交前抓住了错误」。**
+
+### 其余十二条
+
+| # | 问题 | 修复 |
+|---|---|---|
+| **1** | 同步等待后直接读 `rack->system`，而该 rack 可能已被延迟释放 | 等待前记录 generation，等待后复核，通过前不碰 rack 内任何字段 |
+| **2** | 同一次 update 内重复释放同一 rack，第二个队列项拿到已销毁的指针 | 队列改 `std::deque` 可遍历；按 generation 去重；执行前再复核 |
+| **3** | `condvar.wait(lock)` 裸等待，通知可能被另一个 update 消费 | 改用谓词 `!is_updating \|\| closing` |
+| **4** | 非循环 envelope 停在零点后，Stop→Play 重播全程静音 | 进入 ACTIVE 时重置 `nCurrentPoint`、`fPosition`、`fCurrentHeight` |
+| **5** | 全零时长循环每样本从不同点进入，增益在 0.25/0.75 间跳变 | 命中迭代上限时复位到 loop start |
+| **6** | 目标 rack 释放时直接丢弃源侧槽位，分配泄漏 | 改为标记 `output_sub_index = -1` 保留槽位 |
+| **7** | 报告尺寸未补齐到 8 字节（388 % 8 == 4），下一个 rack 头错位 | `return align3(total, 8)` |
+| **8** | `init_system` 先建 host state 再分配 header，失败后残留活条目 | 先分配 header，失败时析构 `System` |
+| **9** | `lock_params` 对空参数块返回 `&info`，调用方写穿 null | 拒绝小于 `SceNgsParamsDescriptor` 或 `data` 为空的块 |
+| **10** | player 在 keyOff 时回到起点，release 从样本开头淡出 | `else if (is_keyed_off && !is_releasing)` |
+| **11** | 嵌套 `sceNgsSystemUpdate` 被接受，会提前清 `is_updating` | `update()` 返回 `UpdateResult`，重入返回 Busy |
+| **12** | 见上 | 链门控用进入时状态 |
+| **13** | 见上 | `owns_release()` + 回退条件 |
+
+### 关于 #10 的归属
+
+`PlayerModule::on_state_change` 里那个 `is_keyed_off` 分支**是上游代码，不是我们引入的**。
+
+它本身没错 —— 在「keyOff = 立即切断」的前提下，回到起点是合理的。**是我的 release 改造让这个前提失效了**：voice 现在会继续播放并淡出，而淡出的是「被倒回起点后的音频」。
+
+所以修法不是删掉上游逻辑，而是给它加一个前提：**正在 ramp 时不要倒回**。无 envelope 的链（无人认领 release）仍然倒回，保持上游原有行为。
+
+### 关于 #7 的自我批评
+
+这是我上一轮「修复」得不完整。
+
+第十一轮把 `get_required_memspace_size` 从「总数取整一次」改成「逐项 `align(size, 4)` 后求和」—— 这修好了 Voice 的**内部**对齐（实测 388 → 232）。**但没注意总和不一定是 8 的倍数。**
+
+单品 rak 报 388，`388 % 8 == 4`。游戏把下一个 rack 紧挨着放，**那个 rack 的头就落在 4 字节对齐上** —— 在任何 per-Voice 断言能看到之前就已经错了。
+
+**教训：修「内部布局」时必须同时检查「整体尺寸」，因为整体尺寸是别人（游戏）用来摆放下一个对象的依据。**
+
+### 验证
+
+| 构建 | SHA | 标题 | 结果 |
+|---|---|---|---|
+| C 单独（R19） | `133CAB73` | `pr-c-ngs` | ✅ **10 分钟实机，声音正常、语音半速、音效收尾自然** |
+
+**「音效收尾自然」是本轮的关键观测量** —— release 从 5 ms 变成真正跑完 100 ms，收尾不该再有突兀切断感。
+
+### 新增测试 28 项
+
+- `tests/scheduler_release_test.c` —— **16 项**，#12/#13，上轮的盲区
+- `tests/envelope_segment_test.c` —— **12 项**，#4/#5/#10
+
+（初次统计写成 32 项是错的：README 里的数字必须由实际运行结果得出，不能凭印象填。）
+
+**写这两份测试时，我自己的测试装置错了 3 处**（段起点增益本来就是 0、首样本是瞬态、段目标振幅取值错误），全部在提交前修正并在注释里写明原因。
+
+### 本轮自我批评
+
+**这是第五次「加了机制却没验证边界行为」**：
+
+| 轮次 | 机制 | 没验证的边界 |
+|---|---|---|
+| R8 | PatchAccess 重读注册表 | 4 个新洞 |
+| R11 | 分配失败检查 | 总体静音 |
+| R15 | release 接线 | 起点取错字段 + 静音泄漏 |
+| R16 | on_state_change | 漏了 guest 侧状态 |
+| **R18/R19** | **release 保持排队** | **scheduler 回退逻辑把进行中当成已完成** |
+
+前四次的共同点是**只验证「我写的那个函数」**，这次也一样：envelope 的 ramp 测得很细，**但决定它有没有机会跑完的那一层没测**。
+
+**规律很清楚：我不能只测自己改的那个函数，必须测「调用它的那一层」是否真的会调用它。**
+
+---
+
 ## 第十一轮（2026-12-09）
 
 **触发：** 对 CodeRabbit 九条修复的第二轮复审，指出 7 项残留 —— 其中两项是我修 CR 时**新写进去的行为缺陷**。
