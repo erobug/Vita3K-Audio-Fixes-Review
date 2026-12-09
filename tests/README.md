@@ -1,6 +1,6 @@
 # Tests
 
-Standalone checks for behaviour that cannot be reached from a running game. Five test sources, no
+Standalone checks for behaviour that cannot be reached from a running game. Six test sources, no
 dependency on the emulator build (only `ffmpeg_probe.c` and `mp3_frame_size_test.cpp` link FFmpeg).
 
 | File | Covers | Cases |
@@ -10,6 +10,7 @@ dependency on the emulator build (only `ffmpeg_probe.c` and `mp3_frame_size_test
 | `patch_lifecycle_test.cpp` | R8/R9 patch gate: both ends validated under the lock, re-read after waiting, miss means destroyed, cross-system refused | 26 |
 | `ffmpeg_probe.c` | The bundled FFmpeg's MP3 output format (planar? bytes per sample?) | 5 |
 | `mp3_frame_size_test.cpp` | Real MPEG-1/2/2.5 bitstreams: frame sizes and budget fit | 17 |
+| `envelope_release_test.cpp` | Release ramp: start gain, completion, and silence for the rest of the block | 12 |
 
 Run with the matching `.bat`, from a Developer Command Prompt.
 
@@ -143,3 +144,30 @@ run-mp3-frame-size-test.bat
 ```
 
 Needs the FFmpeg import libraries from a Vita3K build tree; set `FFDIR` to that checkout.
+
+---
+
+## `envelope_release_test.cpp` — release behaviour (12 cases)
+
+Added because the release wiring had no test, and two of its behaviours were wrong in
+ways only a test would show:
+
+| Section | What it pins |
+|---|---|
+| 1 | `uReleaseMsecs == 0` silences immediately and stays silent |
+| 2 | A positive release ramps monotonically over roughly the requested time |
+| 3 | Release starts from the live interpolated gain, not the segment's start value |
+| 4 | A release finishing mid-block keeps every remaining sample silent |
+| 5 | A new release does not inherit the previous one's finished state |
+
+Section 3 is the one that matters most: `fCurrentHeight` holds the segment start until the
+segment completes, so a KeyOff mid-Attack used to jump the gain backwards. Measured at the
+halfway point of a 1.0-second attack from silence: segment start 0.000, live gain 0.500.
+
+### Running
+
+```
+run-envelope-release-test.bat
+```
+
+Needs only the MSVC toolchain.

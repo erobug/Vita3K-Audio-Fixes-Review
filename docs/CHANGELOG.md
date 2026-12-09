@@ -62,6 +62,87 @@
 
 ---
 
+## 第十一轮（2026-12-09）
+
+**触发：** 对 CodeRabbit 九条修复的第二轮复审，指出 7 项残留 —— 其中两项是我修 CR 时**新写进去的行为缺陷**。
+
+### 问题 1（P0）：`closing` 是锁外读取的数据竞争
+
+**复审原话：**
+
+> 让关闭状态的读写都由同一把 scheduler mutex 保护；不要只把 `bool` 改为 atomic 后就认为竞态已经解决。
+
+**核实成立。** `closing` 是普通 `bool`：`sceNgsSystemRelease` 在锁内写，`sceNgsSystemUpdate` 在**锁外**读，且检查与使用跨了一次加锁。
+
+**修法（比建议更彻底）：** 把 `closing` 移进 `VoiceScheduler`。这样**类型层面只有一个访问路径**，所有访问必然在 `mutex` 下。`update()` 加锁后检查，返回 `bool`，导出层用返回值判断。
+
+**这把「先检查后加锁」变成了「同一次锁持有内检查并使用」。**
+
+### 问题 2（P1）：release 完成后同 block 剩余样本重新发声
+
+**核实成立。** ramp 归零时清掉 `nReleasing`，但同一 audio block 剩余样本会回落到普通插值分支，重新取到非零 `fCurrentHeight`。
+
+**修法：** 新增 `release_silent`，release 完成后本 block 剩余样本强制为 0。
+
+### 问题 3（P1）：release 起点用的是段起始高度
+
+**核实成立。** `fCurrentHeight` 到段结束才更新，段内用的是 `interpolate(fCurrentHeight, target, t)`。KeyOff 落在 Attack 中点时会**把音量跳回段起点**。
+
+**修法：** 新增 `release_start`，进入 release 时按当前位置算出真实增益。
+
+**实测：** 1.0 秒 Attack 的中点 KeyOff → 段起始 0.000，实时增益 0.500，release 起点取 **0.500** ✅
+
+### 问题 4（P1）：`init_rack` 失败时不注销 Rack
+
+**核实成立。** `Rack::Rack` 构造时 `register_live(this)`，但失败路径只清理 Voice。Rack 从未进入 `system->racks()`，system teardown 也回收不到。
+
+**修法：** `rollback` 提前到 header 分配之前，包含 `Rack::unregister_live` + `~Rack()`，且放在 Voice 之后（Rack 析构会释放 Voice 借用的 host 容器）。
+
+### 问题 5（P2）：断言建议 —— 已采纳
+
+每 Voice 断言 `addr % alignof(Voice) == 0`。
+
+**理由（复审指出）：** 重排分配顺序的论证从 Rack 自身放置位置起步，而 mempool 只保证 4 字节。**Rack 基址若不是 8 对齐，重排就不足以保证 Voice 对齐。**
+
+### 问题 6（P2）：release 无专项测试 —— 已补
+
+`tests/envelope_release_test.cpp`，12 项，直接覆盖问题 2、3。
+
+### 问题 7（P3）：构建摘要 hash 过期 —— 已更新
+
+**并修掉一个自己发现的问题：** 增量构建日志只有 733 行，不能用来生成「全量构建」摘要。改为代码定稿后重新全量构建（199,934 行）。
+
+### 本轮的关键约束
+
+**`SceNgsEnvelopeStates` 是 guest 可见结构**（游戏通过 `sceNgsVoiceGetStateData` 读回），**不能加字段**。
+
+`release_start` / `release_silent` 放进新增的 `EnvelopeLogicalState`（`ModuleLogicalState` 派生），与 `PlayerLogicalState` 同模式。**未改 guest 布局。**
+
+### 验证
+
+| 项 | 结果 |
+|---|---|
+| C 单独全量构建 | `BUILD = 0`，199,934 行，exe `2BB4D715` |
+| A+C 全量构建 | `BUILD = 0`，199,934 行，exe `B2D0D49C` |
+| 实机（C 单独）| ✅ 声音正常，语音半速 |
+| 实机（A+C）| ✅ **语音、BGM、音效全部正常** |
+| 新增测试 | 12 项全通过 |
+| 格式检查 | clang-format 22.1.3 / 23.1.6 均 0 违规 |
+
+### 自我批评（第五次同类）
+
+**我修 CodeRabbit 的意见时，又写进了两个新缺陷（问题 2、3 都是 release 逻辑的错误）。**
+
+模式与前四次一致：**加机制/加检查时，没有验证它在边界条件下的行为**。
+
+- R8：加 `PatchAccess` → 留下 4 个新漏洞
+- R11：加「分配失败要回滚」→ `alloc_raw(0)` 误判 → 完全无声
+- R15：加 release 接线 → 起点取错字段、完成后不清静音
+
+**这轮的收获是：问题 2、3 都是「只有写测试才能发现」的类型** —— 它们不会崩溃，只会让音质微妙地不对。**复审要求补测试是对的。**
+
+---
+
 ## 第十轮：CodeRabbit 复审九条（2026-12-09）
 
 上游 PR 建好后 CodeRabbit 自动审阅：#4576（NGS）8 条 Major，#4577（codec）1 条 Major。

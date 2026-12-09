@@ -1,7 +1,7 @@
 From 72bd557a887523f7d34db3773dfc5481a310a86a Mon Sep 17 00:00:00 2001
 From: vita3k-fix <fix@local>
 Date: Wed, 9 Dec 2026 14:25:21 +0800
-Subject: [PATCH 10/12] ngs: re-read a patch's record under the lock, and
+Subject: [PATCH 10/13] ngs: re-read a patch's record under the lock, and
  require both ends to share a system
 
 R8 review confirmed the PatchAccess design and found two consistency gaps rather than
