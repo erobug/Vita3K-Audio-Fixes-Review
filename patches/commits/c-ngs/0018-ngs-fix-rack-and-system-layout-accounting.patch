@@ -1,7 +1,7 @@
 From 526dcd7912010b53ef8aa89e508e9028c2b865ca Mon Sep 17 00:00:00 2001
 From: vita3k-fix <fix@local>
 Date: Thu, 10 Dec 2026 02:13:07 +0800
-Subject: [PATCH 18/19] ngs: fix rack and system layout accounting
+Subject: [PATCH 18/25] ngs: fix rack and system layout accounting
 
 Four separate accounting mistakes around the guest-allocated rack buffer.
 
@@ -180,6 +180,3 @@ index e3559441..6e635a9b 100644
          // Mark it dead before running the destructor. Both happen under the scheduler mutex, so a
          // waiter that acquires it afterwards sees no live entry and abandons its call instead of
          // touching the object this is about to destroy.
--- 
-2.56.0.windows.4.niugit
-

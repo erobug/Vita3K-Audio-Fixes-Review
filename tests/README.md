@@ -1,20 +1,26 @@
 # Tests
 
-Standalone checks for behaviour that cannot be reached from a running game. Eight test sources, no
-dependency on the emulator build (only `ffmpeg_probe.c` and `mp3_frame_size_test.cpp` link FFmpeg).
+Standalone checks for behaviour that cannot be reached from a running game. Fourteen test sources,
+no dependency on the emulator build (only `ffmpeg_probe.c` and `mp3_frame_size_test.cpp` link FFmpeg).
+204 assertions in total, all passing as of the R20 round. `ffmpeg_probe.c` is a probe rather than a
+test -- it prints the decoder's format and asserts nothing -- so it is excluded from that count.
 
 | File | Covers | Cases |
 |---|---|---|
 | `lifecycle_test.cpp` | R5 liveness registry: stamps, reuse, system gate, rack release, zero-length release | 14 |
 | `lifecycle_order_test.cpp` | R6 lock order: no guest access before the gate, reuse after address recycling | 17 |
 | `patch_lifecycle_test.cpp` | R8/R9 patch gate: both ends validated under the lock, re-read after waiting, miss means destroyed, cross-system refused | 26 |
-| `ffmpeg_probe.c` | The bundled FFmpeg's MP3 output format (planar? bytes per sample?) | 5 |
+| `ffmpeg_probe.c` | The bundled FFmpeg's MP3 output format (planar? bytes per sample?). A probe, not a test: it prints what it finds and asserts nothing | -- |
 | `mp3_frame_size_test.cpp` | Real MPEG-1/2/2.5 bitstreams: frame sizes and budget fit | 17 |
 | `envelope_release_test.cpp` | Release ramp: start gain, completion, and silence for the rest of the block | 12 |
 | `envelope_replay_test.cpp` | Release state across playback cycles: an interrupted release must not silence the voice when it plays again | 9 |
 | `envelope_lifecycle_test.cpp` | Point-index clamping before use, and pause/resume leaving a mid-release ramp alone | 14 |
-| `scheduler_release_test.c` | A ramping release keeps the voice queued for every block it lasts; downstream modules still see the last block; a bypassed envelope does not own the release | 16 |
+| `scheduler_release_test.c` | A ramping release keeps the voice queued for every block it lasts; downstream modules still see the last block; a bypassed envelope does not own the release; a release owner that cannot run this pass is treated as no owner | 24 |
 | `envelope_segment_test.c` | Segment rewind on replay, steady amplitude for an all-instant loop, and the player keeping its position while a release ramps | 12 |
+| `module_pass_test.c` | Biquad history cleared only on a transition into ACTIVE, so a reused voice does not filter the previous playback into the new one; a zero wet level attenuating rather than returning early; `Comb::init` keeping damping below 1 | 16 |
+| `rack_addressing_test.cpp` | Rack base alignment refused before placement-new; the raw-pointer lookup key, and why the two `Ptr` spellings disagree on the page-table path | 11 |
+| `rack_release_wait_test.cpp` | `sceNgsRackRelease`'s synchronous wait predicated on "scheduler idle or closing": the second-update interleaving, spurious wakeups, and teardown winning | 12 |
+| `decoder_lock_drain_test.cpp` | The decoder lock being recursive so ClearContext from decode cannot deadlock; a failing flush propagated; the pre-send drain and its capacity guard | 20 |
 
 Run with the matching `.bat`, from a Developer Command Prompt.
 
@@ -27,7 +33,7 @@ set FFDIR=D:\src\Vita3K
 run-mp3-frame-size-test.bat
 ```
 
-The other six runners need only the MSVC toolchain.
+The other twelve runners need only the MSVC toolchain.
 
 Both FFmpeg runners `pushd` to their own directory and `popd` on every exit path, so they
 compile in place without leaving the caller's working directory changed.

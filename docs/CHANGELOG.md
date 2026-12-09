@@ -62,6 +62,89 @@
 
 ---
 
+## 第十三轮：R20 —— 合并复审 12 条代码问题 + 6 条文档问题（2026-12-10）
+
+**触发：** `Vita3K_Audio_Fixes_R19_CodeRabbit_Combined_Review.md`（233 行）。结论是「当前不建议把这套版本当成『已完成、可合并』的状态」，其中 3 条为阻塞项。
+
+**处理原则：** 18 条全部先独立回源码核对，再动代码。**核对结果 18 条全部成立，无一误报** —— 这次没有出现前几轮那种「复审说的问题在代码里不存在」的情况。
+
+### 阻塞项（P1）
+
+| 编号 | 问题 | 修复 |
+|---|---|---|
+| **C-1** | `sceNgsRackRelease` 的裸 `condvar.wait(lock)` | 改为谓词等待「调度器空闲 或 正在关闭」 |
+| **C-2** | `init_rack` 在 guest 给的地址上无条件 placement-new | 构造前校验 `alignof(Rack)`，不满足则记日志返回失败 |
+| **A-1** | 解码器 `std::mutex` 与 ClearContext 自锁；`flush()` 结果被丢弃 | 改 `std::recursive_mutex`；`flush()` 返回 `bool` 并向上传播 |
+
+**C-1 为什么是阻塞项：** `VoiceScheduler::update` 在跑 guest 回调时会**同时放开** `voice_lock` 和 `scheduler_lock`，并且是**先清 `is_updating` 再 notify**。所以从清标志到等待者重新拿到锁之间，第二个 update 完全可能先拿到锁开始跑。那一轮持有 rack 的 voice，并且在自己的回调处再次放锁 —— 等待者正好从这个窗口进来。原来的事后检查只看 `closing` 和 generation stamp，两者此时都正常（rack 还活着、系统没在关闭），于是检查通过，`release_rack()` 把 rack 在 B 脚下销毁。
+
+新谓词为 `!is_updating || closing`，与 `sceNgsSystemRelease` 用的是同一个条件。等待返回后不再放锁，因此走到释放就证明调度器空闲，且在 rack 消失前不可能开始新一轮。
+
+### 其余代码项（P2）
+
+| 编号 | 问题 | 修复 |
+|---|---|---|
+| **C-3** | 用 `Ptr<Voice>` 绕一圈再 `get(mem)` 取 key，与裸指针不同源 | 统一以 `Voice*` 为 key，`Ptr` 形式转发 |
+| **C-4** | biquad 历史跨播放残留 | 新增 `on_state_change`，仅在「进入 ACTIVE」时清零 |
+| **C-5** | wet=0 时提前 return，干声也被吞掉、延时线冻结 | 改为把 wet 路径衰减到 0，不 return |
+| **C-6** | diffusion=0 → damp 恰为 1.0，单极点被永久钉死 | `Comb::init` 夹到 < 1 |
+| **§6** | 只问 `owns_release()`，不问「这一轮能不能跑」 | 增加 `can_handle_release()`，两者都满足才算拥有释放 |
+| **A-2** | 解码器句柄为空时未报错 | 补 `SCE_AUDIODEC_ERROR_NOT_HANDLE_IN_USE` |
+| **A-3** | 只在下发后排空，积压时可能超调用方缓冲 | 下发前先排空，且仅在有积压时 |
+| **A-4** | 同 A-1 | 随 A-1 一并 |
+
+**C-3 的具体危害：** `Ptr::get(mem)` 会看 `mem.use_page_table`，但 `Ptr(T *, const MemState &)` 构造函数是直接拿 `pointer - &mem.memory[0]` 算偏移，**根本不看这个标志**。对 page-table / native-buffer 映射，这个偏移描述的是页表永远不会交出的地址。于是「同一个 voice」的两种写法会得到两个不同的 key。
+
+**C-5/C-6 的取舍：** `damping = clamp01(1 - diffusion * 0.6)` 这个映射**故意不在原处加夹取**，而是把上限放进 `init()`。这样 R19 已验收的音色在所有正常取值下完全不变，只修掉 diffusion=0 那个本来就坏掉的端点。
+
+**§6 是这一系列第六次同类失误** —— 加机制时没验证边界行为。所以这次的条件是**从 `process()` 自己的提前 return 逐条抄下来的**（bypassed、输入 product 缺失、参数不可用、granularity ≤ 0），不是凭印象列的。
+
+### 文档项（§9，6 条）
+
+| 问题 | 修复 |
+|---|---|
+| README 快速开始路径缺 `a-codec/`、`c-ngs/` 子目录 | 改为 `git am ../patches/commits/{a-codec,c-ngs}/*.patch` |
+| C 计数写 15，实际 19（现 25） | 更新，并删掉逐行 `git am` 的残留续行 |
+| 补丁大小与 SHA-256 过期 | 换成实测值 |
+| 提交总数写 20，实际 24（现 30） | 更新 |
+| `tests/README.md` 写「Eight test sources」「other six runners」 | 改为 14 / 12，并补 4 个新测试的行 |
+| 构建矩阵把 A 单独的旧证据与 R19 的两次构建混在一起 | 分开标注 |
+
+### 测试
+
+新增 4 个测试程序，全部**先证明能抓住旧缺陷，再证明修复后通过**：
+
+| 测试 | 断言 | 旧逻辑下失败数 |
+|---|---:|---:|
+| `module_pass_test.c` | 16 | 10 |
+| `rack_addressing_test.cpp` | 11 | 2（对齐部分为新增，无旧代码可比） |
+| `rack_release_wait_test.cpp` | 12 | 1（旧逻辑释放「released while busy」） |
+| `decoder_lock_drain_test.cpp` | 20 | 模型为新增，锁递归性用 `std::mutex` 会真死锁 |
+| `scheduler_release_test.c`（扩展） | 24（+8） | 6 |
+
+**全部测试实测：14 个源文件、204 项断言、0 失败。**
+
+### 自测中修正的 4 处自身错误
+
+记下来是因为它们都属于「模型写错而不是代码写错」，正是这套测试最容易骗过自己的地方：
+
+1. `rack_addressing_test` 的 `Ptr` 往返模型一开始写成恒等式，掩盖了真正的分歧点。
+2. `module_pass_test` 的 A 段把 `previous` 传反了，于是「清零」断言恒假。
+3. 同文件 C 段想用 wet_silent 时的输出去观测混响回环 —— 而那条路径的输出按设计就是纯干声，改看延时线本身。
+4. `decoder_lock_drain_test` 第 5 例的期望值算错：容量守卫的语义是「还剩不到一帧就停」，不是「把缓冲填满」。
+
+### 构建
+
+`pr-c-ngs` 干净完整重建 **442 步、`BUILD_EXIT=0`、零错误**；12 个改动文件 clang-format 全部合规。
+
+### 遗留
+
+- PR A 的 `6dc5c896` 尚未做干净完整重建（上一次因跨分支残留对象失败，与代码无关）。
+- 运行时验证（R20 需重新跑 10 分钟长测）。
+- 文档中的补丁大小/SHA 需在补丁重新生成后再次核对。
+
+---
+
 ## 第十二轮：R18、R19 —— CodeRabbit 对 PR #4576 的十三条复审（2026-12-10）
 
 **触发：** PR #4576 第二轮自动复审新增 13 条意见。

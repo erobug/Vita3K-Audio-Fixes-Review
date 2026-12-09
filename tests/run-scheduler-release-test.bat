@@ -1,5 +1,5 @@
 @echo off
-rem Scheduler behaviour around a releasing voice (17 checks).
+rem Scheduler behaviour around a releasing voice (24 checks).
 rem Needs only a C compiler; no Vita3K build is required.
 setlocal
 where cl >nul 2>&1

@@ -1,0 +1,120 @@
+From ea42c0d5c9ebaeef9f61163a3df914082673611c Mon Sep 17 00:00:00 2001
+From: erobug <289409326@qq.com>
+Date: Thu, 10 Dec 2026 06:52:39 +0800
+Subject: [PATCH 23/25] ngs: clear the biquad history when a voice starts a
+ fresh playback
+
+FilterModule and EqualizerModule kept their biquad history across playbacks. A
+voice that stops and plays again therefore began the new sound with the previous
+one's filter state, which on a short or quiet attack is audible as a click or a
+ghost of the old sound.
+
+Add on_state_change() to both and clear the history on the transition into
+ACTIVE. Comparing against the previous state rather than testing the current one
+is what makes this correct: transition() runs for every state change, a resume
+does not change the state at all, and clearing on an unrelated transition would
+throw away a filter that is still legitimately running.
+
+The condition is exactly "entering ACTIVE from something else", so
+ACTIVE->ACTIVE (resume) and ACTIVE->FINALIZING both leave the history alone.
+
+Found in review R20 (C-4). tests/module_pass_test.cpp covers both halves: a
+reused voice produces silence for silent input instead of leaking the old tail,
+and a resume or a transition out of ACTIVE keeps the history.
+---
+ vita3k/ngs/include/ngs/modules/equalizer.h | 13 +++++++++++++
+ vita3k/ngs/include/ngs/modules/filter.h    | 13 +++++++++++++
+ vita3k/ngs/src/modules/equalizer.cpp       | 11 +++++++++++
+ vita3k/ngs/src/modules/filter.cpp          | 13 +++++++++++++
+ 4 files changed, 50 insertions(+)
+
+diff --git a/vita3k/ngs/include/ngs/modules/equalizer.h b/vita3k/ngs/include/ngs/modules/equalizer.h
+index 304d6d9b..1649bf8b 100644
+--- a/vita3k/ngs/include/ngs/modules/equalizer.h
++++ b/vita3k/ngs/include/ngs/modules/equalizer.h
+@@ -41,6 +41,19 @@ namespace ngs {
+ class EqualizerModule : public Module {
+ public:
+     bool process(KernelState &kern, const MemState &mem, const SceUID thread_id, ModuleData &data, std::unique_lock<std::recursive_mutex> &scheduler_lock, std::unique_lock<std::mutex> &voice_lock) override;
++
++    /// Clears the biquad history when the voice starts a new playback.
++    ///
++    /// The x/y history lives in scratch_data and is what makes the filter continuous across blocks.
++    /// That is right within a playback and wrong across two of them: a Voice is reusable, and the
++    /// samples the previous playback left in the delay line would be filtered into the new one. The
++    /// audible result is a short burst of the old stream at the start of the new one, which is
++    /// easiest to reproduce with a single-sample delay and a silent first input.
++    ///
++    /// Only a transition into ACTIVE from something else starts a playback. Audio blocks never
++    /// change the state, and pause/resume is not a new playback, so neither clears anything.
++    void on_state_change(const MemState &mem, ModuleData &data, const VoiceState previous) override;
++
+     uint32_t module_id() const override { return 0x5CEC; }
+ 
+     static constexpr uint32_t get_max_parameter_size() {
+diff --git a/vita3k/ngs/include/ngs/modules/filter.h b/vita3k/ngs/include/ngs/modules/filter.h
+index 64508ace..b9adabf2 100644
+--- a/vita3k/ngs/include/ngs/modules/filter.h
++++ b/vita3k/ngs/include/ngs/modules/filter.h
+@@ -69,6 +69,19 @@ namespace ngs {
+ class FilterModule : public Module {
+ public:
+     bool process(KernelState &kern, const MemState &mem, const SceUID thread_id, ModuleData &data, std::unique_lock<std::recursive_mutex> &scheduler_lock, std::unique_lock<std::mutex> &voice_lock) override;
++
++    /// Clears the biquad history when the voice starts a new playback.
++    ///
++    /// The x/y history lives in scratch_data and is what makes the filter continuous across blocks.
++    /// That is right within a playback and wrong across two of them: a Voice is reusable, and the
++    /// samples the previous playback left in the delay line would be filtered into the new one. The
++    /// audible result is a short burst of the old stream at the start of the new one, which is
++    /// easiest to reproduce with a single-sample delay and a silent first input.
++    ///
++    /// Only a transition into ACTIVE from something else starts a playback. Audio blocks never
++    /// change the state, and pause/resume is not a new playback, so neither clears anything.
++    void on_state_change(const MemState &mem, ModuleData &data, const VoiceState previous) override;
++
+     uint32_t module_id() const override { return 0x5CE4; }
+ 
+     static constexpr uint32_t get_max_parameter_size() {
+diff --git a/vita3k/ngs/src/modules/equalizer.cpp b/vita3k/ngs/src/modules/equalizer.cpp
+index 0a243909..9a9fc922 100644
+--- a/vita3k/ngs/src/modules/equalizer.cpp
++++ b/vita3k/ngs/src/modules/equalizer.cpp
+@@ -159,4 +159,15 @@ bool EqualizerModule::process(KernelState &kern, const MemState &mem, const SceU
+ 
+     return false;
+ }
++
++void EqualizerModule::on_state_change(const MemState &mem, ModuleData &data, const VoiceState previous) {
++    // Only a transition into a fresh playback; see FilterModule::on_state_change. The equalizer has
++    // one history per stage per channel, so a leftover in any single one of them carries the previous
++    // playback into the new one -- and because the stages are chained in series, a stale tail in the
++    // first stage is then filtered by every stage after it.
++    if (data.parent->state != VOICE_STATE_ACTIVE || previous == VOICE_STATE_ACTIVE)
++        return;
++
++    std::fill(data.scratch_data.begin(), data.scratch_data.end(), uint8_t{ 0 });
++}
+ } // namespace ngs
+diff --git a/vita3k/ngs/src/modules/filter.cpp b/vita3k/ngs/src/modules/filter.cpp
+index 22ce80b9..a74b5754 100644
+--- a/vita3k/ngs/src/modules/filter.cpp
++++ b/vita3k/ngs/src/modules/filter.cpp
+@@ -249,4 +249,17 @@ bool FilterModule::process(KernelState &kern, const MemState &mem, const SceUID
+ 
+     return false;
+ }
++
++void FilterModule::on_state_change(const MemState &mem, ModuleData &data, const VoiceState previous) {
++    // Only a transition into a fresh playback. Everything else -- a pause, a resume, an ordinary
++    // audio block -- must keep the history, because the filter's whole point is continuity across
++    // blocks; clearing there would put a click at every block boundary.
++    if (data.parent->state != VOICE_STATE_ACTIVE || previous == VOICE_STATE_ACTIVE)
++        return;
++
++    // The history is POD with zero-equivalent defaults, so zeroing the scratch block is exactly the
++    // state the filter starts from. Cleared in full rather than per-channel because the block is
++    // sized for both channels and a leftover in either one leaks the previous playback.
++    std::fill(data.scratch_data.begin(), data.scratch_data.end(), uint8_t{ 0 });
++}
+ } // namespace ngs

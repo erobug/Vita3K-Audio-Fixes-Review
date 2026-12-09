@@ -1,5 +1,5 @@
 diff --git a/vita3k/modules/SceNgsUser/SceNgs.cpp b/vita3k/modules/SceNgsUser/SceNgs.cpp
-index de115924..dca2485c 100644
+index de115924..e12f105e 100644
 --- a/vita3k/modules/SceNgsUser/SceNgs.cpp
 +++ b/vita3k/modules/SceNgsUser/SceNgs.cpp
 @@ -22,6 +22,10 @@
@@ -343,13 +343,36 @@ index de115924..dca2485c 100644
          ngs::release_rack(emuenv.ngs, emuenv.mem, rack->system, rack);
      } else if (!callback) {
          // wait for the update to finish
-@@ -367,17 +578,43 @@ EXPORT(SceInt32, sceNgsRackRelease, ngs::Rack *rack, Ptr<void> callback) {
+@@ -367,17 +578,66 @@ EXPORT(SceInt32, sceNgsRackRelease, ngs::Rack *rack, Ptr<void> callback) {
          // but I don't think this is allowed (and if it is I don't know how to prevent this)
          LOG_WARN_ONCE("sceNgsRackRelease called in a synchronous way during a ngs update, contact devs if your game softlocks now.");
  
 -        rack->system->voice_scheduler.condvar.wait(lock);
-+        host->scheduler.condvar.wait(lock);
++        // Wait for the scheduler to be idle, not merely for one notification.
++        //
++        // The bare wait below was wrong in two ways. It reacquires the mutex on any notification, and
++        // it returns at once on a spurious wakeup, without either of them meaning the update has
++        // finished. Worse, "an update finished" is not the same as "no update is running": between
++        // the notifying update clearing is_updating and this thread reacquiring the mutex, another
++        // scheduler pass can take the mutex and start a new update. That pass holds the rack's voices
++        // through its queue copy and can release the mutex again around a guest callback, which is
++        // exactly when this thread would wake. Checking only `closing` and the generation let the
++        // rack be destroyed underneath a running update.
++        //
++        // Predicating on the scheduler being idle closes that gap, and covers spurious wakeups for
++        // free. It is the same condition sceNgsSystemRelease waits on.
++        host->scheduler.condvar.wait(lock, [&host] {
++            return !host->scheduler.is_updating || host->scheduler.closing;
++        });
 +
++        // The predicate can also be satisfied by a teardown, which returns here having freed the
++        // system rather than idled it. Re-check both gates before touching anything.
++        //
++        // What remains after this line is a scheduler that is provably idle: the predicate excludes
++        // is_updating, `closing` returns above, and the mutex has not been released since, so no
++        // update can have started in between. That is what makes release_rack below safe -- there is
++        // no pass left holding these voices.
++        //
 +        // The wait released the mutex, and the update that held it can process a *deferred* release of
 +        // this very rack before notifying waiters. Re-read the registration stamp captured before the
 +        // wait, and touch no rack field until it checks out: rack->system in particular is inside the
@@ -389,7 +412,7 @@ index de115924..dca2485c 100644
      }
  
      return SCE_NGS_OK;
-@@ -428,16 +665,59 @@ EXPORT(SceInt32, sceNgsSystemRelease, ngs::System *system) {
+@@ -428,16 +688,59 @@ EXPORT(SceInt32, sceNgsSystemRelease, ngs::System *system) {
      if (!system)
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
  
@@ -454,7 +477,7 @@ index de115924..dca2485c 100644
  
      return SCE_NGS_OK;
  }
-@@ -463,7 +743,39 @@ EXPORT(SceUInt32, sceNgsSystemUpdate, ngs::System *system) {
+@@ -463,7 +766,39 @@ EXPORT(SceUInt32, sceNgsSystemUpdate, ngs::System *system) {
          return 0;
      }
  
@@ -495,7 +518,7 @@ index de115924..dca2485c 100644
  
      return SCE_NGS_OK;
  }
-@@ -477,12 +789,17 @@ EXPORT(SceInt32, sceNgsVoiceBypassModule, ngs::Voice *voice, const SceUInt32 mod
+@@ -477,12 +812,17 @@ EXPORT(SceInt32, sceNgsVoiceBypassModule, ngs::Voice *voice, const SceUInt32 mod
      if (!voice)
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
  
@@ -514,7 +537,7 @@ index de115924..dca2485c 100644
      storage->is_bypassed = (bypass_flag & SCE_NGS_MODULE_FLAG_BYPASSED);
  
      return SCE_NGS_OK;
-@@ -695,10 +1012,13 @@ EXPORT(SceInt32, sceNgsVoiceGetInfo, ngs::Voice *voice, SceNgsVoiceInfo *info) {
+@@ -695,10 +1035,13 @@ EXPORT(SceInt32, sceNgsVoiceGetInfo, ngs::Voice *voice, SceNgsVoiceInfo *info) {
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
      }
  
@@ -530,7 +553,7 @@ index de115924..dca2485c 100644
      info->num_inputs = static_cast<SceUInt32>(voice->inputs.inputs.size());
      info->num_outputs = voice->rack->vdef->output_count;
      info->num_patches_per_output = static_cast<SceUInt32>(voice->rack->patches_per_output);
-@@ -715,6 +1035,12 @@ EXPORT(SceInt32, sceNgsVoiceGetModuleBypass, ngs::Voice *voice, const SceUInt32
+@@ -715,6 +1058,12 @@ EXPORT(SceInt32, sceNgsVoiceGetModuleBypass, ngs::Voice *voice, const SceUInt32
      if (!voice)
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
  
@@ -543,7 +566,7 @@ index de115924..dca2485c 100644
      ngs::ModuleData *storage = voice->module_storage(module);
  
      if (!storage)
-@@ -735,6 +1061,13 @@ EXPORT(int, sceNgsVoiceGetModuleType, ngs::Voice *voice, const SceUInt32 module,
+@@ -735,6 +1084,13 @@ EXPORT(int, sceNgsVoiceGetModuleType, ngs::Voice *voice, const SceUInt32 module,
  
      if (!voice || !module_type)
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
@@ -557,7 +580,7 @@ index de115924..dca2485c 100644
      if (module >= voice->rack->modules.size())
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
      *module_type = voice->rack->modules[module]->module_id();
-@@ -755,11 +1088,25 @@ EXPORT(SceInt32, sceNgsVoiceGetOutputPatch, ngs::Voice *voice, const SceInt32 ou
+@@ -755,11 +1111,25 @@ EXPORT(SceInt32, sceNgsVoiceGetOutputPatch, ngs::Voice *voice, const SceInt32 ou
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
      }
  
@@ -574,7 +597,7 @@ index de115924..dca2485c 100644
  
 -    *patch = voice->patches[output_index][output_subindex];
 +    // [vita3k-ngs] routing table is host-side, keyed by the guest voice address
-+    auto *patch_table = voice->rack->find_patch_table(Ptr<ngs::Voice>(voice, emuenv.mem), emuenv.mem);
++    auto *patch_table = voice->rack->find_patch_table(voice);
 +    if (!patch_table || output_index >= static_cast<SceInt32>(patch_table->size()))
 +        return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
 +    if (output_subindex >= static_cast<SceInt32>((*patch_table)[output_index].size()))
@@ -584,7 +607,7 @@ index de115924..dca2485c 100644
      ngs::Patch *output_patch = nullptr;
      if (*patch) {
          if (!patch->valid(emuenv.mem)) {
-@@ -793,6 +1140,12 @@ EXPORT(SceInt32, sceNgsVoiceGetStateData, ngs::Voice *voice, const SceUInt32 mod
+@@ -793,6 +1163,12 @@ EXPORT(SceInt32, sceNgsVoiceGetStateData, ngs::Voice *voice, const SceUInt32 mod
      if (!voice)
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
  
@@ -597,7 +620,7 @@ index de115924..dca2485c 100644
      ngs::ModuleData *storage = voice->module_storage(module);
      if (!storage)
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
-@@ -814,21 +1167,30 @@ EXPORT(SceInt32, sceNgsVoiceInit, ngs::Voice *voice, const SceNgsVoicePreset *pr
+@@ -814,21 +1190,30 @@ EXPORT(SceInt32, sceNgsVoiceInit, ngs::Voice *voice, const SceNgsVoicePreset *pr
      if (!voice)
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
  
@@ -625,7 +648,7 @@ index de115924..dca2485c 100644
 -                if (patch) {
 -                    patch.get(emuenv.mem)->output_sub_index = -1;
 +        // [vita3k-ngs] routing table is host-side, keyed by the guest voice address
-+        if (auto *table = voice->rack->find_patch_table(Ptr<ngs::Voice>(voice, emuenv.mem), emuenv.mem)) {
++        if (auto *table = voice->rack->find_patch_table(voice)) {
 +            for (auto &patches : *table) {
 +                for (auto &patch : patches) {
 +                    if (patch) {
@@ -634,7 +657,7 @@ index de115924..dca2485c 100644
                  }
              }
          }
-@@ -839,7 +1201,7 @@ EXPORT(SceInt32, sceNgsVoiceInit, ngs::Voice *voice, const SceNgsVoicePreset *pr
+@@ -839,7 +1224,7 @@ EXPORT(SceInt32, sceNgsVoiceInit, ngs::Voice *voice, const SceNgsVoicePreset *pr
              STUBBED("Default preset not implemented");
              for (size_t i = 0; i < voice->rack->modules.size(); i++) {
                  if (voice->rack->modules[i])
@@ -643,7 +666,7 @@ index de115924..dca2485c 100644
              }
          } else if (!voice->set_preset(emuenv.mem, preset)) {
              return RET_ERROR(SCE_NGS_ERROR);
-@@ -847,7 +1209,7 @@ EXPORT(SceInt32, sceNgsVoiceInit, ngs::Voice *voice, const SceNgsVoicePreset *pr
+@@ -847,7 +1232,7 @@ EXPORT(SceInt32, sceNgsVoiceInit, ngs::Voice *voice, const SceNgsVoicePreset *pr
      }
  
      if (init_flags & SCE_NGS_VOICE_INIT_CALLBACKS) {
@@ -652,7 +675,7 @@ index de115924..dca2485c 100644
              module_data.callback = Ptr<void>();
          }
      }
-@@ -865,9 +1227,15 @@ EXPORT(SceInt32, sceNgsVoiceKeyOff, ngs::Voice *voice) {
+@@ -865,9 +1250,15 @@ EXPORT(SceInt32, sceNgsVoiceKeyOff, ngs::Voice *voice) {
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
      }
  
@@ -670,7 +693,7 @@ index de115924..dca2485c 100644
      return SCE_NGS_OK;
  }
  
-@@ -881,7 +1249,13 @@ EXPORT(int, sceNgsVoiceKill, ngs::Voice *voice) {
+@@ -881,7 +1272,13 @@ EXPORT(int, sceNgsVoiceKill, ngs::Voice *voice) {
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
      }
  
@@ -685,7 +708,7 @@ index de115924..dca2485c 100644
  
      return 0;
  }
-@@ -900,6 +1274,12 @@ EXPORT(SceUInt32, sceNgsVoiceLockParams, ngs::Voice *voice, SceUInt32 module, Sc
+@@ -900,6 +1297,12 @@ EXPORT(SceUInt32, sceNgsVoiceLockParams, ngs::Voice *voice, SceUInt32 module, Sc
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
      }
  
@@ -698,7 +721,7 @@ index de115924..dca2485c 100644
      ngs::ModuleData *data = voice->module_storage(module);
      if (!data) {
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
-@@ -921,7 +1301,26 @@ EXPORT(SceInt32, sceNgsVoicePatchSetVolume, ngs::Patch *patch, const SceInt32 ou
+@@ -921,7 +1324,26 @@ EXPORT(SceInt32, sceNgsVoicePatchSetVolume, ngs::Patch *patch, const SceInt32 ou
      if (!emuenv.cfg.current_config.ngs_enable)
          return SCE_NGS_OK;
  
@@ -726,7 +749,7 @@ index de115924..dca2485c 100644
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
  
      patch->volume_matrix[output_channel][input_channel] = vol;
-@@ -934,7 +1333,22 @@ EXPORT(SceInt32, sceNgsVoicePatchSetVolumes, ngs::Patch *patch, const SceInt32 o
+@@ -934,7 +1356,22 @@ EXPORT(SceInt32, sceNgsVoicePatchSetVolumes, ngs::Patch *patch, const SceInt32 o
      if (!emuenv.cfg.current_config.ngs_enable)
          return SCE_NGS_OK;
  
@@ -750,7 +773,7 @@ index de115924..dca2485c 100644
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
  
      for (int i = 0; i < std::min(vols, 2); i++)
-@@ -948,9 +1362,23 @@ EXPORT(SceInt32, sceNgsVoicePatchSetVolumesMatrix, ngs::Patch *patch, const SceN
+@@ -948,9 +1385,23 @@ EXPORT(SceInt32, sceNgsVoicePatchSetVolumesMatrix, ngs::Patch *patch, const SceN
      if (!emuenv.cfg.current_config.ngs_enable)
          return 0;
  
@@ -775,7 +798,7 @@ index de115924..dca2485c 100644
      memcpy(patch->volume_matrix, matrix->matrix, sizeof(matrix->matrix));
  
      return SCE_NGS_OK;
-@@ -966,10 +1394,19 @@ EXPORT(int, sceNgsVoicePause, ngs::Voice *voice) {
+@@ -966,10 +1417,19 @@ EXPORT(int, sceNgsVoicePause, ngs::Voice *voice) {
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
      }
  
@@ -796,7 +819,7 @@ index de115924..dca2485c 100644
          return RET_ERROR(SCE_NGS_ERROR);
      }
  
-@@ -986,9 +1423,44 @@ EXPORT(SceUInt32, sceNgsVoicePlay, ngs::Voice *voice) {
+@@ -986,9 +1446,44 @@ EXPORT(SceUInt32, sceNgsVoicePlay, ngs::Voice *voice) {
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
      }
  
@@ -843,7 +866,7 @@ index de115924..dca2485c 100644
      }
      voice->is_pending = false;
  
-@@ -1005,10 +1477,17 @@ EXPORT(int, sceNgsVoiceResume, ngs::Voice *voice) {
+@@ -1005,10 +1500,17 @@ EXPORT(int, sceNgsVoiceResume, ngs::Voice *voice) {
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
      }
  
@@ -862,7 +885,7 @@ index de115924..dca2485c 100644
          return RET_ERROR(SCE_NGS_ERROR);
      }
  
-@@ -1024,6 +1503,12 @@ EXPORT(SceInt32, sceNgsVoiceSetFinishedCallback, ngs::Voice *voice, Ptr<void> ca
+@@ -1024,6 +1526,12 @@ EXPORT(SceInt32, sceNgsVoiceSetFinishedCallback, ngs::Voice *voice, Ptr<void> ca
      if (!voice)
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
  
@@ -875,7 +898,7 @@ index de115924..dca2485c 100644
      voice->finished_callback = callback;
      voice->finished_callback_user_data = user_data;
  
-@@ -1039,6 +1524,12 @@ EXPORT(SceInt32, sceNgsVoiceSetModuleCallback, ngs::Voice *voice, const SceUInt3
+@@ -1039,6 +1547,12 @@ EXPORT(SceInt32, sceNgsVoiceSetModuleCallback, ngs::Voice *voice, const SceUInt3
      if (!voice)
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
  
@@ -888,7 +911,7 @@ index de115924..dca2485c 100644
      ngs::ModuleData *storage = voice->module_storage(module);
      if (!storage) {
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
-@@ -1059,7 +1550,10 @@ EXPORT(SceInt32, sceNgsVoiceSetParamsBlock, ngs::Voice *voice, const SceNgsModul
+@@ -1059,7 +1573,10 @@ EXPORT(SceInt32, sceNgsVoiceSetParamsBlock, ngs::Voice *voice, const SceNgsModul
      if (!voice)
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
  
@@ -900,7 +923,7 @@ index de115924..dca2485c 100644
  
      const SceInt32 num_errors = voice->parse_params_block(emuenv.mem, header, size);
      if (pNumErrors != nullptr) {
-@@ -1080,7 +1574,10 @@ EXPORT(SceInt32, sceNgsVoiceSetPreset, ngs::Voice *voice, const SceNgsVoicePrese
+@@ -1080,7 +1597,10 @@ EXPORT(SceInt32, sceNgsVoiceSetPreset, ngs::Voice *voice, const SceNgsVoicePrese
      if (!voice || !preset)
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
  
@@ -912,7 +935,7 @@ index de115924..dca2485c 100644
      if (!voice->set_preset(emuenv.mem, preset))
          return RET_ERROR(SCE_NGS_ERROR);
  
-@@ -1096,6 +1593,12 @@ EXPORT(SceInt32, sceNgsVoiceUnlockParams, ngs::Voice *voice, const SceUInt32 mod
+@@ -1096,6 +1616,12 @@ EXPORT(SceInt32, sceNgsVoiceUnlockParams, ngs::Voice *voice, const SceUInt32 mod
      if (!voice)
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
  
@@ -926,10 +949,10 @@ index de115924..dca2485c 100644
  
      if (!data) {
 diff --git a/vita3k/ngs/include/ngs/modules/envelope.h b/vita3k/ngs/include/ngs/modules/envelope.h
-index b78e5fd7..2af1d735 100644
+index b78e5fd7..26bbb9c2 100644
 --- a/vita3k/ngs/include/ngs/modules/envelope.h
 +++ b/vita3k/ngs/include/ngs/modules/envelope.h
-@@ -53,11 +53,54 @@ struct SceNgsEnvelopeStates {
+@@ -53,11 +53,61 @@ struct SceNgsEnvelopeStates {
  
  namespace ngs {
  
@@ -981,9 +1004,64 @@ index b78e5fd7..2af1d735 100644
 +     */
 +    void on_state_change(const MemState &mem, ModuleData &data, const VoiceState previous) override;
 +
++    /// False on every early-out that leaves the ramp where it was.
++    ///
++    /// These are exactly the paths where process() returns before reaching the release code, so
++    /// claiming release ownership on them is what stranded a voice in FINALIZING. Kept in sync with
++    /// process() by construction: the check lives here and process() consults the same conditions.
++    bool can_handle_release(const MemState &mem, ModuleData &data) const override;
++
      static constexpr uint32_t get_max_parameter_size() {
          return sizeof(SceNgsEnvelopeParams);
      }
+diff --git a/vita3k/ngs/include/ngs/modules/equalizer.h b/vita3k/ngs/include/ngs/modules/equalizer.h
+index 304d6d9b..1649bf8b 100644
+--- a/vita3k/ngs/include/ngs/modules/equalizer.h
++++ b/vita3k/ngs/include/ngs/modules/equalizer.h
+@@ -41,6 +41,19 @@ namespace ngs {
+ class EqualizerModule : public Module {
+ public:
+     bool process(KernelState &kern, const MemState &mem, const SceUID thread_id, ModuleData &data, std::unique_lock<std::recursive_mutex> &scheduler_lock, std::unique_lock<std::mutex> &voice_lock) override;
++
++    /// Clears the biquad history when the voice starts a new playback.
++    ///
++    /// The x/y history lives in scratch_data and is what makes the filter continuous across blocks.
++    /// That is right within a playback and wrong across two of them: a Voice is reusable, and the
++    /// samples the previous playback left in the delay line would be filtered into the new one. The
++    /// audible result is a short burst of the old stream at the start of the new one, which is
++    /// easiest to reproduce with a single-sample delay and a silent first input.
++    ///
++    /// Only a transition into ACTIVE from something else starts a playback. Audio blocks never
++    /// change the state, and pause/resume is not a new playback, so neither clears anything.
++    void on_state_change(const MemState &mem, ModuleData &data, const VoiceState previous) override;
++
+     uint32_t module_id() const override { return 0x5CEC; }
+ 
+     static constexpr uint32_t get_max_parameter_size() {
+diff --git a/vita3k/ngs/include/ngs/modules/filter.h b/vita3k/ngs/include/ngs/modules/filter.h
+index 64508ace..b9adabf2 100644
+--- a/vita3k/ngs/include/ngs/modules/filter.h
++++ b/vita3k/ngs/include/ngs/modules/filter.h
+@@ -69,6 +69,19 @@ namespace ngs {
+ class FilterModule : public Module {
+ public:
+     bool process(KernelState &kern, const MemState &mem, const SceUID thread_id, ModuleData &data, std::unique_lock<std::recursive_mutex> &scheduler_lock, std::unique_lock<std::mutex> &voice_lock) override;
++
++    /// Clears the biquad history when the voice starts a new playback.
++    ///
++    /// The x/y history lives in scratch_data and is what makes the filter continuous across blocks.
++    /// That is right within a playback and wrong across two of them: a Voice is reusable, and the
++    /// samples the previous playback left in the delay line would be filtered into the new one. The
++    /// audible result is a short burst of the old stream at the start of the new one, which is
++    /// easiest to reproduce with a single-sample delay and a silent first input.
++    ///
++    /// Only a transition into ACTIVE from something else starts a playback. Audio blocks never
++    /// change the state, and pause/resume is not a new playback, so neither clears anything.
++    void on_state_change(const MemState &mem, ModuleData &data, const VoiceState previous) override;
++
+     uint32_t module_id() const override { return 0x5CE4; }
+ 
+     static constexpr uint32_t get_max_parameter_size() {
 diff --git a/vita3k/ngs/include/ngs/modules/reverb.h b/vita3k/ngs/include/ngs/modules/reverb.h
 index 08461c85..fdf3c7d1 100644
 --- a/vita3k/ngs/include/ngs/modules/reverb.h
@@ -1170,10 +1248,10 @@ index 17b17991..7446c49e 100644
 +
  } // namespace ngs
 diff --git a/vita3k/ngs/include/ngs/system.h b/vita3k/ngs/include/ngs/system.h
-index 2b0664cc..55e68800 100644
+index 2b0664cc..883d16c9 100644
 --- a/vita3k/ngs/include/ngs/system.h
 +++ b/vita3k/ngs/include/ngs/system.h
-@@ -234,6 +234,20 @@ public:
+@@ -234,6 +234,40 @@ public:
      virtual std::unique_ptr<ModuleLogicalState> create_logical_state() const { return nullptr; }
      virtual std::unique_ptr<ModuleRuntimeState> create_runtime_state() const { return nullptr; }
      virtual void on_state_change(const MemState &mem, ModuleData &v, const VoiceState previous) {}
@@ -1191,10 +1269,30 @@ index 2b0664cc..55e68800 100644
 +     * cut every release off after a single audio block.
 +     */
 +    virtual bool owns_release() const { return false; }
++
++    /**
++     * @brief Whether *this pass* is in a position to advance that release.
++     *
++     * owns_release() answers a question about the module type: does it implement a release ramp. That
++     * is a static property, so it stays true even on a pass where the module cannot do anything --
++     * bypassed, no input product to read, unusable parameters, zero granularity. EnvelopeModule::
++     * process() returns early on all of those paths, which means it neither advances the ramp nor
++     * touches is_releasing.
++     *
++     * The scheduler used to treat the static answer as sufficient. A voice whose envelope was bypassed
++     * or whose input had gone away was then kept in FINALIZING indefinitely: the module never reported
++     * completion, and because a release owner existed the fallback that stops a chain with no owner
++     * never fired either. The voice stayed alive, holding its slot and its products, until the rack was
++     * torn down.
++     *
++     * So the module is asked a second, per-pass question, and only an affirmative answer keeps the
++     * voice queued.
++     */
++    virtual bool can_handle_release(const MemState &mem, ModuleData &data) const { return true; }
      virtual void on_param_change(const MemState &mem, ModuleData &data) {}
      virtual void cleanup_voice_state(ModuleData &data) {}
  
-@@ -279,20 +293,70 @@ struct VoiceInputManager {
+@@ -279,20 +313,70 @@ struct VoiceInputManager {
  struct Voice {
      Rack *rack;
  
@@ -1270,7 +1368,7 @@ index 2b0664cc..55e68800 100644
      VoiceProduct products[MAX_VOICE_OUTPUT];
  
      Ptr<void> finished_callback;
-@@ -313,6 +377,78 @@ struct Voice {
+@@ -313,6 +397,78 @@ struct Voice {
  
      void invoke_callback(KernelState &kernel, const MemState &mem, const SceUID thread_id, Ptr<void> callback, Ptr<void> user_data,
          const uint32_t module_id, const uint32_t reason = 0, const uint32_t reason2 = 0, Address reason_ptr = 0);
@@ -1349,7 +1447,7 @@ index 2b0664cc..55e68800 100644
  };
  
  struct System;
-@@ -325,31 +461,140 @@ struct Rack : public MempoolObject {
+@@ -325,31 +481,151 @@ struct Rack : public MempoolObject {
      int32_t max_patches_per_input;
      int32_t patches_per_output;
  
@@ -1372,6 +1470,17 @@ index 2b0664cc..55e68800 100644
 +    // released by Voice::release_host_state(), so no separate drop function is needed.
 +    PatchTable &patch_table_for(const Ptr<Voice> voice, const MemState &mem);
 +    PatchTable *find_patch_table(const Ptr<Voice> voice, const MemState &mem);
++
++    /// Host-pointer forms, for callers that already hold the Voice and must not round-trip it.
++    ///
++    /// The tables are keyed by the host address of the Voice, recorded once when the rack is
++    /// constructed. Recovering that address from a Ptr<Voice> means asking the memory system to map it
++    /// back, which only agrees with the original when the address maps linearly -- with an external
++    /// mapping that produced the pointer, the reverse lookup need not land on the value the entry was
++    /// filed under, and the lookup then misses the voice's own routing table. A caller holding the
++    /// Voice passes it directly instead, so registration and lookup use one key by construction.
++    PatchTable &patch_table_for(const Voice *voice);
++    PatchTable *find_patch_table(const Voice *voice);
 +
      explicit Rack(System *mama, const Ptr<void> memspace, const uint32_t memspace_size);
  
@@ -1590,7 +1699,7 @@ index 6dbde123..d42f9b3b 100644
              LOG_WARN_ONCE("Game is using unimplemented distortion audio module");
          }
 diff --git a/vita3k/ngs/src/modules/envelope.cpp b/vita3k/ngs/src/modules/envelope.cpp
-index 2a3bd20e..1ad4f3aa 100644
+index 2a3bd20e..3e9a04f8 100644
 --- a/vita3k/ngs/src/modules/envelope.cpp
 +++ b/vita3k/ngs/src/modules/envelope.cpp
 @@ -1,4 +1,3 @@
@@ -1598,7 +1707,7 @@ index 2a3bd20e..1ad4f3aa 100644
  // Copyright (C) 2026 Vita3K team
  //
  // This program is free software; you can redistribute it and/or modify
-@@ -18,16 +17,332 @@
+@@ -18,16 +17,358 @@
  #include <ngs/modules/envelope.h>
  #include <util/log.h>
  
@@ -1633,6 +1742,32 @@ index 2a3bd20e..1ad4f3aa 100644
 +    return from + (to - from) * t;
 +}
 +} // namespace
++
++bool EnvelopeModule::can_handle_release(const MemState &mem, ModuleData &data) const {
++    // Mirrors the preconditions at the top of process(). A module that passes this check may still
++    // return false from process() -- it does that on every non-final block too -- but one that fails
++    // it is guaranteed not to reach the release code at all, and that is what the scheduler needs to
++    // know to stop waiting for it.
++    if (data.is_bypassed)
++        return false;
++    if (!data.parent->products[0].data)
++        return false;
++
++    const int32_t granularity = data.parent->rack->system->granularity;
++    if (granularity <= 0)
++        return false;
++
++    // The parameters decide whether the ramp can be evaluated at all. Fetched exactly the way
++    // process() fetches them, so both see the same buffer -- including the locked-parameter copy that
++    // get_parameters() substitutes while a params block is being written.
++    const SceNgsEnvelopeParams *params = data.get_parameters<SceNgsEnvelopeParams>(mem);
++    if (!params || params->desc.id != SCE_NGS_ENVELOPE_PARAMS_STRUCT_ID
++        || params->uNumPoints == 0 || params->uNumPoints > SCE_NGS_ENVELOPE_MAX_POINTS) {
++        return false;
++    }
++
++    return true;
++}
 +
 +void EnvelopeModule::on_state_change(const MemState &mem, ModuleData &data, const VoiceState previous) {
 +    // Only on the transition into a fresh playback. Comparing against `previous` rather than just
@@ -1772,11 +1907,11 @@ index 2a3bd20e..1ad4f3aa 100644
 +            logical->release_start = interpolate(state->fCurrentHeight, point.fAmplitude, t, point.eCurveType);
 +        } else {
 +            logical->release_start = state->fCurrentHeight;
-         }
++        }
 +
 +        // A fresh release must not inherit the previous one's finished state.
 +        logical->release_silent = false;
-     }
++    }
 +    const float ms_per_sample = 1000.0f / static_cast<float>(sample_rate);
 +
 +    bool release_done = false;
@@ -1925,19 +2060,19 @@ index 2a3bd20e..1ad4f3aa 100644
 +                    state->fPosition = 0.0f;
 +                }
 +            }
-+        }
-+    }
-+
-+    state->fCurrentHeight = std::clamp(state->fCurrentHeight, 0.0f, 1.0f);
+         }
+     }
  
 -    return false;
++    state->fCurrentHeight = std::clamp(state->fCurrentHeight, 0.0f, 1.0f);
++
 +    // Returning true tells the scheduler this module has finished, which is how the voice leaves
 +    // FINALIZING once the release ramp is complete.
 +    return release_done;
  }
  } // namespace ngs
 diff --git a/vita3k/ngs/src/modules/equalizer.cpp b/vita3k/ngs/src/modules/equalizer.cpp
-index 384d67cb..0a243909 100644
+index 384d67cb..9a9fc922 100644
 --- a/vita3k/ngs/src/modules/equalizer.cpp
 +++ b/vita3k/ngs/src/modules/equalizer.cpp
 @@ -1,4 +1,3 @@
@@ -1945,7 +2080,7 @@ index 384d67cb..0a243909 100644
  // Copyright (C) 2026 Vita3K team
  //
  // This program is free software; you can redistribute it and/or modify
-@@ -18,21 +17,146 @@
+@@ -18,21 +17,157 @@
  #include <ngs/modules/equalizer.h>
  #include <util/log.h>
  
@@ -2097,9 +2232,20 @@ index 384d67cb..0a243909 100644
 +
      return false;
  }
++
++void EqualizerModule::on_state_change(const MemState &mem, ModuleData &data, const VoiceState previous) {
++    // Only a transition into a fresh playback; see FilterModule::on_state_change. The equalizer has
++    // one history per stage per channel, so a leftover in any single one of them carries the previous
++    // playback into the new one -- and because the stages are chained in series, a stale tail in the
++    // first stage is then filtered by every stage after it.
++    if (data.parent->state != VOICE_STATE_ACTIVE || previous == VOICE_STATE_ACTIVE)
++        return;
++
++    std::fill(data.scratch_data.begin(), data.scratch_data.end(), uint8_t{ 0 });
++}
  } // namespace ngs
 diff --git a/vita3k/ngs/src/modules/filter.cpp b/vita3k/ngs/src/modules/filter.cpp
-index a0e868c1..22ce80b9 100644
+index a0e868c1..a74b5754 100644
 --- a/vita3k/ngs/src/modules/filter.cpp
 +++ b/vita3k/ngs/src/modules/filter.cpp
 @@ -1,4 +1,3 @@
@@ -2107,7 +2253,7 @@ index a0e868c1..22ce80b9 100644
  // Copyright (C) 2026 Vita3K team
  //
  // This program is free software; you can redistribute it and/or modify
-@@ -18,19 +17,236 @@
+@@ -18,19 +17,249 @@
  #include <ngs/modules/filter.h>
  #include <util/log.h>
  
@@ -2349,6 +2495,19 @@ index a0e868c1..22ce80b9 100644
 +
      return false;
  }
++
++void FilterModule::on_state_change(const MemState &mem, ModuleData &data, const VoiceState previous) {
++    // Only a transition into a fresh playback. Everything else -- a pause, a resume, an ordinary
++    // audio block -- must keep the history, because the filter's whole point is continuity across
++    // blocks; clearing there would put a click at every block boundary.
++    if (data.parent->state != VOICE_STATE_ACTIVE || previous == VOICE_STATE_ACTIVE)
++        return;
++
++    // The history is POD with zero-equivalent defaults, so zeroing the scratch block is exactly the
++    // state the filter starts from. Cleared in full rather than per-channel because the block is
++    // sized for both channels and a leftover in either one leaks the previous playback.
++    std::fill(data.scratch_data.begin(), data.scratch_data.end(), uint8_t{ 0 });
++}
  } // namespace ngs
 diff --git a/vita3k/ngs/src/modules/generator.cpp b/vita3k/ngs/src/modules/generator.cpp
 index 5aea81a7..6484aec3 100644
@@ -2480,10 +2639,10 @@ index aa569ac4..41d0e7ab 100644
                          params->buffer_params[state->current_buffer].buffer.address());
                  }
 diff --git a/vita3k/ngs/src/modules/reverb.cpp b/vita3k/ngs/src/modules/reverb.cpp
-index 067be288..78c1e0b4 100644
+index 067be288..2f6dbc4a 100644
 --- a/vita3k/ngs/src/modules/reverb.cpp
 +++ b/vita3k/ngs/src/modules/reverb.cpp
-@@ -18,16 +18,220 @@
+@@ -18,16 +18,240 @@
  #include <ngs/modules/reverb.h>
  #include <util/log.h>
  
@@ -2510,7 +2669,14 @@ index 067be288..78c1e0b4 100644
 +    buffer.assign(static_cast<size_t>(length), 0.0f);
 +    index = 0;
 +    feedback = fb;
-+    damp = dampening;
++    // Clamped below 1 here, not only at the call site, because damp is a one-pole coefficient rather
++    // than a plain amount: process() computes `filter_store = output*(1-damp) + filter_store*damp`,
++    // and damp == 1 makes that `filter_store = filter_store`, i.e. the loop filter stops accepting new
++    // input entirely. filter_store starts at 0, so it then stays 0 for the lifetime of the line and
++    // `buffer[index] = input + 0` writes the dry signal straight back with no recirculation -- the
++    // comb degenerates into a fixed delay and the tail never decays or builds. Keeping the ceiling
++    // here means no caller can reintroduce that by computing a damp of 1.
++    damp = std::clamp(dampening, 0.0f, 0.95f);
 +    filter_store = 0.0f;
 +}
 +
@@ -2631,9 +2797,14 @@ index 067be288..78c1e0b4 100644
 +    const float dry_trim = std::clamp(params->fDryMB, 0.0f, 1.0f);
 +    const float dry = clamp01(1.0f - dry_trim * 0.5f);
 +
-+    if (wet <= 0.0001f) {
-+        return false;
-+    }
++    // A zero wet level silences the reverb, not the module.
++    //
++    // Returning here used to skip everything below, and that took the dry path down with it: with
++    // fReverb at or below the floor the voice went completely silent instead of passing through
++    // dry-only, which is what a mixer slider pulled to the bottom has to sound like. It also froze
++    // the delay lines, so raising fReverb again resumed a tail that had been recorded minutes of
++    // audio ago, at whatever state it was abandoned in.
++    const bool wet_silent = wet <= 0.0001f;
 +
 +    if (!data.runtime_state) {
 +        data.runtime_state = std::make_unique<ReverbModuleState>();
@@ -2670,6 +2841,11 @@ index 067be288..78c1e0b4 100644
 +        const float decay = desired_decay;
 +        const float scale = sample_rate / 48000.0f;
 +        const float feedback = std::clamp(std::pow(10.0f, -3.0f * 1.0f / (decay * 10.0f)), 0.0f, 0.98f);
++        // Note the endpoints: this is 1.0 exactly at diffusion 0, and Comb::init() is what keeps that
++        // from becoming a dead loop filter. The mapping is left as it is deliberately -- it produces
++        // the reverb character that has been listened to and signed off, and only the degenerate
++        // endpoint changes -- so the ceiling belongs in init() where it also protects every other
++        // caller, rather than being folded into this expression.
 +        const float damping = clamp01(1.0f - desired_diffusion * 0.6f);
 +
 +        for (int c = 0; c < kCombCount; ++c) {
@@ -2700,7 +2876,10 @@ index 067be288..78c1e0b4 100644
 +            summed = state->allpasses[0][ch].process(summed);
 +            summed = state->allpasses[1][ch].process(summed);
 +
-+            samples[i * 2 + ch] = std::clamp(input * dry + summed * wet, -1.0f, 1.0f);
++            // The wet term is scaled to nothing rather than skipped, so the delay lines above keep
++            // advancing and stay in step with the dry signal.
++            samples[i * 2 + ch] = std::clamp(input * dry + summed * (wet_silent ? 0.0f : wet),
++                -1.0f, 1.0f);
          }
      }
  
@@ -2709,10 +2888,10 @@ index 067be288..78c1e0b4 100644
 +
  } // namespace ngs
 diff --git a/vita3k/ngs/src/ngs.cpp b/vita3k/ngs/src/ngs.cpp
-index 89e0eeb9..6e635a9b 100644
+index 89e0eeb9..001a987a 100644
 --- a/vita3k/ngs/src/ngs.cpp
 +++ b/vita3k/ngs/src/ngs.cpp
-@@ -23,12 +23,419 @@
+@@ -23,12 +23,427 @@
  #include <ngs/system.h>
  #include <util/lock_and_find.h>
  
@@ -2993,13 +3172,21 @@ index 89e0eeb9..6e635a9b 100644
 +}
 +
 +Rack::PatchTable &Rack::patch_table_for(const Ptr<Voice> voice, const MemState &mem) {
-+    const std::lock_guard<std::mutex> guard(host_tables_mutex);
-+    return patch_tables[key_of(voice.get(mem))];
++    return patch_table_for(voice.get(mem));
 +}
 +
 +Rack::PatchTable *Rack::find_patch_table(const Ptr<Voice> voice, const MemState &mem) {
++    return find_patch_table(voice.get(mem));
++}
++
++Rack::PatchTable &Rack::patch_table_for(const Voice *voice) {
 +    const std::lock_guard<std::mutex> guard(host_tables_mutex);
-+    auto it = patch_tables.find(key_of(voice.get(mem)));
++    return patch_tables[key_of(voice)];
++}
++
++Rack::PatchTable *Rack::find_patch_table(const Voice *voice) {
++    const std::lock_guard<std::mutex> guard(host_tables_mutex);
++    auto it = patch_tables.find(key_of(voice));
 +    return it == patch_tables.end() ? nullptr : &it->second;
 +}
 +
@@ -3133,7 +3320,7 @@ index 89e0eeb9..6e635a9b 100644
  
  System::System(const Ptr<void> memspace, const uint32_t memspace_size)
      : MempoolObject(memspace, memspace_size)
-@@ -115,14 +522,26 @@ ModuleData::ModuleData()
+@@ -115,14 +530,26 @@ ModuleData::ModuleData()
  }
  
  SceNgsBufferInfo *ModuleData::lock_params(const MemState &mem) {
@@ -3161,7 +3348,7 @@ index 89e0eeb9..6e635a9b 100644
      last_info.resize(info.size);
      memcpy(last_info.data(), current_data, info.size);
  
-@@ -132,7 +551,7 @@ SceNgsBufferInfo *ModuleData::lock_params(const MemState &mem) {
+@@ -132,7 +559,7 @@ SceNgsBufferInfo *ModuleData::lock_params(const MemState &mem) {
  }
  
  bool ModuleData::unlock_params(const MemState &mem) {
@@ -3170,7 +3357,7 @@ index 89e0eeb9..6e635a9b 100644
  
      parent->rack->modules[index]->on_param_change(mem, *this);
  
-@@ -152,53 +571,91 @@ void ModuleData::invoke_callback(KernelState &kernel, const MemState &mem, const
+@@ -152,53 +579,91 @@ void ModuleData::invoke_callback(KernelState &kernel, const MemState &mem, const
  
  void Voice::init(Rack *mama) {
      rack = mama;
@@ -3211,7 +3398,7 @@ index 89e0eeb9..6e635a9b 100644
      }
  
 +    // [vita3k-ngs] routing table lives host-side, keyed by this voice's guest address
-+    auto &ports = rack->patch_table_for(Ptr<Voice>(this, mem), mem);
++    auto &ports = rack->patch_table_for(this);
 +
 +    // output_count can be smaller than MAX_OUTPUT_PORT, so the table is the tighter bound.
 +    if (index >= static_cast<int32_t>(ports.size())) {
@@ -3234,14 +3421,14 @@ index 89e0eeb9..6e635a9b 100644
 +    // -1 is the "allocate one for me" sentinel and has been resolved above; anything still
 +    // negative is a caller error. Checked before subindex indexes, not after.
 +    if (subindex < 0) {
++        return {};
++    }
++
++    if (subindex >= static_cast<int32_t>(ports[index].size())) {
          return {};
      }
  
 -    if (patches[index][subindex] && patches[index][subindex].get(mem)->output_sub_index != -1) {
-+    if (subindex >= static_cast<int32_t>(ports[index].size())) {
-+        return {};
-+    }
-+
 +    if (ports[index][subindex] && ports[index][subindex].get(mem)->output_sub_index != -1) {
          // You just hit an occupied subindex! You won't get to eat, stay in detention.
          return {};
@@ -3276,7 +3463,7 @@ index 89e0eeb9..6e635a9b 100644
  
      patch->output_sub_index = subindex;
      patch->output_index = index;
-@@ -206,19 +663,55 @@ Ptr<Patch> Voice::patch(const MemState &mem, const int32_t index, int32_t subind
+@@ -206,19 +671,55 @@ Ptr<Patch> Voice::patch(const MemState &mem, const int32_t index, int32_t subind
      patch->dest = dest;
      patch->source = source;
  
@@ -3327,7 +3514,7 @@ index 89e0eeb9..6e635a9b 100644
 +        return false;
 +    }
 +    VoiceLock guard(*this);
-+    auto *table = rack->find_patch_table(Ptr<Voice>(this, mem), mem);
++    auto *table = rack->find_patch_table(this);
 +    if (!table) {
          return false;
      }
@@ -3338,7 +3525,7 @@ index 89e0eeb9..6e635a9b 100644
          if (std::ranges::contains(patches_1, patch)) {
              found = true;
              break;
-@@ -234,19 +727,19 @@ bool Voice::remove_patch(const MemState &mem, const Ptr<Patch> patch) {
+@@ -234,19 +735,19 @@ bool Voice::remove_patch(const MemState &mem, const Ptr<Patch> patch) {
  }
  
  ModuleData *Voice::module_storage(const uint32_t index) {
@@ -3362,7 +3549,7 @@ index 89e0eeb9..6e635a9b 100644
      }
  }
  
-@@ -342,13 +835,78 @@ uint32_t System::get_required_memspace_size(SceNgsSystemInitParams *parameters)
+@@ -342,13 +843,78 @@ uint32_t System::get_required_memspace_size(SceNgsSystemInitParams *parameters)
      return sizeof(System);
  }
  
@@ -3395,7 +3582,8 @@ index 89e0eeb9..6e635a9b 100644
 +                parameter_sizes.push_back(mod->get_buffer_parameter_size());
 +        }
 +    }
-+
+ 
+-    return sizeof(ngs::Rack) + description->voice_count * (sizeof(ngs::Voice) + buffer_size + description->patches_per_output * description->definition.get(mem)->output_count * sizeof(ngs::Patch));
 +    // [ngs-layout] Budget patches by the definition's output_count, not by MAX_OUTPUT_PORT.
 +    // A game lays its racks out back to back using exactly the size we report here, and it
 +    // places the System block independently -- if a rack is over-reported it grows past the
@@ -3431,8 +3619,7 @@ index 89e0eeb9..6e635a9b 100644
 +                total += align3(parameter_size, 4);
 +        total += align3(patch_bytes, 4);
 +    }
- 
--    return sizeof(ngs::Rack) + description->voice_count * (sizeof(ngs::Voice) + buffer_size + description->patches_per_output * description->definition.get(mem)->output_count * sizeof(ngs::Patch));
++
 +    // Round the reported size up so a title that places the next rack immediately after this one keeps
 +    // that rack's header aligned.
 +    //
@@ -3446,7 +3633,7 @@ index 89e0eeb9..6e635a9b 100644
  }
  
  bool init(State &ngs, MemState &mem) {
-@@ -359,7 +917,8 @@ bool init(State &ngs, MemState &mem) {
+@@ -359,7 +925,8 @@ bool init(State &ngs, MemState &mem) {
  
  void deinit(State &ngs, MemState &mem) {
      while (!ngs.systems.empty()) {
@@ -3456,7 +3643,7 @@ index 89e0eeb9..6e635a9b 100644
      }
  
      Atrac9Module::free_swr_contexts();
-@@ -372,45 +931,126 @@ bool init_system(State &ngs, const MemState &mem, SceNgsSystemInitParams *parame
+@@ -372,45 +939,143 @@ bool init_system(State &ngs, const MemState &mem, SceNgsSystemInitParams *parame
      System *sys = memspace.cast<System>().get(mem);
      sys = new (sys) System(memspace, memspace_size);
  
@@ -3558,7 +3745,24 @@ index 89e0eeb9..6e635a9b 100644
 +} // namespace
 +
  bool init_rack(State &ngs, const MemState &mem, System *system, SceNgsBufferInfo *init_info, const SceNgsRackDescription *description) {
++    // Check the caller's buffer before constructing anything in it.
++    //
++    // get_required_memspace_size() rounds its result up to alignof(Voice) so that the Voices laid out
++    // inside this buffer land on suitably aligned addresses, but that only makes the *size* it reports
++    // a multiple of the alignment. It says nothing about the base address the title hands back in
++    // init_info->data, and nothing forces a guest to align it. Constructing the Rack at a misaligned
++    // base is undefined behaviour, and no later check can undo it.
++    //
++    // This has to happen here, ahead of the placement-new: the per-Voice check further down runs after
++    // the Rack has already been constructed, so it can only ever catch the Voices that inherit a bad
++    // base, not the Rack itself.
      Rack *rack = init_info->data.cast<Rack>().get(mem);
++    if (reinterpret_cast<uintptr_t>(rack) % alignof(Rack) != 0) {
++        LOG_ERROR("[ngs-rack] rack buffer base {:x} is not {}-byte aligned; refusing to construct.",
++            reinterpret_cast<uintptr_t>(rack), alignof(Rack));
++        return false;
++    }
++
      rack = new (rack) Rack(system, init_info->data, init_info->size);
  
 +    // Undo everything init_rack has registered, in reverse order of construction.
@@ -3595,7 +3799,7 @@ index 89e0eeb9..6e635a9b 100644
          return false;
      }
  
-@@ -428,56 +1068,139 @@ bool init_rack(State &ngs, const MemState &mem, System *system, SceNgsBufferInfo
+@@ -428,56 +1093,142 @@ bool init_rack(State &ngs, const MemState &mem, System *system, SceNgsBufferInfo
      rack->voices.resize(description->voice_count);
      rack->vdef = description->definition.get(mem);
  
@@ -3647,7 +3851,10 @@ index 89e0eeb9..6e635a9b 100644
 +        // [vita3k-ngs] register this voice's routing table host-side (it used to be a Voice member,
 +        // and Voice lives in guest memory whose size games are billed for). Only the ports the
 +        // definition actually declares are provisioned, matching get_required_memspace_size.
-+        auto &table = rack->patch_table_for(voice, mem);
++        // Registered by host pointer, the same form every lookup uses, so the key cannot depend on
++        // how the address maps back. `v` is the Voice in this buffer, exactly what the game-side
++        // entry points pass when they later look their table up.
++        auto &table = rack->patch_table_for(v);
 +        // A recycled guest address can still hold the previous voice's routing here, and resize()
 +        // keeps existing elements when the size is unchanged -- stale Patch handles would then
 +        // survive and this voice would mix into the old destinations. Clear before provisioning.
@@ -3751,7 +3958,7 @@ index 89e0eeb9..6e635a9b 100644
      // free pointer memory
      rack->~Rack();
 diff --git a/vita3k/ngs/src/route.cpp b/vita3k/ngs/src/route.cpp
-index fff20070..bbb40c43 100644
+index fff20070..3b2d3517 100644
 --- a/vita3k/ngs/src/route.cpp
 +++ b/vita3k/ngs/src/route.cpp
 @@ -16,6 +16,9 @@
@@ -3772,7 +3979,7 @@ index fff20070..bbb40c43 100644
 +    // [vita3k-ngs] routing table is host-side, keyed by the guest voice address
 +    if (!source->rack || output_port >= MAX_OUTPUT_PORT)
 +        return false;
-+    auto *table = source->rack->find_patch_table(Ptr<Voice>(source, mem), mem);
++    auto *table = source->rack->find_patch_table(source);
 +    if (!table)
 +        return false;
 +
@@ -3790,7 +3997,7 @@ index fff20070..bbb40c43 100644
      }
  
 diff --git a/vita3k/ngs/src/scheduler.cpp b/vita3k/ngs/src/scheduler.cpp
-index 499fb81f..5b671695 100644
+index 499fb81f..860e734d 100644
 --- a/vita3k/ngs/src/scheduler.cpp
 +++ b/vita3k/ngs/src/scheduler.cpp
 @@ -22,6 +22,8 @@
@@ -3812,7 +4019,7 @@ index 499fb81f..5b671695 100644
 -                continue;
 -            }
 +    // [vita3k-ngs] the routing table is host-side now, keyed by the guest voice address
-+    auto *table = voice->rack ? voice->rack->find_patch_table(Ptr<Voice>(voice, mem), mem) : nullptr;
++    auto *table = voice->rack ? voice->rack->find_patch_table(voice) : nullptr;
 +    if (table) {
 +        for (auto &patches : *table) {
 +            for (const auto patch : patches) {
@@ -3932,7 +4139,7 @@ index 499fb81f..5b671695 100644
      is_updating = true;
  
      // make a copy of the queue, this way we have no issue if it is modified in a callback
-@@ -144,21 +198,59 @@ void VoiceScheduler::update(KernelState &kern, const MemState &mem, const SceUID
+@@ -144,20 +198,73 @@ void VoiceScheduler::update(KernelState &kern, const MemState &mem, const SceUID
  
      for (ngs::Voice *voice : queue_copy) {
          // Modify the state, in peace....
@@ -3983,25 +4190,39 @@ index 499fb81f..5b671695 100644
 +            if (!voice->rack->modules[i])
 +                continue;
 +
-+            if (voice->rack->modules[i]->owns_release() && !voice->datas()[i].is_bypassed)
++            // Two separate questions, both required. owns_release() says the module type implements a
++            // release ramp; can_handle_release() says this pass can actually advance it. Only the
++            // first used to be asked, so a bypassed envelope -- or one with no input product to work
++            // on -- counted as the owner while returning early on every block, and the voice stayed in
++            // FINALIZING for ever with nothing able to clear is_releasing.
++            if (voice->rack->modules[i]->owns_release() && !voice->datas()[i].is_bypassed
++                && voice->rack->modules[i]->can_handle_release(mem, voice->datas()[i])) {
 +                release_owned = true;
+             }
 +
 +            if (voice->rack->modules[i]->process(kern, mem, thread_id, voice->datas()[i], scheduler_lock, voice_lock)) {
 +                finished = true;
 +                finished_module = voice->rack->modules[i]->module_id();
-             }
-         }
++            }
++        }
 +
-+        // A chain with no release owner would sit in FINALIZING for ever, so the voice is stopped here.
-+        // One pass through the chain has been spent by then, which is the pre-release behaviour.
++        // A chain with no *usable* release owner would sit in FINALIZING for ever, so the voice is
++        // stopped here. One pass through the chain has been spent by then, which is the pre-release
++        // behaviour. "Usable" is the point: an owner that cannot run this pass is no better than no
++        // owner at all, and waiting for it leaks the voice.
++        //
++        // The loop above is skipped entirely once the voice has entered FINALIZING, so the question has
++        // to be asked again here. It is not asked on the entered_finalizing path for a reason: there the
++        // chain is deliberately not run at all, so no module could have advanced the ramp even if it
++        // wanted to, and stopping immediately is the pre-existing behaviour. Leaving release_owned
++        // false on that path is what selects it.
 +        if (voice->state == VOICE_STATE_FINALIZING && voice->is_releasing && !finished && !release_owned) {
 +            voice->is_releasing = false;
 +            finished = true;
-+        }
+         }
          if (finished) {
              voice->is_keyed_off = true;
-             voice->transition(mem, VOICE_STATE_FINALIZING);
-@@ -175,8 +267,9 @@ void VoiceScheduler::update(KernelState &kern, const MemState &mem, const SceUID
+@@ -175,8 +282,9 @@ void VoiceScheduler::update(KernelState &kern, const MemState &mem, const SceUID
          }
  
          for (size_t i = 0; i < voice->rack->vdef->output_count; i++) {
@@ -4012,7 +4233,7 @@ index 499fb81f..5b671695 100644
          }
  
          voice->frame_count++;
-@@ -186,18 +279,27 @@ void VoiceScheduler::update(KernelState &kern, const MemState &mem, const SceUID
+@@ -186,18 +294,27 @@ void VoiceScheduler::update(KernelState &kern, const MemState &mem, const SceUID
          OperationPending &op = operations_pending.front();
  
          switch (op.type) {
@@ -4043,7 +4264,7 @@ index 499fb81f..5b671695 100644
  }
  
  int32_t VoiceScheduler::get_position(Voice *v) {
-@@ -216,28 +318,31 @@ bool VoiceScheduler::resort_to_respect_dependencies(const MemState &mem, Voice *
+@@ -216,28 +333,31 @@ bool VoiceScheduler::resort_to_respect_dependencies(const MemState &mem, Voice *
      }
  
      // Check all dependencies, could be optimized- @sunho suggested dfs topological sort
@@ -4052,7 +4273,7 @@ index 499fb81f..5b671695 100644
 -            if (!patch || !patch.get(mem)->is_active()) {
 -                continue;
 -            }
-+    auto *dep_table = source->rack ? source->rack->find_patch_table(Ptr<Voice>(source, mem), mem) : nullptr;
++    auto *dep_table = source->rack ? source->rack->find_patch_table(source) : nullptr;
 +    if (dep_table) {
 +        for (size_t i = 0; i < dep_table->size(); i++) {
 +            for (const auto &patch : (*dep_table)[i]) {

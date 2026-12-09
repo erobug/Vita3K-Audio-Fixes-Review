@@ -1,7 +1,7 @@
 From 4b192e9c404f7598d60b1543c6c60eddbf3eae07 Mon Sep 17 00:00:00 2001
 From: vita3k-fix <fix@local>
 Date: Thu, 10 Dec 2026 02:13:07 +0800
-Subject: [PATCH 19/19] ngs: restart the envelope segment on playback and
+Subject: [PATCH 19/25] ngs: restart the envelope segment on playback and
  steady an instant loop
 
 Three behaviour corrections in the modules the release work touched.
@@ -95,6 +95,3 @@ index 3fd0a6ce..41d0e7ab 100644
          state->current_buffer = params->start_buffer;
          state->current_byte_position_in_buffer = params->start_bytes;
          logical->current_loop_count = 0;
--- 
-2.56.0.windows.4.niugit
-

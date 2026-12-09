@@ -1,7 +1,7 @@
 From ee5d5ed3b69805f020a3f782864ad09f1a22f798 Mon Sep 17 00:00:00 2001
 From: vita3k-fix <fix@local>
 Date: Thu, 10 Dec 2026 02:13:06 +0800
-Subject: [PATCH 16/19] ngs: keep a keyed-off voice queued while its release is
+Subject: [PATCH 16/25] ngs: keep a keyed-off voice queued while its release is
  still ramping
 
 Review of the release work found that it was effectively inert: with 48 kHz and 256-frame
@@ -273,6 +273,3 @@ index fe3a6598..5b671695 100644
  }
  
  int32_t VoiceScheduler::get_position(Voice *v) {
--- 
-2.56.0.windows.4.niugit
-

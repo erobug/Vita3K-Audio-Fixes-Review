@@ -11,6 +11,9 @@
 //   2. A chain with no release owner is stopped on its first pass, as before (#13).
 //   3. Modules downstream of one that reported completion still see that block (#12).
 //   4. Pause/resume does not disturb a ramp; stop/play does reset it.
+//   5. A release owner that cannot run this pass is treated as no owner at all (R20, §6), while one
+//      that can run still keeps the voice queued -- the two halves have to be tested together, since
+//      tightening the condition too far reproduces #13 and loosening it reproduces §6.
 #include <stdio.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -29,6 +32,10 @@ typedef struct {
     const char *name;
     bool owns_release;
     bool bypassed;
+    /// Whether this pass can actually advance the ramp -- the patched can_handle_release().
+    /// Distinct from owns_release: a bypassed envelope owns it but cannot run it, and so does one whose
+    /// input product is missing or whose parameters are unusable.
+    bool can_handle_release;
     bool returns_true_this_block;
     int calls;              ///< how many times process() ran
     bool see_block;         ///< whether it saw a non-empty block this pass
@@ -69,7 +76,9 @@ static PassResult run_pass(Scheduler *s, Voice *v, bool block_has_data) {
 
     for (int i = 0; !entered_finalizing && i < v->module_count; i++) {
         Module *m = &v->modules[i];
-        if (m->owns_release && !m->bypassed)
+        // Both questions, as in the patched scheduler: the type implements a ramp AND this pass can
+        // run it. Only owns_release() used to be asked, which is what stranded voices in FINALIZING.
+        if (m->owns_release && !m->bypassed && m->can_handle_release)
             release_owned = true;
 
         // Every module runs, even after one reports completion, so the last block is not skipped.
@@ -117,8 +126,8 @@ int main(void) {
         Voice v = {0};
         v.state = ACTIVE;
         v.queued = true;
-        v.modules[0] = (Module){ "player", false, false, false, 0, false };
-        v.modules[1] = (Module){ "envelope", true, false, false, 0, false };
+        v.modules[0] = (Module){ "player", false, false, true, false, 0, false };
+        v.modules[1] = (Module){ "envelope", true, false, true, false, 0, false };
         v.module_count = 2;
 
         key_off(&v);
@@ -142,8 +151,8 @@ int main(void) {
         Voice v = {0};
         v.state = ACTIVE;
         v.queued = true;
-        v.modules[0] = (Module){ "player", false, false, false, 0, false };
-        v.modules[1] = (Module){ "envelope", true, false, false, 0, false };
+        v.modules[0] = (Module){ "player", false, false, true, false, 0, false };
+        v.modules[1] = (Module){ "envelope", true, false, true, false, 0, false };
         v.module_count = 2;
         key_off(&v);
 
@@ -162,8 +171,8 @@ int main(void) {
         Voice v = {0};
         v.state = ACTIVE;
         v.queued = true;
-        v.modules[0] = (Module){ "player", false, false, false, 0, false };
-        v.modules[1] = (Module){ "mixer", false, false, false, 0, false };
+        v.modules[0] = (Module){ "player", false, false, true, false, 0, false };
+        v.modules[1] = (Module){ "mixer", false, false, true, false, 0, false };
         v.module_count = 2;
         key_off(&v);
 
@@ -179,8 +188,8 @@ int main(void) {
         Voice v = {0};
         v.state = ACTIVE;
         v.queued = true;
-        v.modules[0] = (Module){ "player", false, false, false, 0, false };
-        v.modules[1] = (Module){ "envelope", true, true, false, 0, false };  // bypassed
+        v.modules[0] = (Module){ "player", false, false, true, false, 0, false };
+        v.modules[1] = (Module){ "envelope", true, true, false, false, 0, false };  // bypassed
         v.module_count = 2;
         key_off(&v);
 
@@ -195,9 +204,9 @@ int main(void) {
         v.state = ACTIVE;
         v.queued = true;
         // The player publishes a partial block and reports completion on the same call.
-        v.modules[0] = (Module){ "player", false, false, true, 0, false };
-        v.modules[1] = (Module){ "envelope", true, false, false, 0, false };
-        v.modules[2] = (Module){ "mixer", false, false, false, 0, false };
+        v.modules[0] = (Module){ "player", false, false, true, true, 0, false };
+        v.modules[1] = (Module){ "envelope", true, false, true, false, 0, false };
+        v.modules[2] = (Module){ "mixer", false, false, true, false, 0, false };
         v.module_count = 3;
 
         PassResult r = run_pass(&s, &v, true);
@@ -216,11 +225,80 @@ int main(void) {
         v.state = FINALIZING;
         v.is_releasing = false;   // keyed off, nobody ramping but nothing cleared it
         v.queued = true;
-        v.modules[0] = (Module){ "player", false, false, false, 0, false };
+        v.modules[0] = (Module){ "player", false, false, true, false, 0, false };
         v.module_count = 1;
 
         PassResult r = run_pass(&s, &v, true);
         checkCase("stopped without processing the chain", r.stopped && v.modules[0].calls == 0);
+    }
+
+    printf("\n=== 7. a release owner that cannot run this pass does not strand the voice ===\n");
+    {
+        // The §6 defect. The envelope still owns the release -- the type does implement a ramp -- but
+        // this pass it cannot advance it (here: its input product went away). Before the fix that
+        // combination was indistinguishable from "the ramp is running", so the voice stayed queued for
+        // ever: the module returned without touching is_releasing, and the no-owner fallback was
+        // suppressed by the ownership flag.
+        Scheduler s = {0};
+        Voice v = {0};
+        v.state = ACTIVE;
+        v.queued = true;
+        v.modules[0] = (Module){ "player", false, false, true, false, 0, false };
+        v.modules[1] = (Module){ "envelope", true, false, false, false, 0, false };
+        v.module_count = 2;
+        key_off(&v);
+
+        PassResult r = run_pass(&s, &v, true);
+        checkCase("the voice is stopped rather than left queued", r.stopped);
+        checkCase("it does not linger in FINALIZING", v.state == AVAILABLE);
+        checkCase("is_releasing is cleared", !v.is_releasing);
+        checkCase("the finished callback ran", v.finished_callback_calls == 1);
+    }
+
+    printf("\n=== 8. the same owner that CAN run still keeps the ramp alive ===\n");
+    {
+        // Counterpart to case 7: the extra condition must not stop a healthy release. This is the
+        // regression that matters most, because over-tightening here would cut every release short --
+        // exactly the #13 defect.
+        Scheduler s = {0};
+        Voice v = {0};
+        v.state = ACTIVE;
+        v.queued = true;
+        v.modules[0] = (Module){ "player", false, false, true, false, 0, false };
+        v.modules[1] = (Module){ "envelope", true, false, true, false, 0, false };
+        v.module_count = 2;
+        key_off(&v);
+
+        int queued = 0;
+        for (int b = 0; b < 5; b++) {
+            PassResult r = run_pass(&s, &v, true);
+            if (!r.stopped && r.kept_queued)
+                queued++;
+        }
+        checkCase("all five blocks are kept", queued == 5);
+        checkCase("is_releasing survives", v.is_releasing);
+    }
+
+    printf("\n=== 9. a disabled owner no longer suppresses the fallback ===\n");
+    {
+        // Covers the other two ways can_handle_release() says no: unusable parameters (no points) and
+        // zero granularity. Both reach the same early return in process(), so the scheduler must treat
+        // them the same. Modelled as "owns but cannot run".
+        for (int variant = 0; variant < 2; variant++) {
+            Scheduler s = {0};
+            Voice v = {0};
+            v.state = ACTIVE;
+            v.queued = true;
+            v.modules[0] = (Module){ "player", false, false, true, false, 0, false };
+            v.modules[1] = (Module){ variant == 0 ? "env-no-points" : "env-zero-granularity",
+                true, false, false, false, 0, false };
+            v.module_count = 2;
+            key_off(&v);
+
+            PassResult r = run_pass(&s, &v, true);
+            printf("  %s: stopped=%d\n", v.modules[1].name, r.stopped);
+            checkCase("the voice stops on its first pass", r.stopped);
+        }
     }
 
     printf("\n=== summary: %d failure(s) ===\n", failures);
