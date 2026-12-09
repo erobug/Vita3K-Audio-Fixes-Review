@@ -1,0 +1,9 @@
+# Test runner build products. The .bat files compile in tests/, so these appear after a run.
+*.exe
+*.obj
+*.pdb
+*.ilk
+*.exp
+# FFmpeg runtime DLLs the runners copy in from the emulator build.
+av*.dll
+sw*.dll

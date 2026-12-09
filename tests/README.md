@@ -75,8 +75,9 @@ Covers the patch exports, which had a longer history of mistakes than the voice 
 | 8 | **R10:** a routing whose ends sit in different systems is not registered, so PatchAccess refuses it |
 | 9 | **R10:** the same system with two racks registers and is accepted |
 
-Sections 1 and 4 keep R7's wrong sequence beside R8's, so the defect is visible rather
-than merely asserted.
+Section 1 keeps R7's wrong sequence beside R8's, so the defect is visible rather than merely
+asserted. Section 4 models the owner-held invariant and explicitly does **not** prove C++
+destructor order -- that comes from member declaration order in `PatchAccess`.
 
 **Caveat on section 4.** `PatchAccess` guarantees that the `shared_ptr<SystemHostState>`
 outlives the lock through member declaration order (`host` before `held`). This test

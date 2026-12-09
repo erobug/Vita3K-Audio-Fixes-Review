@@ -143,6 +143,7 @@ PR A 单独   → 无法运行                 ← 上游已崩溃（测试依�
 │   ├── fix-ngs-state-dsp.patch    PR C 合并补丁（148.8 KB）
 │   └── commits/                   分提交补丁（14 个：A 4 + C 10，供 git am）
 ├── tests/                         专项测试源码与运行脚本
+│   ├── .gitignore                     忽略 runner 编译产物
 │   ├── README.md                      测试说明与边界声明
 │   ├── ffmpeg_probe.c                 FFmpeg 输出格式实测（5 项）
 │   ├── lifecycle_order_test.cpp       锁前窗口顺序（17 项）
@@ -154,7 +155,7 @@ PR A 单独   → 无法运行                 ← 上游已崩溃（测试依�
 │   ├── run-lifecycle-test.bat
 │   ├── run-mp3-frame-size-test.bat
 │   └── run-patch-lifecycle-test.bat
-└── src/                           本仓库不含源码树，此目录保留为空
+└── .gitattributes                 固定 LF，使补丁哈希在任何检出下一致
 ```
 
 ---
