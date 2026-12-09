@@ -6,6 +6,64 @@
 
 ---
 
+## 第九轮（2026-12-09）
+
+**触发：** R8 复审确认「没有发现必须阻止提交的 P0/P1 级新问题」，剩两处 P2 一致性问题和文档收尾。
+
+### R8-01 (P2) — 锁前快照在等待期间可能过期
+
+**复审给出的交错：**
+
+1. 线程 A 查到 patch 记录为 `(source=S, dest=D1)`，随后等 scheduler mutex
+2. 线程 B 持锁把同一 patch 从 D1 改路由到 D2
+3. D1 仍存活，A 拿到锁后 `still_live(S)` 和 `still_live(D1)` 都通过
+4. 但 `PatchGetInfo` 读到的是 **D2 的 patch 内容 + D1 的通道信息**
+
+**不会 UAF**（旧 D1 若已释放会被 generation 挡住），但会返回自相矛盾的快照。
+
+**修复：** `PatchAccess` 拿到锁后**再查一次 registry 并比对** source/dest 两端指针与 generation，不一致则拒绝。`host_tables_mutex` 在 scheduler 锁内获取，符合 teardown 现有锁序（scheduler → host_tables）。
+
+### R8-02 (P2) — `Voice::patch()` 取了 `dest_owner` 却未比较
+
+**问题：** 「两端必须同 system」这个不变量当时**只由 `sceNgsPatchCreateRouting` 保证**，不在数据写入点。`PatchAccess` 只锁 source 的 scheduler，若未来有别的调用路径绕过那个检查，destination 的 teardown 就不受这把锁保护。
+
+**修复：** 注册前显式要求 `dest_owner == source_owner`；不满足则不登记 PatchOwner。
+
+**后果说明：** 不登记意味着后续所有 `PatchAccess` 都会拒绝该 patch —— 这是正确结果，因为这种 routing 的两端不共享一把锁。
+
+### 测试修正（复审 4.1 三项）
+
+| 问题 | 修正 |
+|---|---|
+| 实际断言 14 项，README 写 15 | 现在 **19 项**，逐条核对 |
+| `patch_acquire()` 忽略 patch 地址，任意记录都能命中 | `PatchRecord` 存 key，**精确匹配**；新增「错误 handle 不解析」测试 |
+| 用整数计数「验证」C++ 析构顺序 | **删除该表述**，改为明说「真正的保证是成员声明顺序，只有静态阅读类能确认」 |
+
+**新增第 6 节直接测复审场景：**
+
+```
+[PASS] stale snapshot would pass a liveness-only check   <- R8 的漏洞
+[PASS] re-reading the registry detects the re-route
+```
+
+### 文档修正（复审 5 的 7 项）
+
+| 项 | 修正 |
+|---|---|
+| 快速开始缺 0007-0010 | 补齐 C 系列全部 10 个 |
+| 补丁数 12（A4+C8）| **14**（A4+C10）|
+| PR C diffstat `+2204/-195` | **`+2287/-198`** |
+| R8 测试计数 15 | **19** |
+| `tests/README.md` 缺 R8 测试 | 补完整说明 + 运行方式 |
+| 目录树新旧条目重复 | 整理为实际 9 个文件各一次 |
+| 顶部运行矩阵 R7 SHA | **R9** |
+
+**并在 `tests/README.md` 明确写出这些测试不能证明什么：**
+
+> 如果 `SceNgs.cpp` 停止调用 `still_live()`，所有测试仍会通过。这个连接必须靠阅读导出函数体和实机运行建立，不是这些文件能证明的。
+
+---
+
 ## 第八轮（2026-12-09）
 
 **触发：** R7 复审指出 28 个入口的覆盖声明不成立 —— Patch 路径仍有三处竞态。
@@ -53,7 +111,7 @@
 
 ### 本轮测试
 
-`tests/patch_lifecycle_test.cpp` — 15 项，覆盖：
+`tests/patch_lifecycle_test.cpp` — 19 项，覆盖：
 
 1. destination rack 单独释放（R8 拒绝 / R7 错误接受）
 2. 正常存活 patch 通过

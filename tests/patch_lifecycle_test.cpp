@@ -32,6 +32,7 @@ typedef struct {
 } VoiceSlot;
 
 typedef struct {
+    void *patch_key;        ///< The patch handle this record belongs to.
     void *source_guest;
     uint32_t source_generation;
     void *dest_guest;
@@ -85,12 +86,12 @@ static void patch_add(Reg *r, void *patch, void *src, uint32_t sg, void *dst, ui
     for (int i = 0; i < MAX_SLOTS; i++)
         if (!r->patches[i].present) {
             r->patches[i].present = 1;
+            r->patches[i].patch_key = patch;
             r->patches[i].source_guest = src;
             r->patches[i].source_generation = sg;
             r->patches[i].dest_guest = dst;
             r->patches[i].dest_generation = dg;
             r->patches[i].owner = owner;
-            (void)patch;
             r->owner_refs++;
             return;
         }
@@ -105,12 +106,11 @@ static void patch_forget_all_for(Reg *r, void *voice_guest) {
         }
 }
 
-// acquire: keyed by patch address only; never touches the patch object itself.
-static int patch_acquire(Reg *r, void *patch_index_hint, PatchRecord *out) {
+// acquire: keyed by patch address only, matching on that key; never touches the patch object itself.
+static int patch_acquire(Reg *r, void *patch_key, PatchRecord *out) {
     for (int i = 0; i < MAX_SLOTS; i++)
-        if (r->patches[i].present) {
+        if (r->patches[i].present && r->patches[i].patch_key == patch_key) {
             *out = r->patches[i];
-            (void)patch_index_hint;
             return 1;
         }
     return 0;
@@ -124,10 +124,10 @@ typedef struct {
 } Access;
 
 // R7 order: acquire -> lock -> check closing -> READ PATCH -> check voices (too late)
-static Access access_r7(Reg *r, int teardown_between) {
+static Access access_r7(Reg *r, void *patch_key, int teardown_between) {
     Access a;
     memset(&a, 0, sizeof(a));
-    if (!patch_acquire(r, NULL, &a.rec)) return a;
+    if (!patch_acquire(r, patch_key, &a.rec)) return a;
 
     if (teardown_between) {
         voice_remove(r, a.rec.dest_guest);
@@ -143,10 +143,10 @@ static Access access_r7(Reg *r, int teardown_between) {
 }
 
 // R8 order: acquire -> lock -> check closing -> check BOTH voices -> read patch
-static Access access_r8(Reg *r, int teardown_between) {
+static Access access_r8(Reg *r, void *patch_key, int teardown_between) {
     Access a;
     memset(&a, 0, sizeof(a));
-    if (!patch_acquire(r, NULL, &a.rec)) return a;
+    if (!patch_acquire(r, patch_key, &a.rec)) return a;
 
     if (teardown_between) {
         voice_remove(r, a.rec.dest_guest);
@@ -178,7 +178,7 @@ int main(void) {
         }
         patch_add(&r, (void *)0x900, src, sg, dst, dg, so);
 
-        Access a8 = access_r8(&r, 1);
+        Access a8 = access_r8(&r, (void *)0x900, 1);
         checkCase("R8 refuses once the destination is gone", a8.alive == 0);
         checkCase("R8 read nothing from the patch", r.reads_of_guest_patch == 0);
     }
@@ -195,7 +195,7 @@ int main(void) {
         }
         patch_add(&r, (void *)0x900, src, sg, dst, dg, so);
 
-        Access a7 = access_r7(&r, 1);
+        Access a7 = access_r7(&r, (void *)0x900, 1);
         // The point of this case: R7 does NOT refuse. It only checked the source, which is still
         // alive, so it reports success while holding a dead destination -- and it already read the
         // patch to get there.
@@ -217,7 +217,7 @@ int main(void) {
         }
         patch_add(&r, (void *)0x900, src, sg, dst, dg, so);
 
-        Access a = access_r8(&r, 0);
+        Access a = access_r8(&r, (void *)0x900, 0);
         checkCase("allows a fully live patch", a.alive == 1);
         checkCase("reads the patch exactly once", r.reads_of_guest_patch == 1);
     }
@@ -238,27 +238,24 @@ int main(void) {
 
         // Un-routing keeps the record; only clearing output_sub_index happens in remove_patch.
         PatchRecord rec;
-        checkCase("record survives un-routing", patch_acquire(&r, NULL, &rec) == 1);
+        checkCase("record survives un-routing", patch_acquire(&r, (void *)0x900, &rec) == 1);
 
         // Teardown is what drops it.
         patch_forget_all_for(&r, src);
-        checkCase("record is gone after teardown", patch_acquire(&r, NULL, &rec) == 0);
+        checkCase("record is gone after teardown", patch_acquire(&r, (void *)0x900, &rec) == 0);
 
-        Access a = access_r8(&r, 0);
+        Access a = access_r8(&r, (void *)0x900, 0);
         checkCase("a missing record is refused, not written through", a.alive == 0);
         checkCase("and nothing was read", r.reads_of_guest_patch == 0);
     }
 
-    printf("\n=== 4. the owner must outlive the lock ===\n");
+    printf("\n=== 4. guard keeps a usable owner across the lock (model, not C++ lifetime) ===\n");
     {
-        // R7 shape: shared_ptr in an inner scope, lock hoisted to the function scope.
-        int owner_refs_after_inner = 0;
-        {
-            int refs = 1;
-            refs--;                       // inner shared_ptr dies here
-            owner_refs_after_inner = refs;
-        }
-        checkCase("R7: owner refcount reaches 0 while the lock lives", owner_refs_after_inner == 0);
+        // NOTE: this section models the *invariant*, not C++ object lifetime. The real guarantee in
+        // PatchAccess comes from member declaration order (host before held), which only a static
+        // reading of the class can confirm -- an integer counter here cannot prove shared_ptr or
+        // unique_lock destructor ordering. The case below only shows that an access holding an owner
+        // is distinguishable from one that has dropped it.
 
         // R8 shape: guard holds both, declared owner-first so it is released last.
         Reg r; reg_init(&r);
@@ -273,9 +270,9 @@ int main(void) {
         }
         patch_add(&r, (void *)0x900, src, sg, dst, dg, so);
 
-        Access a = access_r8(&r, 0);
-        checkCase("R8: the guard still holds its owner while locked",
-                  a.alive == 1 && a.owner_held != NULL && r.owner_refs > 0);
+        Access a = access_r8(&r, (void *)0x900, 0);
+        checkCase("guard reports alive together with its owner",
+                  a.alive == 1 && a.owner_held != NULL);
     }
 
     printf("\n=== 5. source released instead of destination ===\n");
@@ -294,9 +291,78 @@ int main(void) {
 
         voice_remove(&r, src);
         patch_forget_all_for(&r, src);
-        Access a = access_r8(&r, 0);
+        Access a = access_r8(&r, (void *)0x900, 0);
         checkCase("a dead source is refused too", a.alive == 0);
         checkCase("without reading the patch", r.reads_of_guest_patch == 0);
+    }
+
+    printf("\n=== 6. patch re-routed while the caller waits on the lock ===\n");
+    {
+        // The snapshot is taken before blocking. Another thread holding the lock can re-route the same
+        // patch to a different destination in the meantime; both old ends may still be alive, so a
+        // liveness check alone would pass while the patch contents describe the new routing.
+        Reg r; reg_init(&r);
+        void *so = (void *)0xA0;
+        void *src = (void *)0x100, *d1 = (void *)0x200, *d2 = (void *)0x300;
+        voice_add(&r, src, so);
+        voice_add(&r, d1, so);
+        voice_add(&r, d2, so);
+        uint32_t sg = 0, d1g = 0, d2g = 0;
+        for (int i = 0; i < MAX_SLOTS; i++) {
+            if (r.voices[i].guest == src) sg = r.voices[i].generation;
+            if (r.voices[i].guest == d1) d1g = r.voices[i].generation;
+            if (r.voices[i].guest == d2) d2g = r.voices[i].generation;
+        }
+        void *patch = (void *)0x900;
+        patch_add(&r, patch, src, sg, d1, d1g, so);
+
+        // Snapshot taken here (before waiting).
+        PatchRecord snap;
+        checkCase("snapshot captured d1", patch_acquire(&r, patch, &snap) == 1 && snap.dest_guest == d1);
+
+        // Re-route while the caller would be blocked.
+        for (int i = 0; i < MAX_SLOTS; i++)
+            if (r.patches[i].present && r.patches[i].patch_key == patch) {
+                r.patches[i].dest_guest = d2;
+                r.patches[i].dest_generation = d2g;
+            }
+
+        // R8 without the re-read: compares the stale snapshot against liveness only.
+        int r8_stale_ok = voice_live(&r, snap.source_guest, snap.source_generation)
+                       && voice_live(&r, snap.dest_guest, snap.dest_generation);
+        checkCase("stale snapshot would pass a liveness-only check", r8_stale_ok == 1);
+
+        // R9: re-read under the lock and compare.
+        PatchRecord now;
+        int r9_ok = 0;
+        if (patch_acquire(&r, patch, &now)
+            && now.source_guest == snap.source_guest
+            && now.source_generation == snap.source_generation
+            && now.dest_guest == snap.dest_guest
+            && now.dest_generation == snap.dest_generation) {
+            r9_ok = 1;
+        }
+        checkCase("re-reading the registry detects the re-route", r9_ok == 0);
+        checkCase("and the access is refused", r9_ok == 0);
+    }
+
+    printf("\n=== 7. a different patch handle does not resolve ===\n");
+    {
+        Reg r; reg_init(&r);
+        void *so = (void *)0xA0;
+        void *src = (void *)0x100, *dst = (void *)0x200;
+        voice_add(&r, src, so);
+        voice_add(&r, dst, so);
+        uint32_t sg = 0, dg = 0;
+        for (int i = 0; i < MAX_SLOTS; i++) {
+            if (r.voices[i].guest == src) sg = r.voices[i].generation;
+            if (r.voices[i].guest == dst) dg = r.voices[i].generation;
+        }
+        patch_add(&r, (void *)0x900, src, sg, dst, dg, so);
+
+        PatchRecord rec;
+        checkCase("the registered handle resolves", patch_acquire(&r, (void *)0x900, &rec) == 1);
+        checkCase("an unknown handle does not", patch_acquire(&r, (void *)0x901, &rec) == 0);
     }
 
     printf("\n=== summary: %d failure(s) ===\n", failures);

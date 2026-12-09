@@ -1,4 +1,4 @@
-PR A + C (R8) -- 25 files, exe 6F0C4D8C
+PR A + C (R9) -- 25 files, exe 5286109E
 ======================================================================
 log lines scanned : 199934
 compile errors    : 0
@@ -11,5 +11,5 @@ ERROR LINES (must be empty):
 
 FINAL LINK STEPS:
 ----------------------------------------------------------------------
-[465/512] Linking CXX executable vita3k\cheat\Release\cheat-tests.exe
+[510/512] Linking CXX executable vita3k\cheat\Release\cheat-tests.exe
 [511/512] Linking CXX executable bin\Release\Vita3K.exe

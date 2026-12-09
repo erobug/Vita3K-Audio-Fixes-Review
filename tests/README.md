@@ -35,3 +35,48 @@ branch is there to demonstrate the bug, not to be tested against.
 MPEG-2 or MPEG-2.5 streams. The per-version capacity arithmetic is checked as an expression in
 `lifecycle_test.cpp`, not against genuine bitstreams. Decoding three real files remains unverified,
 and the README says so.
+
+---
+
+## `patch_lifecycle_test.cpp` — Patch 两端与所有权（19 项）
+
+Covers the patch exports, which had a longer history of mistakes than the voice path:
+
+| Section | What it pins |
+|---|---|
+| 1 | A destination rack released while the source lives: R8 refuses, R7 wrongly accepts |
+| 2 | A fully live patch still gets through |
+| 3 | A registry miss means the patch was destroyed, not merely un-routed |
+| 4 | The guard reports a usable owner together with `alive` (model only, see the caveat below) |
+| 5 | A dead source is refused as well as a dead destination |
+| 6 | A patch re-routed while the caller waits on the lock: a liveness-only check passes on the stale snapshot, re-reading the registry does not |
+| 7 | A different patch handle does not resolve to an existing record |
+
+Sections 1 and 4 keep R7's wrong sequence beside R8's, so the defect is visible rather
+than merely asserted.
+
+**Caveat on section 4.** `PatchAccess` guarantees that the `shared_ptr<SystemHostState>`
+outlives the lock through member declaration order (`host` before `held`). This test
+models the invariant with plain pointers and a counter; it does **not** exercise C++
+destructor ordering. Only reading the class confirms that part.
+
+### Running
+
+```
+run-patch-lifecycle-test.bat
+```
+
+Needs the MSVC toolchain, no FFmpeg.
+
+---
+
+## What these tests cannot show
+
+All of these tests reproduce decision logic in a standalone model. None of them links
+`ngs.cpp` or `codec/`. So they can show that a rule, once implemented, behaves as
+described -- and that an earlier wrong ordering does not. They cannot show that the
+production code calls the rule, or that the guard is constructed on every path.
+
+In particular, if `SceNgs.cpp` stopped calling `still_live()` or reused the R7 ordering,
+every test here would still pass. That linkage has to be established by reading the
+export bodies (and by the emulator actually running the title), not by these files.

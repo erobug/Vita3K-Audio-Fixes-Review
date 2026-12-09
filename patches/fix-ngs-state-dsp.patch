@@ -1,5 +1,5 @@
 diff --git a/vita3k/modules/SceNgsUser/SceNgs.cpp b/vita3k/modules/SceNgsUser/SceNgs.cpp
-index de115924..b9afffcd 100644
+index de115924..69e7e6ff 100644
 --- a/vita3k/modules/SceNgsUser/SceNgs.cpp
 +++ b/vita3k/modules/SceNgsUser/SceNgs.cpp
 @@ -22,6 +22,10 @@
@@ -13,7 +13,7 @@ index de115924..b9afffcd 100644
  #include <util/tracy.h>
  
  TRACY_MODULE_NAME(SceNgs);
-@@ -57,37 +61,129 @@ struct SceNgsPatchDeliveryInfo {
+@@ -57,37 +61,155 @@ struct SceNgsPatchDeliveryInfo {
  
  static_assert(sizeof(SceNgsPatchDeliveryInfo) == 20);
  
@@ -84,16 +84,12 @@ index de115924..b9afffcd 100644
 -                    }
 -                }
 -            }
--        }
--    }
 +    /// True only when the lock is held AND the voice was still alive under it.
 +    bool ok() const { return alive && held.owns_lock(); }
- 
--    return nullptr;
--}
++
 +    /// The owning system's state. Only meaningful once ok() is true.
 +    const std::shared_ptr<ngs::SystemHostState> &system_state() const { return host; }
- 
++
 +private:
 +    ngs::Voice *voice = nullptr;
 +    uint32_t generation = 0;
@@ -125,7 +121,8 @@ index de115924..b9afffcd 100644
 + */
 +class PatchAccess {
 +public:
-+    explicit PatchAccess(const void *patch) {
++    explicit PatchAccess(const void *patch)
++        : patch(patch) {
 +        if (!ngs::acquire_patch_owner(patch, source, source_generation, dest, dest_generation, host))
 +            return;
 +        if (!host)
@@ -136,14 +133,40 @@ index de115924..b9afffcd 100644
 +        // The gate. Only past this point may the patch or either voice be touched.
 +        if (host->closing)
 +            return;
++
++        // Re-read the record now that the lock is held. The snapshot above was taken before waiting,
++        // and a patch can be re-routed in the meantime: Voice::patch() rewrites both the guest fields
++        // and this record under the same scheduler mutex. If that happened, the old ends may still be
++        // alive while describing a routing that no longer exists, so the caller would read patch
++        // contents belonging to one routing and channel information from another.
++        //
++        // Reading host_tables_mutex while holding the scheduler mutex follows the teardown order
++        // (scheduler, then host tables); doing it the other way round would deadlock.
++        {
++            const ngs::Voice *live_source = nullptr;
++            const ngs::Voice *live_dest = nullptr;
++            uint32_t live_source_generation = 0;
++            uint32_t live_dest_generation = 0;
++            std::shared_ptr<ngs::SystemHostState> live_owner;
++
++            if (!ngs::acquire_patch_owner(patch, live_source, live_source_generation,
++                    live_dest, live_dest_generation, live_owner))
++                return;
++            if (live_source != source || live_source_generation != source_generation
++                || live_dest != dest || live_dest_generation != dest_generation)
++                return;
+         }
++
 +        if (!ngs::Voice::still_live(source, source_generation))
 +            return;
 +        if (!ngs::Voice::still_live(dest, dest_generation))
 +            return;
 +
 +        alive = true;
-+    }
-+
+     }
+ 
+-    return nullptr;
+-}
 +    PatchAccess(const PatchAccess &) = delete;
 +    PatchAccess &operator=(const PatchAccess &) = delete;
 +
@@ -152,11 +175,12 @@ index de115924..b9afffcd 100644
 +
 +    /// The recorded source voice. Only meaningful once ok() is true.
 +    ngs::Voice *source_voice() const { return const_cast<ngs::Voice *>(source); }
-+
+ 
 +    /// The recorded destination voice. Only meaningful once ok() is true.
 +    ngs::Voice *dest_voice() const { return const_cast<ngs::Voice *>(dest); }
 +
 +private:
++    const void *patch = nullptr;
 +    const ngs::Voice *source = nullptr;
 +    uint32_t source_generation = 0;
 +    const ngs::Voice *dest = nullptr;
@@ -168,7 +192,7 @@ index de115924..b9afffcd 100644
  enum SceNgsErrorCode : uint32_t {
      SCE_NGS_OK = 0,
      SCE_NGS_ERROR = 0x804A0001,
-@@ -226,13 +322,51 @@ EXPORT(int, sceNgsPatchCreateRouting, SceNgsPatchSetupInfo *patch_info, Ptr<ngs:
+@@ -226,13 +348,51 @@ EXPORT(int, sceNgsPatchCreateRouting, SceNgsPatchSetupInfo *patch_info, Ptr<ngs:
      if (!patch_info->source || !patch_info->dest)
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
  
@@ -222,7 +246,7 @@ index de115924..b9afffcd 100644
  
      if (!*handle) {
          return RET_ERROR(SCE_NGS_ERROR);
-@@ -250,11 +384,16 @@ EXPORT(SceInt32, sceNgsPatchGetInfo, ngs::Patch *patch, SceNgsPatchAudioPropInfo
+@@ -250,11 +410,16 @@ EXPORT(SceInt32, sceNgsPatchGetInfo, ngs::Patch *patch, SceNgsPatchAudioPropInfo
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
      }
  
@@ -244,7 +268,7 @@ index de115924..b9afffcd 100644
  
      if (prop_info) {
          memcpy(prop_info->volume_matrix.matrix, patch->volume_matrix, sizeof(patch->volume_matrix));
-@@ -283,8 +422,25 @@ EXPORT(int, sceNgsPatchRemoveRouting, Ptr<ngs::Patch> patch) {
+@@ -283,8 +448,25 @@ EXPORT(int, sceNgsPatchRemoveRouting, Ptr<ngs::Patch> patch) {
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
      }
  
@@ -272,7 +296,7 @@ index de115924..b9afffcd 100644
          return RET_ERROR(SCE_NGS_ERROR);
      }
  
-@@ -325,6 +481,17 @@ EXPORT(SceUInt32, sceNgsRackGetVoiceHandle, ngs::Rack *rack, const uint32_t inde
+@@ -325,6 +507,17 @@ EXPORT(SceUInt32, sceNgsRackGetVoiceHandle, ngs::Rack *rack, const uint32_t inde
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
      }
  
@@ -290,7 +314,7 @@ index de115924..b9afffcd 100644
      if (index >= rack->voices.size()) {
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
      }
-@@ -358,8 +525,28 @@ EXPORT(SceInt32, sceNgsRackRelease, ngs::Rack *rack, Ptr<void> callback) {
+@@ -358,8 +551,28 @@ EXPORT(SceInt32, sceNgsRackRelease, ngs::Rack *rack, Ptr<void> callback) {
      if (!rack)
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
  
@@ -321,7 +345,7 @@ index de115924..b9afffcd 100644
          ngs::release_rack(emuenv.ngs, emuenv.mem, rack->system, rack);
      } else if (!callback) {
          // wait for the update to finish
-@@ -367,7 +554,8 @@ EXPORT(SceInt32, sceNgsRackRelease, ngs::Rack *rack, Ptr<void> callback) {
+@@ -367,7 +580,8 @@ EXPORT(SceInt32, sceNgsRackRelease, ngs::Rack *rack, Ptr<void> callback) {
          // but I don't think this is allowed (and if it is I don't know how to prevent this)
          LOG_WARN_ONCE("sceNgsRackRelease called in a synchronous way during a ngs update, contact devs if your game softlocks now.");
  
@@ -331,7 +355,7 @@ index de115924..b9afffcd 100644
          ngs::release_rack(emuenv.ngs, emuenv.mem, rack->system, rack);
      } else {
          // destroy rack asynchronously
-@@ -377,7 +565,7 @@ EXPORT(SceInt32, sceNgsRackRelease, ngs::Rack *rack, Ptr<void> callback) {
+@@ -377,7 +591,7 @@ EXPORT(SceInt32, sceNgsRackRelease, ngs::Rack *rack, Ptr<void> callback) {
          op.release_data.state = &emuenv.ngs;
          op.release_data.rack = rack;
          op.release_data.callback = callback.address();
@@ -340,7 +364,7 @@ index de115924..b9afffcd 100644
      }
  
      return SCE_NGS_OK;
-@@ -428,16 +616,33 @@ EXPORT(SceInt32, sceNgsSystemRelease, ngs::System *system) {
+@@ -428,16 +642,33 @@ EXPORT(SceInt32, sceNgsSystemRelease, ngs::System *system) {
      if (!system)
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
  
@@ -379,7 +403,7 @@ index de115924..b9afffcd 100644
  
      return SCE_NGS_OK;
  }
-@@ -463,7 +668,24 @@ EXPORT(SceUInt32, sceNgsSystemUpdate, ngs::System *system) {
+@@ -463,7 +694,24 @@ EXPORT(SceUInt32, sceNgsSystemUpdate, ngs::System *system) {
          return 0;
      }
  
@@ -405,7 +429,7 @@ index de115924..b9afffcd 100644
  
      return SCE_NGS_OK;
  }
-@@ -477,12 +699,17 @@ EXPORT(SceInt32, sceNgsVoiceBypassModule, ngs::Voice *voice, const SceUInt32 mod
+@@ -477,12 +725,17 @@ EXPORT(SceInt32, sceNgsVoiceBypassModule, ngs::Voice *voice, const SceUInt32 mod
      if (!voice)
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
  
@@ -424,7 +448,7 @@ index de115924..b9afffcd 100644
      storage->is_bypassed = (bypass_flag & SCE_NGS_MODULE_FLAG_BYPASSED);
  
      return SCE_NGS_OK;
-@@ -695,10 +922,13 @@ EXPORT(SceInt32, sceNgsVoiceGetInfo, ngs::Voice *voice, SceNgsVoiceInfo *info) {
+@@ -695,10 +948,13 @@ EXPORT(SceInt32, sceNgsVoiceGetInfo, ngs::Voice *voice, SceNgsVoiceInfo *info) {
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
      }
  
@@ -440,7 +464,7 @@ index de115924..b9afffcd 100644
      info->num_inputs = static_cast<SceUInt32>(voice->inputs.inputs.size());
      info->num_outputs = voice->rack->vdef->output_count;
      info->num_patches_per_output = static_cast<SceUInt32>(voice->rack->patches_per_output);
-@@ -715,6 +945,12 @@ EXPORT(SceInt32, sceNgsVoiceGetModuleBypass, ngs::Voice *voice, const SceUInt32
+@@ -715,6 +971,12 @@ EXPORT(SceInt32, sceNgsVoiceGetModuleBypass, ngs::Voice *voice, const SceUInt32
      if (!voice)
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
  
@@ -453,7 +477,7 @@ index de115924..b9afffcd 100644
      ngs::ModuleData *storage = voice->module_storage(module);
  
      if (!storage)
-@@ -735,6 +971,13 @@ EXPORT(int, sceNgsVoiceGetModuleType, ngs::Voice *voice, const SceUInt32 module,
+@@ -735,6 +997,13 @@ EXPORT(int, sceNgsVoiceGetModuleType, ngs::Voice *voice, const SceUInt32 module,
  
      if (!voice || !module_type)
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
@@ -467,7 +491,7 @@ index de115924..b9afffcd 100644
      if (module >= voice->rack->modules.size())
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
      *module_type = voice->rack->modules[module]->module_id();
-@@ -755,11 +998,25 @@ EXPORT(SceInt32, sceNgsVoiceGetOutputPatch, ngs::Voice *voice, const SceInt32 ou
+@@ -755,11 +1024,25 @@ EXPORT(SceInt32, sceNgsVoiceGetOutputPatch, ngs::Voice *voice, const SceInt32 ou
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
      }
  
@@ -494,7 +518,7 @@ index de115924..b9afffcd 100644
      ngs::Patch *output_patch = nullptr;
      if (*patch) {
          if (!patch->valid(emuenv.mem)) {
-@@ -793,6 +1050,12 @@ EXPORT(SceInt32, sceNgsVoiceGetStateData, ngs::Voice *voice, const SceUInt32 mod
+@@ -793,6 +1076,12 @@ EXPORT(SceInt32, sceNgsVoiceGetStateData, ngs::Voice *voice, const SceUInt32 mod
      if (!voice)
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
  
@@ -507,7 +531,7 @@ index de115924..b9afffcd 100644
      ngs::ModuleData *storage = voice->module_storage(module);
      if (!storage)
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
-@@ -814,21 +1077,30 @@ EXPORT(SceInt32, sceNgsVoiceInit, ngs::Voice *voice, const SceNgsVoicePreset *pr
+@@ -814,21 +1103,30 @@ EXPORT(SceInt32, sceNgsVoiceInit, ngs::Voice *voice, const SceNgsVoicePreset *pr
      if (!voice)
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
  
@@ -544,7 +568,7 @@ index de115924..b9afffcd 100644
                  }
              }
          }
-@@ -839,7 +1111,7 @@ EXPORT(SceInt32, sceNgsVoiceInit, ngs::Voice *voice, const SceNgsVoicePreset *pr
+@@ -839,7 +1137,7 @@ EXPORT(SceInt32, sceNgsVoiceInit, ngs::Voice *voice, const SceNgsVoicePreset *pr
              STUBBED("Default preset not implemented");
              for (size_t i = 0; i < voice->rack->modules.size(); i++) {
                  if (voice->rack->modules[i])
@@ -553,7 +577,7 @@ index de115924..b9afffcd 100644
              }
          } else if (!voice->set_preset(emuenv.mem, preset)) {
              return RET_ERROR(SCE_NGS_ERROR);
-@@ -847,7 +1119,7 @@ EXPORT(SceInt32, sceNgsVoiceInit, ngs::Voice *voice, const SceNgsVoicePreset *pr
+@@ -847,7 +1145,7 @@ EXPORT(SceInt32, sceNgsVoiceInit, ngs::Voice *voice, const SceNgsVoicePreset *pr
      }
  
      if (init_flags & SCE_NGS_VOICE_INIT_CALLBACKS) {
@@ -562,7 +586,7 @@ index de115924..b9afffcd 100644
              module_data.callback = Ptr<void>();
          }
      }
-@@ -865,9 +1137,15 @@ EXPORT(SceInt32, sceNgsVoiceKeyOff, ngs::Voice *voice) {
+@@ -865,9 +1163,15 @@ EXPORT(SceInt32, sceNgsVoiceKeyOff, ngs::Voice *voice) {
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
      }
  
@@ -580,7 +604,7 @@ index de115924..b9afffcd 100644
      return SCE_NGS_OK;
  }
  
-@@ -881,7 +1159,14 @@ EXPORT(int, sceNgsVoiceKill, ngs::Voice *voice) {
+@@ -881,7 +1185,14 @@ EXPORT(int, sceNgsVoiceKill, ngs::Voice *voice) {
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
      }
  
@@ -596,7 +620,7 @@ index de115924..b9afffcd 100644
  
      return 0;
  }
-@@ -900,6 +1185,12 @@ EXPORT(SceUInt32, sceNgsVoiceLockParams, ngs::Voice *voice, SceUInt32 module, Sc
+@@ -900,6 +1211,12 @@ EXPORT(SceUInt32, sceNgsVoiceLockParams, ngs::Voice *voice, SceUInt32 module, Sc
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
      }
  
@@ -609,7 +633,7 @@ index de115924..b9afffcd 100644
      ngs::ModuleData *data = voice->module_storage(module);
      if (!data) {
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
-@@ -921,7 +1212,26 @@ EXPORT(SceInt32, sceNgsVoicePatchSetVolume, ngs::Patch *patch, const SceInt32 ou
+@@ -921,7 +1238,26 @@ EXPORT(SceInt32, sceNgsVoicePatchSetVolume, ngs::Patch *patch, const SceInt32 ou
      if (!emuenv.cfg.current_config.ngs_enable)
          return SCE_NGS_OK;
  
@@ -637,7 +661,7 @@ index de115924..b9afffcd 100644
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
  
      patch->volume_matrix[output_channel][input_channel] = vol;
-@@ -934,7 +1244,22 @@ EXPORT(SceInt32, sceNgsVoicePatchSetVolumes, ngs::Patch *patch, const SceInt32 o
+@@ -934,7 +1270,22 @@ EXPORT(SceInt32, sceNgsVoicePatchSetVolumes, ngs::Patch *patch, const SceInt32 o
      if (!emuenv.cfg.current_config.ngs_enable)
          return SCE_NGS_OK;
  
@@ -661,7 +685,7 @@ index de115924..b9afffcd 100644
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
  
      for (int i = 0; i < std::min(vols, 2); i++)
-@@ -948,9 +1273,23 @@ EXPORT(SceInt32, sceNgsVoicePatchSetVolumesMatrix, ngs::Patch *patch, const SceN
+@@ -948,9 +1299,23 @@ EXPORT(SceInt32, sceNgsVoicePatchSetVolumesMatrix, ngs::Patch *patch, const SceN
      if (!emuenv.cfg.current_config.ngs_enable)
          return 0;
  
@@ -686,7 +710,7 @@ index de115924..b9afffcd 100644
      memcpy(patch->volume_matrix, matrix->matrix, sizeof(matrix->matrix));
  
      return SCE_NGS_OK;
-@@ -966,10 +1305,19 @@ EXPORT(int, sceNgsVoicePause, ngs::Voice *voice) {
+@@ -966,10 +1331,19 @@ EXPORT(int, sceNgsVoicePause, ngs::Voice *voice) {
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
      }
  
@@ -707,7 +731,7 @@ index de115924..b9afffcd 100644
          return RET_ERROR(SCE_NGS_ERROR);
      }
  
-@@ -986,9 +1334,44 @@ EXPORT(SceUInt32, sceNgsVoicePlay, ngs::Voice *voice) {
+@@ -986,9 +1360,44 @@ EXPORT(SceUInt32, sceNgsVoicePlay, ngs::Voice *voice) {
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
      }
  
@@ -754,7 +778,7 @@ index de115924..b9afffcd 100644
      }
      voice->is_pending = false;
  
-@@ -1005,10 +1388,17 @@ EXPORT(int, sceNgsVoiceResume, ngs::Voice *voice) {
+@@ -1005,10 +1414,17 @@ EXPORT(int, sceNgsVoiceResume, ngs::Voice *voice) {
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
      }
  
@@ -773,7 +797,7 @@ index de115924..b9afffcd 100644
          return RET_ERROR(SCE_NGS_ERROR);
      }
  
-@@ -1024,6 +1414,12 @@ EXPORT(SceInt32, sceNgsVoiceSetFinishedCallback, ngs::Voice *voice, Ptr<void> ca
+@@ -1024,6 +1440,12 @@ EXPORT(SceInt32, sceNgsVoiceSetFinishedCallback, ngs::Voice *voice, Ptr<void> ca
      if (!voice)
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
  
@@ -786,7 +810,7 @@ index de115924..b9afffcd 100644
      voice->finished_callback = callback;
      voice->finished_callback_user_data = user_data;
  
-@@ -1039,6 +1435,12 @@ EXPORT(SceInt32, sceNgsVoiceSetModuleCallback, ngs::Voice *voice, const SceUInt3
+@@ -1039,6 +1461,12 @@ EXPORT(SceInt32, sceNgsVoiceSetModuleCallback, ngs::Voice *voice, const SceUInt3
      if (!voice)
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
  
@@ -799,7 +823,7 @@ index de115924..b9afffcd 100644
      ngs::ModuleData *storage = voice->module_storage(module);
      if (!storage) {
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
-@@ -1059,7 +1461,10 @@ EXPORT(SceInt32, sceNgsVoiceSetParamsBlock, ngs::Voice *voice, const SceNgsModul
+@@ -1059,7 +1487,10 @@ EXPORT(SceInt32, sceNgsVoiceSetParamsBlock, ngs::Voice *voice, const SceNgsModul
      if (!voice)
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
  
@@ -811,7 +835,7 @@ index de115924..b9afffcd 100644
  
      const SceInt32 num_errors = voice->parse_params_block(emuenv.mem, header, size);
      if (pNumErrors != nullptr) {
-@@ -1080,7 +1485,10 @@ EXPORT(SceInt32, sceNgsVoiceSetPreset, ngs::Voice *voice, const SceNgsVoicePrese
+@@ -1080,7 +1511,10 @@ EXPORT(SceInt32, sceNgsVoiceSetPreset, ngs::Voice *voice, const SceNgsVoicePrese
      if (!voice || !preset)
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
  
@@ -823,7 +847,7 @@ index de115924..b9afffcd 100644
      if (!voice->set_preset(emuenv.mem, preset))
          return RET_ERROR(SCE_NGS_ERROR);
  
-@@ -1096,6 +1504,12 @@ EXPORT(SceInt32, sceNgsVoiceUnlockParams, ngs::Voice *voice, const SceUInt32 mod
+@@ -1096,6 +1530,12 @@ EXPORT(SceInt32, sceNgsVoiceUnlockParams, ngs::Voice *voice, const SceUInt32 mod
      if (!voice)
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
  
@@ -2350,7 +2374,7 @@ index 067be288..78c1e0b4 100644
 +
  } // namespace ngs
 diff --git a/vita3k/ngs/src/ngs.cpp b/vita3k/ngs/src/ngs.cpp
-index 89e0eeb9..af8095e5 100644
+index 89e0eeb9..9c016d5f 100644
 --- a/vita3k/ngs/src/ngs.cpp
 +++ b/vita3k/ngs/src/ngs.cpp
 @@ -23,12 +23,383 @@
@@ -2852,22 +2876,33 @@ index 89e0eeb9..af8095e5 100644
  
      patch->output_sub_index = subindex;
      patch->output_index = index;
-@@ -206,19 +606,38 @@ Ptr<Patch> Voice::patch(const MemState &mem, const int32_t index, int32_t subind
+@@ -206,19 +606,49 @@ Ptr<Patch> Voice::patch(const MemState &mem, const int32_t index, int32_t subind
      patch->dest = dest;
      patch->source = source;
  
 +    // Record both ends of the routing while the patch and both voices are certainly valid. The patch
 +    // exports later receive only the patch handle, and must not read patch->source / patch->dest to
 +    // recover the voices -- those guest fields can already be freed with their racks.
++    //
++    // Both ends must belong to the same system. PatchAccess locks one scheduler and assumes that lock
++    // covers both voices; if the ends came from different systems, the destination would be outside
++    // the lock's protection. sceNgsPatchCreateRouting already refuses cross-system routing, but the
++    // invariant belongs at the point the data is written, not only at the one caller that happens to
++    // check it today.
 +    {
 +        uint32_t source_generation = 0;
 +        uint32_t dest_generation = 0;
 +        std::shared_ptr<SystemHostState> source_owner;
 +        std::shared_ptr<SystemHostState> dest_owner;
 +        if (ngs::Voice::acquire_owner(source.get(mem), source_generation, source_owner)
-+            && ngs::Voice::acquire_owner(dest.get(mem), dest_generation, dest_owner)) {
++            && ngs::Voice::acquire_owner(dest.get(mem), dest_generation, dest_owner)
++            && dest_owner == source_owner) {
 +            register_patch_owner(patch, source.get(mem), source_generation,
 +                dest.get(mem), dest_generation, std::move(source_owner));
++        } else {
++            // No record means PatchAccess refuses every later call on this patch, which is the right
++            // outcome for a routing whose ends do not share one scheduler lock.
++            LOG_WARN("NGS patch routing left unregistered: ends do not share a system.");
 +        }
 +    }
 +
@@ -2895,7 +2930,7 @@ index 89e0eeb9..af8095e5 100644
          if (std::ranges::contains(patches_1, patch)) {
              found = true;
              break;
-@@ -234,19 +653,19 @@ bool Voice::remove_patch(const MemState &mem, const Ptr<Patch> patch) {
+@@ -234,19 +664,19 @@ bool Voice::remove_patch(const MemState &mem, const Ptr<Patch> patch) {
  }
  
  ModuleData *Voice::module_storage(const uint32_t index) {
@@ -2919,7 +2954,7 @@ index 89e0eeb9..af8095e5 100644
      }
  }
  
-@@ -343,12 +762,34 @@ uint32_t System::get_required_memspace_size(SceNgsSystemInitParams *parameters)
+@@ -343,12 +773,34 @@ uint32_t System::get_required_memspace_size(SceNgsSystemInitParams *parameters)
  }
  
  uint32_t Rack::get_required_memspace_size(MemState &mem, SceNgsRackDescription *description) {
@@ -2959,7 +2994,7 @@ index 89e0eeb9..af8095e5 100644
  }
  
  bool init(State &ngs, MemState &mem) {
-@@ -372,7 +813,8 @@ bool init_system(State &ngs, const MemState &mem, SceNgsSystemInitParams *parame
+@@ -372,7 +824,8 @@ bool init_system(State &ngs, const MemState &mem, SceNgsSystemInitParams *parame
      System *sys = memspace.cast<System>().get(mem);
      sys = new (sys) System(memspace, memspace_size);
  
@@ -2969,7 +3004,7 @@ index 89e0eeb9..af8095e5 100644
  
      sys->max_voices = parameters->max_voices;
      sys->granularity = parameters->granularity;
-@@ -388,20 +830,43 @@ bool init_system(State &ngs, const MemState &mem, SceNgsSystemInitParams *parame
+@@ -388,20 +841,43 @@ bool init_system(State &ngs, const MemState &mem, SceNgsSystemInitParams *parame
  }
  
  void release_system(State &ngs, const MemState &mem, System *system) {
@@ -3018,7 +3053,7 @@ index 89e0eeb9..af8095e5 100644
      system->~System();
  }
  
-@@ -439,45 +904,71 @@ bool init_rack(State &ngs, const MemState &mem, System *system, SceNgsBufferInfo
+@@ -439,45 +915,71 @@ bool init_rack(State &ngs, const MemState &mem, System *system, SceNgsBufferInfo
          new (v) Voice();
          v->init(rack);
  

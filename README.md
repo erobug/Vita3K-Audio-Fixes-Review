@@ -17,7 +17,7 @@
 | PR | 主题 | 文件 | 改动 | 解决 |
 |---|---|---|---|---|
 | **A** | AAC / HE-AAC SBR 语音修复 | 5 | +654 / −42 | 语音半速、卡顿、句尾截断 |
-| **C** | NGS 状态生命周期 + DSP | 20 | +2204 / −195 | NGS 启动崩溃、DSP 模块空实现 |
+| **C** | NGS 状态生命周期 + DSP | 20 | +2287 / −198 | NGS 启动崩溃、DSP 模块空实现 |
 
 两者**文件零交集、符号零互引**，可独立 apply、独立编译、独立审阅。
 
@@ -47,7 +47,11 @@ git am ../patches/commits/0001-ngs-*.patch \
        ../patches/commits/0003-ngs-*.patch \
        ../patches/commits/0004-ngs-*.patch \
        ../patches/commits/0005-ngs-*.patch \
-       ../patches/commits/0006-ngs-*.patch
+       ../patches/commits/0006-ngs-*.patch \
+       ../patches/commits/0007-ngs-*.patch \
+       ../patches/commits/0008-ngs-*.patch \
+       ../patches/commits/0009-ngs-*.patch \
+       ../patches/commits/0010-ngs-*.patch
 ```
 
 或用合并补丁：`git apply ../patches/fix-audio-aac.patch`
@@ -57,7 +61,7 @@ git am ../patches/commits/0001-ngs-*.patch \
 | 文件 | 大小 | SHA-256 |
 |---|---|---|
 | `patches/fix-audio-aac.patch` | 43.8 KB | `1DC1C97817405C7A512B1DE81EFF2310DBCB986191ED1B7CF288AEA44028629F` |
-| `patches/fix-ngs-state-dsp.patch` | 146.7 KB | `40A0B81332BB1FD5217A3676CD1D52C4E41D66D6E8F5194E1F05C6FA75D53683` |
+| `patches/fix-ngs-state-dsp.patch` | 148.8 KB | `F64290E76F05C6E5E07C06627BBB1D0A0FEB21B0833A3C6F1FED185E7D210030` |
 
 补丁用 `eol=lf` 固定换行（见 `.gitattributes`），因此这些哈希在任何检出下都一致。
 
@@ -77,8 +81,8 @@ PR A 单独   → 无法运行                 ← 上游已崩溃（测试依�
 |---|---|---|
 | 纯上游 | — | ❌ 启动崩溃 |
 | **PR A 单独** | ✅ | ❌ 上游已崩溃 |
-| **PR C 单独** | ✅ | ✅ 正常启动，语音半速（R7 exe `EF5C3251`）|
-| **PR A + C** | ✅ | ✅ **一切正常**（R7 exe `37126E1F`）|
+| **PR C 单独** | ✅ | ✅ 正常启动，语音半速（R9 exe `1F9884FD`）|
+| **PR A + C** | ✅ | ✅ **一切正常**（R9 exe `5286109E`）|
 
 **A 单独无法运行目标游戏，这是测试依赖而非代码依赖** —— 两个 PR 的代码完全独立（见 `docs/current-task.md` 的独立性证明）。
 
@@ -101,7 +105,7 @@ PR A 单独   → 无法运行                 ← 上游已崩溃（测试依�
 （`ci-windows-msvc`，Release）；target 数差异来自 CMake 为每次构建求值的对象图，不代表配置差异。**
 | **PR C 单独运行** | ✅ 用户实机确认：正常启动，语音半速（基线，R8 exe `50B3A432`）|
 | **PR A + C 运行** | ✅ 用户实机确认：**语音与 BGM 全部正常**（R8 exe `6F0C4D8C`）|
-| **NGS 生命周期竞态** | ✅ **14 项 R5 + 17 项 R6 + 15 项 R8 测试通过**（`tests/`）|
+| **NGS 生命周期竞态** | ✅ **14 项 R5 + 17 项 R6 + 19 项 R8 测试通过**（`tests/`）|
 | **NGS 生命周期门控覆盖** | ✅ **28 个入口**：19 `NgsVoiceAccess` + 5 `acquire_patch_owner` + 2 `Rack::acquire_owner` + 2 `host_state()`，均在访问 guest 数据前取 owner gate |
 | **FFmpeg MP3 输出格式** | ✅ **实测 s16p**（`tests/ffmpeg_probe.c`）|
 | **MP3 容量边界** | ✅ 三版本算式边界已测（逻辑测试，非样本解码）|
@@ -136,12 +140,12 @@ PR A 单独   → 无法运行                 ← 上游已崩溃（测试依�
 │   └── build-logs/                三次全量构建的日志摘要
 ├── patches/
 │   ├── fix-audio-aac.patch        PR A 合并补丁（43.8 KB）
-│   ├── fix-ngs-state-dsp.patch    PR C 合并补丁（146.7 KB）
-│   └── commits/                   分提交补丁（12 个：A 4 + C 8，供 git am）
+│   ├── fix-ngs-state-dsp.patch    PR C 合并补丁（148.8 KB）
+│   └── commits/                   分提交补丁（14 个：A 4 + C 10，供 git am）
 ├── tests/                         专项测试源码与运行脚本
 │   ├── lifecycle_test.cpp         生命周期竞态（14 项）
 │   ├── lifecycle_order_test.cpp   锁前窗口顺序（17 项）
-│   ├── patch_lifecycle_test.cpp   Patch 两端与所有权（15 项）
+│   ├── patch_lifecycle_test.cpp   Patch 两端与所有权（19 项）
 │   ├── ffmpeg_probe.c             FFmpeg 输出格式实测
 │   ├── run-lifecycle-test.bat
 │   ├── run-lifecycle-order-test.bat

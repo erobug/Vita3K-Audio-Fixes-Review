@@ -1,7 +1,7 @@
 From bb5d86b4c151054b3cfe33afdd9c3c6e7acefc94 Mon Sep 17 00:00:00 2001
 From: vita3k-fix <fix@local>
 Date: Wed, 9 Dec 2026 08:23:43 +0800
-Subject: [PATCH 3/9] ngs: advance zero-length envelope points and retune
+Subject: [PATCH 03/10] ngs: advance zero-length envelope points and retune
  reverb on change
 
 Two DSP edge cases had no defined behaviour:

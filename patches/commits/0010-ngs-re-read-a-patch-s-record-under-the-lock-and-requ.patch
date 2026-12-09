@@ -1,0 +1,125 @@
+From 306ef504dfee82a18221d7af8c245089fb84a49b Mon Sep 17 00:00:00 2001
+From: vita3k-fix <fix@local>
+Date: Wed, 9 Dec 2026 14:25:21 +0800
+Subject: [PATCH 10/10] ngs: re-read a patch's record under the lock, and
+ require both ends to share a system
+
+R8 review confirmed the PatchAccess design and found two consistency gaps rather than
+new use-after-free paths.
+
+A patch can be re-routed while a caller waits on the scheduler mutex. The record was
+read before blocking and only the two recorded voices were re-validated afterwards,
+so if both old ends happened to still be alive the access succeeded while describing
+a routing that no longer existed: PatchGetInfo would return channel counts for the
+previous destination alongside patch contents belonging to the new one. PatchAccess
+now re-reads the record once the lock is held and refuses unless it still names the
+same ends with the same stamps. host_tables_mutex is taken under the scheduler mutex,
+which is the order teardown already uses.
+
+Voice::patch() fetched both owners and registered only the source's, leaving "both
+ends share one system" as an invariant enforced solely by sceNgsPatchCreateRouting.
+PatchAccess locks one scheduler and assumes that lock covers both voices, so the
+invariant now also holds at the point the record is written: registration requires
+dest_owner == source_owner, and otherwise the patch is left unregistered -- which
+makes PatchAccess refuse every later call on it, the correct outcome for a routing
+whose ends do not share a lock.
+
+tests/patch_lifecycle_test.c: the model now keys records by patch address and matches
+exactly, so an unknown handle no longer resolves to whichever record exists. Added the
+re-route-while-waiting case and the wrong-handle case. Corrected the section that had
+presented an integer counter as evidence of shared_ptr/unique_lock destruction order;
+it now says plainly that the real guarantee is member declaration order in PatchAccess
+and that only reading the class confirms it.
+---
+ vita3k/modules/SceNgsUser/SceNgs.cpp | 28 +++++++++++++++++++++++++++-
+ vita3k/ngs/src/ngs.cpp               | 13 ++++++++++++-
+ 2 files changed, 39 insertions(+), 2 deletions(-)
+
+diff --git a/vita3k/modules/SceNgsUser/SceNgs.cpp b/vita3k/modules/SceNgsUser/SceNgs.cpp
+index b9afffcd..69e7e6ff 100644
+--- a/vita3k/modules/SceNgsUser/SceNgs.cpp
++++ b/vita3k/modules/SceNgsUser/SceNgs.cpp
+@@ -144,7 +144,8 @@ private:
+  */
+ class PatchAccess {
+ public:
+-    explicit PatchAccess(const void *patch) {
++    explicit PatchAccess(const void *patch)
++        : patch(patch) {
+         if (!ngs::acquire_patch_owner(patch, source, source_generation, dest, dest_generation, host))
+             return;
+         if (!host)
+@@ -155,6 +156,30 @@ public:
+         // The gate. Only past this point may the patch or either voice be touched.
+         if (host->closing)
+             return;
++
++        // Re-read the record now that the lock is held. The snapshot above was taken before waiting,
++        // and a patch can be re-routed in the meantime: Voice::patch() rewrites both the guest fields
++        // and this record under the same scheduler mutex. If that happened, the old ends may still be
++        // alive while describing a routing that no longer exists, so the caller would read patch
++        // contents belonging to one routing and channel information from another.
++        //
++        // Reading host_tables_mutex while holding the scheduler mutex follows the teardown order
++        // (scheduler, then host tables); doing it the other way round would deadlock.
++        {
++            const ngs::Voice *live_source = nullptr;
++            const ngs::Voice *live_dest = nullptr;
++            uint32_t live_source_generation = 0;
++            uint32_t live_dest_generation = 0;
++            std::shared_ptr<ngs::SystemHostState> live_owner;
++
++            if (!ngs::acquire_patch_owner(patch, live_source, live_source_generation,
++                    live_dest, live_dest_generation, live_owner))
++                return;
++            if (live_source != source || live_source_generation != source_generation
++                || live_dest != dest || live_dest_generation != dest_generation)
++                return;
++        }
++
+         if (!ngs::Voice::still_live(source, source_generation))
+             return;
+         if (!ngs::Voice::still_live(dest, dest_generation))
+@@ -176,6 +201,7 @@ public:
+     ngs::Voice *dest_voice() const { return const_cast<ngs::Voice *>(dest); }
+ 
+ private:
++    const void *patch = nullptr;
+     const ngs::Voice *source = nullptr;
+     uint32_t source_generation = 0;
+     const ngs::Voice *dest = nullptr;
+diff --git a/vita3k/ngs/src/ngs.cpp b/vita3k/ngs/src/ngs.cpp
+index af8095e5..9c016d5f 100644
+--- a/vita3k/ngs/src/ngs.cpp
++++ b/vita3k/ngs/src/ngs.cpp
+@@ -609,15 +609,26 @@ Ptr<Patch> Voice::patch(const MemState &mem, const int32_t index, int32_t subind
+     // Record both ends of the routing while the patch and both voices are certainly valid. The patch
+     // exports later receive only the patch handle, and must not read patch->source / patch->dest to
+     // recover the voices -- those guest fields can already be freed with their racks.
++    //
++    // Both ends must belong to the same system. PatchAccess locks one scheduler and assumes that lock
++    // covers both voices; if the ends came from different systems, the destination would be outside
++    // the lock's protection. sceNgsPatchCreateRouting already refuses cross-system routing, but the
++    // invariant belongs at the point the data is written, not only at the one caller that happens to
++    // check it today.
+     {
+         uint32_t source_generation = 0;
+         uint32_t dest_generation = 0;
+         std::shared_ptr<SystemHostState> source_owner;
+         std::shared_ptr<SystemHostState> dest_owner;
+         if (ngs::Voice::acquire_owner(source.get(mem), source_generation, source_owner)
+-            && ngs::Voice::acquire_owner(dest.get(mem), dest_generation, dest_owner)) {
++            && ngs::Voice::acquire_owner(dest.get(mem), dest_generation, dest_owner)
++            && dest_owner == source_owner) {
+             register_patch_owner(patch, source.get(mem), source_generation,
+                 dest.get(mem), dest_generation, std::move(source_owner));
++        } else {
++            // No record means PatchAccess refuses every later call on this patch, which is the right
++            // outcome for a routing whose ends do not share one scheduler lock.
++            LOG_WARN("NGS patch routing left unregistered: ends do not share a system.");
+         }
+     }
+ 
+-- 
+2.56.0.windows.2
+

@@ -1,7 +1,7 @@
 From 2962bb0508742a8799199f46537bdc75d47df1f1 Mon Sep 17 00:00:00 2001
 From: vita3k-fix <fix@local>
 Date: Wed, 9 Dec 2026 06:26:33 +0800
-Subject: [PATCH 1/9] ngs: keep host state out of guest memory and implement
+Subject: [PATCH 01/10] ngs: keep host state out of guest memory and implement
  the DSP modules
 
 NGS objects are constructed with placement new inside the guest address
