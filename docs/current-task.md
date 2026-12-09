@@ -166,15 +166,17 @@ Voice 大小：248 → 152 字节
 - 触碰 guest 对象（`voice->` / `rack->` / `patch->` / `dest->` 等）或 side table（`module_storage()` / `datas()` / `patch_table_for`）；
 - 是否在同一函数体内出现门控构造。
 
-**结果：23 个导出触碰 guest 状态或 side table，22 个有门控，1 个是 regex 越界误判。**
+**结果：28 个导出门控，共 28 个门控点，每个导出恰好一个。**
 
 | 门控类型 | 数量 | 用途 |
 |---|---:|---|
-| `NgsVoiceAccess` | 16 | 有 voice 句柄的入口 |
-| `PatchAccess` | 4 | 有 patch 句柄的入口 |
+| `NgsVoiceAccess` | 19 | 有 voice 句柄的入口（含 `PatchCreateRouting`，它验证的是 source voice）|
+| `PatchAccess` | 5 | 有 patch 句柄的入口 |
 | `Rack::acquire_owner` | 2 | 有 rack 句柄的入口 |
-| `host_state()` | 2 | system 级（Release / Update）|
-| **合计** | **24** | 22 个 voice/rack/patch + 2 个 system |
+| `host_state()` | 2 | system 级（`SystemRelease` / `SystemUpdate`）|
+| **合计** | **28** | 与 R7 清点的总数一致 |
+
+**统计口径（此前出错的地方）：** 按 `EXPORT(...)` 的函数边界划分，**每个函数只计一次**，不按「是否触碰 guest 字段」过滤。上一版审计先滤掉不直接解引用 guest 字段的导出（`PatchCreateRouting`、`SystemRelease`、`SystemUpdate`、`KeyOff`、`Kill`），再把剩余的分类相加，于是得出了 24 —— 这 5 个函数**确实有门控**，只是它们的 guest 访问发生在被调用的辅助函数里。
 
 **Patch 家族逐项确认全部经过 `PatchAccess`：**
 
@@ -190,9 +192,9 @@ Voice 大小：248 → 152 字节
 
 **直接触碰 scheduler 的入口全部在门控内**（9 个：PatchCreateRouting、RackGetVoiceHandle、RackRelease、SystemRelease、SystemUpdate、VoiceKeyOff、VoiceKill、VoicePause、VoiceResume）。
 
-**唯一「未门控」项：`sceNgsVoiceDefGetTemplate1`**
+**没有未门控的导出。**
 
-函数体只有 8 行，没有 voice/rack/patch 参数，只调用 `ngs::get_voice_definition(emuenv.ngs, emuenv.mem, BUSS_NORMAL_PLAYER)`。审计脚本把紧随其后的辅助函数 `ngsVoiceStateFromHLEState(const Voice* voice)` 里的 `voice->state` 计入了它的范围，是**分段边界误判**，不是真实缺口。
+`sceNgsVoiceDefGetTemplate1` 也不用门控：它的函数体只有 8 行，没有 voice/rack/patch 参数，只调用 `ngs::get_voice_definition(...)` 返回静态定义。早期脚本把它标成未门控，是因为把紧随其后的辅助函数 `ngsVoiceStateFromHLEState(const Voice*)` 里的 `voice->state` 计入了它的范围 —— 那是分段边界误判。按函数边界统计后它不属于需要门控的集合。
 
 **审计局限：** 这是文本匹配，不是控制流分析。它能确认门控对象在函数体内出现，但不能证明它出现在**每一个** guest 访问之前 —— 后者靠 R7 之后的逐入口人工核对（见「R7 完整导出清点」）。两轮审计的结论一致。
 

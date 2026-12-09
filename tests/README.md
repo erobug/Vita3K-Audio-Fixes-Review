@@ -1,6 +1,6 @@
 # Tests
 
-Standalone checks for behaviour that cannot be reached from a running game. Four test sources, no
+Standalone checks for behaviour that cannot be reached from a running game. Five test sources, no
 dependency on the emulator build (only `ffmpeg_probe.c` and `mp3_frame_size_test.cpp` link FFmpeg).
 
 | File | Covers | Cases |
@@ -11,8 +11,18 @@ dependency on the emulator build (only `ffmpeg_probe.c` and `mp3_frame_size_test
 | `ffmpeg_probe.c` | The bundled FFmpeg's MP3 output format (planar? bytes per sample?) | 5 |
 | `mp3_frame_size_test.cpp` | Real MPEG-1/2/2.5 bitstreams: frame sizes and budget fit | 17 |
 
-Run with the matching `.bat`, from a Developer Command Prompt. `ffmpeg_probe` also needs the FFmpeg
-headers and import libraries; the script expects `VITA3K_ROOT` to point at the checkout.
+Run with the matching `.bat`, from a Developer Command Prompt.
+
+`run-ffmpeg-probe.bat` and `run-mp3-frame-size-test.bat` link against the emulator's own FFmpeg,
+so they need a Vita3K checkout. Both read `FFDIR` and only fall back to a sibling `../Vita3K`
+when it is unset; set it before running if your checkout lives elsewhere:
+
+```
+set FFDIR=D:\src\Vita3K
+run-mp3-frame-size-test.bat
+```
+
+The other three runners need only the MSVC toolchain.
 
 ## What these tests prove, and what they do not
 
@@ -31,12 +41,21 @@ through -- but it bounds what the results mean:
 through the same scenario and asserts that R5 reaches the freed object while R6 does not. The R5
 branch is there to demonstrate the bug, not to be tested against.
 
-## Known gap
+## Remaining gaps
 
-`ffmpeg_probe.c` reports what the bundled decoder produces; it does not decode real MPEG-1,
-MPEG-2 or MPEG-2.5 streams. The per-version capacity arithmetic is checked as an expression in
-`lifecycle_test.cpp`, not against genuine bitstreams. Decoding three real files remains unverified,
-and the README says so.
+The MP3 sizing question is now covered by `mp3_frame_size_test.cpp`: it builds Layer III input
+for MPEG-1, MPEG-2 and MPEG-2.5 and runs it through the real decoder, which reports 1152 / 576 /
+576 samples per frame. What is still **not** covered:
+
+- **Non-silent audio.** The frames are constructed, so their headers, sizes and output format are
+  real but the spectrum is not. Nothing here says anything about decoded sound quality.
+- **Encoder-produced files.** The bundled FFmpeg has no MP3 encoder (`--disable-everything`, with
+  only `--enable-decoder=mp3`), so no real-world bitstream is exercised: no variable bitrate, no
+  joint stereo variants, no bit reservoir stress.
+- **The production path.** These tests call FFmpeg the way `receive()` does but never go through
+  `Mp3DecoderState`, so they cannot show that the export path uses these bounds.
+- **ClearContext.** `sceAudiodecClearContext` is still not triggered from inside a game; only its
+  code path is covered by reading.
 
 ---
 
@@ -53,6 +72,8 @@ Covers the patch exports, which had a longer history of mistakes than the voice 
 | 5 | A dead source is refused as well as a dead destination |
 | 6 | A patch re-routed while the caller waits on the lock: a liveness-only check passes on the stale snapshot, re-reading the registry does not |
 | 7 | A different patch handle does not resolve to an existing record |
+| 8 | **R10:** a routing whose ends sit in different systems is not registered, so PatchAccess refuses it |
+| 9 | **R10:** the same system with two racks registers and is accepted |
 
 Sections 1 and 4 keep R7's wrong sequence beside R8's, so the defect is visible rather
 than merely asserted.

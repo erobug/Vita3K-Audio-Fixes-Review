@@ -1,14 +1,33 @@
 @echo off
 REM Verify the bundled FFmpeg mp3 decoder's output sample format.
 REM The decoder assumes 2 bytes per sample; this proves it.
+REM
+REM Set FFDIR to a Vita3K checkout before running. If it is already set, this keeps it;
+REM only an unset FFDIR falls back to a sibling Vita3K directory.
 setlocal
-set FFINC=%~dp0..\..\Vita3K\external\ffmpeg\include
-set FFLIB=%~dp0..\..\Vita3K\build\ci-windows-msvc\external\ffmpeg\lib
-set FFBIN=%~dp0..\..\Vita3K\build\ci-windows-msvc\bin\Release
 
-call "C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat" >nul 2>&1
+if not defined FFDIR set FFDIR=%~dp0..\..\Vita3K
+echo Using FFDIR=%FFDIR%
+
+if not exist "%FFDIR%\external\ffmpeg\include\libavcodec\avcodec.h" (
+  echo ERROR: no FFmpeg headers under "%FFDIR%".
+  echo        Set FFDIR to a Vita3K checkout that has external\ffmpeg\include.
+  exit /b 1
+)
+if not exist "%FFDIR%\build\ci-windows-msvc\external\ffmpeg\lib\avcodec.lib" (
+  echo ERROR: no FFmpeg import libraries under "%FFDIR%\build\ci-windows-msvc".
+  echo        Build the emulator once, or point FFDIR at a tree that has them.
+  exit /b 1
+)
+
+where cl >nul 2>&1 || (echo Run this from a Developer Command Prompt. & exit /b 1)
+
 cd /d "%~dp0"
-cl /nologo /W0 /Fe:ffmpeg_probe.exe ffmpeg_probe.c /I"%FFINC%" /link /LIBPATH:"%FFLIB%" avcodec.lib avutil.lib bcrypt.lib ole32.lib user32.lib
+cl /nologo /W3 /Fe:ffmpeg_probe.exe ffmpeg_probe.c ^
+   /I"%FFDIR%\external\ffmpeg\include" ^
+   /link /LIBPATH:"%FFDIR%\build\ci-windows-msvc\external\ffmpeg\lib" ^
+   avcodec.lib avutil.lib bcrypt.lib ole32.lib user32.lib
 if errorlevel 1 exit /b 1
-copy /y "%FFBIN%\av*.dll" . >nul 2>&1
+
+copy /y "%FFDIR%\build\ci-windows-msvc\bin\Release\av*.dll" . >nul 2>&1
 ffmpeg_probe.exe

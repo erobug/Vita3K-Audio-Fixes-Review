@@ -105,8 +105,8 @@ PR A 单独   → 无法运行                 ← 上游已崩溃（测试依�
 （`ci-windows-msvc`，Release）；target 数差异来自 CMake 为每次构建求值的对象图，不代表配置差异。**
 | **PR C 单独运行** | ✅ 用户实机确认：正常启动，语音半速（基线，R9 exe `1F9884FD`）|
 | **PR A + C 运行** | ✅ 用户实机确认：**语音与 BGM 全部正常**（R9 exe `5286109E`）|
-| **NGS 生命周期竞态** | ✅ **14 项 R5 + 17 项 R6 + 19 项 R8 + 26 项 R9 测试通过**（`tests/`）|
-| **NGS 生命周期门控覆盖** | ✅ **28 个入口**：19 `NgsVoiceAccess` + 5 `acquire_patch_owner` + 2 `Rack::acquire_owner` + 2 `host_state()`，均在访问 guest 数据前取 owner gate |
+| **NGS 生命周期竞态** | ✅ **14 项 R5 + 17 项 R6 + 14 项 R8 + 26 项 R9 测试通过**（`tests/`）|
+| **NGS 生命周期门控覆盖** | ✅ **28 个导出**：19 `NgsVoiceAccess` + 5 `PatchAccess` + 2 `Rack::acquire_owner` + 2 `host_state()`，均在访问 guest 数据前取 owner gate |
 | **FFmpeg MP3 输出格式** | ✅ **实测 s16p**（`tests/ffmpeg_probe.c`）|
 | **MP3 容量边界** | ✅ 三版本算式边界已测（逻辑测试，非样本解码）|
 | ClearContext 专项 | ⚠️ 未测（无游戏内触发路径；失败分支已由代码路径覆盖）|
@@ -143,19 +143,17 @@ PR A 单独   → 无法运行                 ← 上游已崩溃（测试依�
 │   ├── fix-ngs-state-dsp.patch    PR C 合并补丁（148.8 KB）
 │   └── commits/                   分提交补丁（14 个：A 4 + C 10，供 git am）
 ├── tests/                         专项测试源码与运行脚本
-│   ├── lifecycle_test.cpp         生命周期竞态（14 项）
-│   ├── lifecycle_order_test.cpp   锁前窗口顺序（17 项）
-│   ├── patch_lifecycle_test.cpp   Patch 两端与所有权（26 项）
-│   ├── ffmpeg_probe.c             FFmpeg 输出格式实测
-│   ├── mp3_frame_size_test.cpp    MP3 三版本真实码流（17 项）
-│   ├── run-lifecycle-test.bat
+│   ├── README.md                      测试说明与边界声明
+│   ├── ffmpeg_probe.c                 FFmpeg 输出格式实测（5 项）
+│   ├── lifecycle_order_test.cpp       锁前窗口顺序（17 项）
+│   ├── lifecycle_test.cpp             生命周期竞态（14 项）
+│   ├── mp3_frame_size_test.cpp        MP3 三版本真实码流（17 项）
+│   ├── patch_lifecycle_test.cpp       Patch 两端与所有权（26 项）
+│   ├── run-ffmpeg-probe.bat
 │   ├── run-lifecycle-order-test.bat
-│   ├── run-patch-lifecycle-test.bat
-│   └── run-mp3-frame-size-test.bat
-│   ├── README.md                  测试说明与边界声明
-│   ├── lifecycle_test.cpp         NGS 生命周期竞态（14 项）
-│   ├── ffmpeg_probe.c             FFmpeg 输出格式探测
-│   └── run-ffmpeg-probe.bat
+│   ├── run-lifecycle-test.bat
+│   ├── run-mp3-frame-size-test.bat
+│   └── run-patch-lifecycle-test.bat
 └── src/                           本仓库不含源码树，此目录保留为空
 ```
 
