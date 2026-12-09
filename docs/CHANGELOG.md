@@ -46,6 +46,22 @@
 
 ---
 
+### R9 门禁静态审计（复审第 8 节第 4 项）
+
+重新清点全部导出，确认 R7 的 28 个门禁仍在、无新 API 绕过 `PatchAccess`。
+
+- **23 个导出**触碰 guest 状态或 side table，**22 个有门控**
+- `NgsVoiceAccess` 16 + `PatchAccess` 4 + `Rack::acquire_owner` 2 = 22
+- 加 system 级 `host_state()` 2 个 = **24 个门控点**
+- **Patch 家族 5 个入口全部经过 `PatchAccess`**
+- `PatchCreateRouting` 用 `NgsVoiceAccess` 是**正确**的 —— 它处理新 routing 请求，此时 patch 尚不存在
+- **9 个直接触碰 scheduler 的入口全部在门控内**
+- 唯一「未门控」的 `VoiceDefGetTemplate1` 是**脚本分段越界误判**：函数体 8 行、无 guest 参数，匹配到的是紧随其后的辅助函数
+
+**审计局限：** 文本匹配而非控制流分析。能确认门控对象出现，不能证明它出现在每个 guest 访问之前 —— 后者靠人工逐入口核对。两轮审计结论一致。
+
+---
+
 ## 第九轮（2026-12-09）
 
 **触发：** R8 复审确认「没有发现必须阻止提交的 P0/P1 级新问题」，剩两处 P2 一致性问题和文档收尾。

@@ -158,6 +158,46 @@ Voice 大小：248 → 152 字节
 | **R8** | 统一 `PatchAccess` 守护 5 个 Patch 入口：先查 registry 取两端 + owner，再锁，验证通过前不读 patch 字段；`PatchOwner` 记录 source/dest 两端；`host` 声明在 `held` 之前，owner 必然比锁活得久；registry miss 语义明确为「已销毁」 |
 | **R9** | `PatchAccess` 锁内二次读取 registry，比对两端指针与 generation，检测「等待期间被重新路由」；`Voice::patch()` 写入点要求 `dest_owner == source_owner`，不只依赖导出函数检查 |
 
+### R9 门禁静态审计（复审第 8 节第 4 项）
+
+按复审要求，在 R9 上重新清点全部导出，确认 R7 的 28 个门禁仍然存在，且没有新的 API 绕过 `PatchAccess`。
+
+**方法：** 脚本逐导出剥离注释后匹配。计数口径：
+- 触碰 guest 对象（`voice->` / `rack->` / `patch->` / `dest->` 等）或 side table（`module_storage()` / `datas()` / `patch_table_for`）；
+- 是否在同一函数体内出现门控构造。
+
+**结果：23 个导出触碰 guest 状态或 side table，22 个有门控，1 个是 regex 越界误判。**
+
+| 门控类型 | 数量 | 用途 |
+|---|---:|---|
+| `NgsVoiceAccess` | 16 | 有 voice 句柄的入口 |
+| `PatchAccess` | 4 | 有 patch 句柄的入口 |
+| `Rack::acquire_owner` | 2 | 有 rack 句柄的入口 |
+| `host_state()` | 2 | system 级（Release / Update）|
+| **合计** | **24** | 22 个 voice/rack/patch + 2 个 system |
+
+**Patch 家族逐项确认全部经过 `PatchAccess`：**
+
+| 导出 | 门控 |
+|---|---|
+| `sceNgsPatchGetInfo` | `PatchAccess` |
+| `sceNgsPatchRemoveRouting` | `PatchAccess` |
+| `sceNgsVoicePatchSetVolume` | `PatchAccess` |
+| `sceNgsVoicePatchSetVolumes` | `PatchAccess` |
+| `sceNgsVoicePatchSetVolumesMatrix` | `PatchAccess` |
+
+**`sceNgsPatchCreateRouting` 用的是 `NgsVoiceAccess`，不是 `PatchAccess` —— 这是正确的**：它的输入是新的 routing 请求（`patch_info`），此时 patch 尚不存在，没有 patch 句柄可交给 `PatchAccess`。
+
+**直接触碰 scheduler 的入口全部在门控内**（9 个：PatchCreateRouting、RackGetVoiceHandle、RackRelease、SystemRelease、SystemUpdate、VoiceKeyOff、VoiceKill、VoicePause、VoiceResume）。
+
+**唯一「未门控」项：`sceNgsVoiceDefGetTemplate1`**
+
+函数体只有 8 行，没有 voice/rack/patch 参数，只调用 `ngs::get_voice_definition(emuenv.ngs, emuenv.mem, BUSS_NORMAL_PLAYER)`。审计脚本把紧随其后的辅助函数 `ngsVoiceStateFromHLEState(const Voice* voice)` 里的 `voice->state` 计入了它的范围，是**分段边界误判**，不是真实缺口。
+
+**审计局限：** 这是文本匹配，不是控制流分析。它能确认门控对象在函数体内出现，但不能证明它出现在**每一个** guest 访问之前 —— 后者靠 R7 之后的逐入口人工核对（见「R7 完整导出清点」）。两轮审计的结论一致。
+
+---
+
 ### R7 完整导出清点（复审要求）
 
 `SceNgs.cpp` 共有 **59 个导出**。逐个检查后，触碰 guest 对象或 side table 的 **28 个**都已取得 owner gate；其余 31 个不接触这些状态（纯常量、内存大小计算、stubbed 等）。
