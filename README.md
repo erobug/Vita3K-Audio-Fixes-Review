@@ -52,6 +52,15 @@ git am ../patches/commits/0001-ngs-*.patch \
 
 或用合并补丁：`git apply ../patches/fix-audio-aac.patch`
 
+### 校验和
+
+| 文件 | 大小 | SHA-256 |
+|---|---|---|
+| `patches/fix-audio-aac.patch` | 43.8 KB | `1DC1C97817405C7A512B1DE81EFF2310DBCB986191ED1B7CF288AEA44028629F` |
+| `patches/fix-ngs-state-dsp.patch` | 146.7 KB | `40A0B81332BB1FD5217A3676CD1D52C4E41D66D6E8F5194E1F05C6FA75D53683` |
+
+补丁用 `eol=lf` 固定换行（见 `.gitattributes`），因此这些哈希在任何检出下都一致。
+
 ---
 
 ## 为什么拆成两个 PR
@@ -84,15 +93,15 @@ PR A 单独   → 无法运行                 ← 上游已崩溃（测试依�
 | 构建 | 日志行数 | ninja target 数 |
 |---|---:|---:|
 | PR A 单独 | 199,728 | 512 |
-| PR C 单独 | 248,469 | 1,165 |
+| PR C 单独 | 199,934 | 512 |
 | A+C 联合 | 199,934 | 512 |
 
 行数不同是因为清理范围不同：A 与 A+C 只重编了 `codec`/`modules` 相关目标，C 触发了全部目标。
 **这三次都是删除了 `vita3k/` 与 `tools/` 下全部 `.obj`/`.pdb`/`.lib` 后重建，配置相同
 （`ci-windows-msvc`，Release）；target 数差异来自 CMake 为每次构建求值的对象图，不代表配置差异。**
-| **PR C 单独运行** | ✅ 用户实机确认：正常启动，语音半速（基线，R4 版）|
-| **PR A + C 运行** | ✅ 用户实机确认：**语音与 BGM 全部正常**（R4 版）|
-| **NGS 生命周期竞态** | ✅ **15 项 R5 逻辑测试 + 17 项 R6 顺序测试通过**（`tests/lifecycle_test.cpp`）|
+| **PR C 单独运行** | ✅ 用户实机确认：正常启动，语音半速（基线，R8 exe `50B3A432`）|
+| **PR A + C 运行** | ✅ 用户实机确认：**语音与 BGM 全部正常**（R8 exe `6F0C4D8C`）|
+| **NGS 生命周期竞态** | ✅ **14 项 R5 + 17 项 R6 + 15 项 R8 测试通过**（`tests/`）|
 | **NGS 生命周期门控覆盖** | ✅ **28 个入口**：19 `NgsVoiceAccess` + 5 `acquire_patch_owner` + 2 `Rack::acquire_owner` + 2 `host_state()`，均在访问 guest 数据前取 owner gate |
 | **FFmpeg MP3 输出格式** | ✅ **实测 s16p**（`tests/ffmpeg_probe.c`）|
 | **MP3 容量边界** | ✅ 三版本算式边界已测（逻辑测试，非样本解码）|
@@ -127,11 +136,18 @@ PR A 单独   → 无法运行                 ← 上游已崩溃（测试依�
 │   └── build-logs/                三次全量构建的日志摘要
 ├── patches/
 │   ├── fix-audio-aac.patch        PR A 合并补丁（43.8 KB）
-│   ├── fix-ngs-state-dsp.patch    PR C 合并补丁（121.4 KB）
-│   └── commits/                   分提交补丁（10 个，供 git am）
+│   ├── fix-ngs-state-dsp.patch    PR C 合并补丁（146.7 KB）
+│   └── commits/                   分提交补丁（12 个：A 4 + C 8，供 git am）
 ├── tests/                         专项测试源码与运行脚本
+│   ├── lifecycle_test.cpp         生命周期竞态（14 项）
+│   ├── lifecycle_order_test.cpp   锁前窗口顺序（17 项）
+│   ├── patch_lifecycle_test.cpp   Patch 两端与所有权（15 项）
+│   ├── ffmpeg_probe.c             FFmpeg 输出格式实测
+│   ├── run-lifecycle-test.bat
+│   ├── run-lifecycle-order-test.bat
+│   └── run-patch-lifecycle-test.bat
 │   ├── README.md                  测试说明与边界声明
-│   ├── lifecycle_test.cpp         NGS 生命周期竞态（15 项）
+│   ├── lifecycle_test.cpp         NGS 生命周期竞态（14 项）
 │   ├── ffmpeg_probe.c             FFmpeg 输出格式探测
 │   ├── run-lifecycle-test.bat
 │   └── run-ffmpeg-probe.bat

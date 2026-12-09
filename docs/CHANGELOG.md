@@ -6,6 +6,75 @@
 
 ---
 
+## 第八轮（2026-12-09）
+
+**触发：** R7 复审指出 28 个入口的覆盖声明不成立 —— Patch 路径仍有三处竞态。
+
+### C-R7-01 (P0) — PatchGetInfo 在验证前读取 patch
+
+**复审指出的顺序：** acquire → lock → 只查 `closing` → **读 `patch->source` / `patch->dest`** → 才 `still_live`。
+
+`release_rack()` 不设整个 system 的 `closing`，所以等待者取到锁后 `closing` 仍是 false，先读了已释放的 patch，后面的检查保护的是**已经发生**的访问。
+
+**修复：** 所有 Patch 入口改用统一的 `PatchAccess`，构造顺序是「查 registry → 加锁 → 查 closing → **复检 source** → **复检 dest** → alive」，**验证通过前不读 patch 任何字段**。
+
+### C-R7-02 (P0) — 三个 PatchSetVolume 锁后不复检
+
+**问题：** `recorded_source` 和 `source_generation` 取出后从未使用。取得锁后只查 `closing`，直接写 `patch->volume_matrix`。
+
+**修复：** 同上，`PatchAccess::ok()` 已包含两端复检。
+
+### C-R7-03 (P1) — owner 生命周期短于锁
+
+**问题：** `shared_ptr<SystemHostState>` 在内层 `{}` 中，`unique_lock` 在外层。内层结束 `host` 析构，锁仍持有 `host->scheduler.mutex`。若内层 `host` 是最后一个引用，`SystemHostState` 会在锁仍持有时被销毁。
+
+**修复：** `PatchAccess` 的 `host` 成员声明在 `held` 之前，析构顺序保证 owner 比锁活得久。
+
+### C-R7-04 (P1) — PatchGetInfo 不验 destination
+
+**问题：** registry 只记 source。destination 所在 rack 单独释放时，source liveness 能通过，随后 `dest->rack->channels_per_voice` 解引用已析构对象。
+
+**修复：** `PatchOwner` 记录两端（source + dest，各带 generation）；`Voice::patch()` 在两者都确定有效时捕获。
+
+### 复审第 5 点 — registry miss 的语义
+
+复审要求「解释并落实合法但尚未 routing 的 Patch 生命周期保护；registry miss 不能同时代表未 routing 和已 teardown」。
+
+**核实结论：** `Voice::remove_patch()` 只设 `output_sub_index = -1`，**不擦除 registry 记录**。
+
+因此：
+
+| 状态 | registry 记录 |
+|---|---|
+| 已路由，后来 unroute | **仍在**，能解析 |
+| teardown 销毁 | **已擦除** |
+
+**miss 的唯一含义是「已销毁」**，可以安全拒绝。三个 setter 不再把 miss 当作「未路由」放行。
+
+### 本轮测试
+
+`tests/patch_lifecycle_test.cpp` — 15 项，覆盖：
+
+1. destination rack 单独释放（R8 拒绝 / R7 错误接受）
+2. 正常存活 patch 通过
+3. registry miss = 已销毁（unroute 保留记录）
+4. owner 必须比锁活得久（R7 反例 vs R8）
+5. source 单独释放也被拒
+
+**其中 4 项是 R7 错误行为的对照**，用来证明漏洞真实存在，而不是只断言 R8 正确。
+
+### 本轮自我批评
+
+**同一个缺陷第三次出现：「检查没有覆盖到访问」。**
+
+R5：加存活登记 → 然后用 `voice->rack->system` 找 owner（先检查后解引用）
+R6：registry 直接记 owner → 但 `PatchGetInfo` 仍先读 patch 再验
+R8：统一 guard → 这才是结构性正确
+
+**教训：** 加一种保护机制后，必须**重新清点还有哪些路径没被覆盖**，而不是假设「加了机制 = 全覆盖」。R7 我数了 28 个入口，却没检查每个入口内部的**顺序**。
+
+---
+
 ## 第七轮（2026-12-09）
 
 **触发：** R6 复审。总体结论「PR C 进入 R7，不建议以 R6 版本提交上游」；PR A 维持原结论。
