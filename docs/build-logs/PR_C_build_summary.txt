@@ -1,4 +1,4 @@
-PR C alone -- 20 files, +1435/-163
+PR C alone (R3) -- 20 files, +1435/-163, exe SHA 97C11654
 ======================================================================
 log lines scanned : 248469
 compile errors    : 0
