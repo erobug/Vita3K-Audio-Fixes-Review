@@ -24,6 +24,9 @@ run-mp3-frame-size-test.bat
 
 The other three runners need only the MSVC toolchain.
 
+Both FFmpeg runners `pushd` to their own directory and `popd` on every exit path, so they
+compile in place without leaving the caller's working directory changed.
+
 ## What these tests prove, and what they do not
 
 The lifecycle tests **reproduce the decision logic** in standalone C rather than linking the

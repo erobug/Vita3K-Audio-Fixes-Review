@@ -28,19 +28,27 @@ if not exist "%FFBIN%\avcodec*.dll" (
 
 where cl >nul 2>&1 || (echo Run this from a Developer Command Prompt. & exit /b 1)
 
-REM Work relative to this script, not to wherever the caller happens to be.
-cd /d "%~dp0"
+REM Work relative to this script, and leave the caller's directory as it was.
+pushd "%~dp0"
 
 cl /nologo /W3 /Fe:ffmpeg_probe.exe ffmpeg_probe.c ^
    /I"%FFDIR%\external\ffmpeg\include" ^
    /link /LIBPATH:"%FFDIR%\build\ci-windows-msvc\external\ffmpeg\lib" ^
    avcodec.lib avutil.lib bcrypt.lib ole32.lib user32.lib
-if errorlevel 1 exit /b 1
+if errorlevel 1 (
+  popd
+  exit /b 1
+)
 
 copy /y "%FFBIN%\av*.dll" . >nul 2>&1
 if errorlevel 1 (
   echo ERROR: could not copy the FFmpeg DLLs from "%FFBIN%".
+  popd
   exit /b 1
 )
 
 ffmpeg_probe.exe
+set RESULT=%errorlevel%
+
+popd
+exit /b %RESULT%
