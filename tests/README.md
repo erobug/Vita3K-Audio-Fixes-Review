@@ -1,6 +1,6 @@
 # Tests
 
-Standalone checks for behaviour that cannot be reached from a running game. Six test sources, no
+Standalone checks for behaviour that cannot be reached from a running game. Eight test sources, no
 dependency on the emulator build (only `ffmpeg_probe.c` and `mp3_frame_size_test.cpp` link FFmpeg).
 
 | File | Covers | Cases |
@@ -11,6 +11,8 @@ dependency on the emulator build (only `ffmpeg_probe.c` and `mp3_frame_size_test
 | `ffmpeg_probe.c` | The bundled FFmpeg's MP3 output format (planar? bytes per sample?) | 5 |
 | `mp3_frame_size_test.cpp` | Real MPEG-1/2/2.5 bitstreams: frame sizes and budget fit | 17 |
 | `envelope_release_test.cpp` | Release ramp: start gain, completion, and silence for the rest of the block | 12 |
+| `envelope_replay_test.cpp` | Release state across playback cycles: an interrupted release must not silence the voice when it plays again | 9 |
+| `envelope_lifecycle_test.cpp` | Point-index clamping before use, and pause/resume leaving a mid-release ramp alone | 14 |
 
 Run with the matching `.bat`, from a Developer Command Prompt.
 
@@ -23,7 +25,7 @@ set FFDIR=D:\src\Vita3K
 run-mp3-frame-size-test.bat
 ```
 
-The other three runners need only the MSVC toolchain.
+The other six runners need only the MSVC toolchain.
 
 Both FFmpeg runners `pushd` to their own directory and `popd` on every exit path, so they
 compile in place without leaving the caller's working directory changed.

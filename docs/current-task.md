@@ -2,7 +2,7 @@
 
 **任务：** 向 Vita3K 提交两个独立 PR，修复 NGS 音频启动崩溃与 AAC 语音半速问题
 **基线：** `upstream/master` @ `7babe8b2`
-**状态：** PR A 至 R4 稳定（R15 加了 per-frame 容量修正）；PR C 至 R15（同轮修掉二轮复审的 7 项）。CodeRabbit 九条 + 二轮复审 7 项已全部修复并实机验证。三种构建配置全部 `BUILD = 0`，运行验证通过，等待审阅
+**状态：** PR A 至 R17 定稿（5 提交）；PR C 至 R17 定稿（15 提交）。三种构建配置全部 `BUILD = 0`。A+C 实机 15 分钟高频触发音效无掉音。两个上游 PR 已推送。
 
 ---
 
@@ -159,6 +159,8 @@ Voice 大小：248 → 152 字节
 | **R9** | `PatchAccess` 锁内二次读取 registry，比对两端指针与 generation，检测「等待期间被重新路由」；`Voice::patch()` 写入点要求 `dest_owner == source_owner`，不只依赖导出函数检查 |
 | **R14** | CodeRabbit 九条全部修复：跨回调死锁、patch 槽位泄漏、envelope release 接线、rack 预算逐项取整、Voice 8 字节对齐（重排分配顺序，未改 mempool）、零大小参数缓冲跳过（修掉一次完全无声的回归）|
 | **R15** | 二轮复审 7 项：`closing` 移入 `VoiceScheduler`（消除锁外读写的数据竞争，`update()` 在锁内检查并返回 `bool`）；envelope release 起点改用实时插值增益、释放完成后 block 内剩余样本保持静音（host 侧状态放 `EnvelopeLogicalState`，不改 guest 布局）；`init_rack` 失败时注销并析构 Rack；每个 Voice 断言绝对地址 8 字节对齐；新增 12 项 release 测试 |
+| **R16** | envelope 点索引在任何 `envelopePoints[...]` 访问前钳制，`fPosition` 按新段长重约束；新增 `on_state_change` 在 Voice 进入 ACTIVE 时清 host 侧 release 状态 |
+| **R17** | `on_state_change` 补齐 guest 侧 `nReleasing` / `fReleaseScale` —— R16 只清了 host 侧，导致「音效长跑后逐渐消失」。新增 9 项重播测试 + 14 项生命周期测试 |
 
 ### R9 门禁静态审计（复审第 8 节第 4 项）
 

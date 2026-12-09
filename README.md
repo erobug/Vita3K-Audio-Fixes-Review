@@ -33,14 +33,15 @@ cd Vita3K-Audio-Fixes-Review
 git clone https://github.com/Vita3K/Vita3K.git vita3k
 cd vita3k && git checkout 7babe8b2
 
-# 应用 PR A（4 个提交）
+# 应用 PR A（5 个提交）
 git checkout -b pr-a-aac 7babe8b2
 git am ../patches/commits/0001-codec-*.patch \
        ../patches/commits/0002-codec-*.patch \
        ../patches/commits/0003-codec-*.patch \
-       ../patches/commits/0004-codec-*.patch
+       ../patches/commits/0004-codec-*.patch \
+       ../patches/commits/0005-codec-*.patch
 
-# 应用 PR C（6 个提交，另起分支）
+# 应用 PR C（15 个提交，另起分支）
 git checkout -b pr-c-ngs 7babe8b2
 git am ../patches/commits/0001-ngs-*.patch \
        ../patches/commits/0002-ngs-*.patch \
@@ -87,7 +88,7 @@ PR A 单独   → 无法运行                 ← 上游已崩溃（测试依�
 | 纯上游 | — | ❌ 启动崩溃 |
 | **PR A 单独** | ✅ | ❌ 上游已崩溃 |
 | **PR C 单独** | ✅ | ✅ 正常启动，语音半速（R17 exe `CF38D3F1`）|
-| **PR A + C** | ✅ | ✅ **语音、BGM、音效全部正常**（R15 exe `1149E7FE`）|
+| **PR A + C** | ✅ | ✅ **语音、BGM、音效全部正常**（R17 exe `1149E7FE`）|
 
 **A 单独无法运行目标游戏，这是测试依赖而非代码依赖** —— 两个 PR 的代码完全独立（见 `docs/current-task.md` 的独立性证明）。
 
@@ -97,7 +98,7 @@ PR A 单独   → 无法运行                 ← 上游已崩溃（测试依�
 
 | 项 | 状态 |
 |---|---|
-| **三种状态全量构建** | ✅ A 单独 / C 单独 / A+C 全部 `BUILD = 0`，全文零错误（199,934 行 / 199,934 行 / 199,934 行）| 构建 | 日志行数 | ninja target 数 |
+| **三种状态全量构建** | ✅ A 单独 / C 单独 / A+C 全部 `BUILD = 0`，全文零错误（199,728 行 / 199,934 行 / 199,934 行）| 构建 | 日志行数 | ninja target 数 |
 |---|---:|---:|
 | PR A 单独 | 199,728 | 512 |
 | PR C 单独 | 199,934 | 512 |
@@ -106,8 +107,6 @@ PR A 单独   → 无法运行                 ← 上游已崩溃（测试依�
 行数不同是因为清理范围不同：A 与 A+C 只重编了 `codec`/`modules` 相关目标，C 触发了全部目标。
 **这三次都是删除了 `vita3k/` 与 `tools/` 下全部 `.obj`/`.pdb`/`.lib` 后重建，配置相同
 （`ci-windows-msvc`，Release）；target 数差异来自 CMake 为每次构建求值的对象图，不代表配置差异。**
-| **PR C 单独运行** | ✅ 用户实机确认：声音正常，语音半速（R15 exe `2BB4D715`）|
-| **PR A + C 运行** | ✅ 用户实机确认：**语音、BGM、音效全部正常**（R15 exe `B2D0D49C`）|
 | **NGS 生命周期门控覆盖** | ✅ **28 个导出**：19 `NgsVoiceAccess` + 5 `PatchAccess` + 2 `Rack::acquire_owner` + 2 `host_state()`，均在访问 guest 数据前取 owner gate |
 | **FFmpeg MP3 输出格式** | ✅ **实测 s16p**（`tests/ffmpeg_probe.c`）|
 | **MP3 容量边界** | ✅ 三版本算式边界已测（逻辑测试，非样本解码）|
@@ -152,6 +151,9 @@ PR A 单独   → 无法运行                 ← 上游已崩溃（测试依�
 │   ├── lifecycle_test.cpp             生命周期竞态（14 项）
 │   ├── mp3_frame_size_test.cpp        MP3 三版本真实码流（17 项）
 │   ├── patch_lifecycle_test.cpp       Patch 两端与所有权（26 项）
+│   ├── envelope_release_test.cpp      Envelope release 行为（12 项）
+│   ├── envelope_replay_test.cpp       重播后 release 状态（9 项）
+│   ├── envelope_lifecycle_test.cpp    索引钳制与生命周期（14 项）
 │   ├── envelope_release_test.cpp      Envelope release 行为（12 项）
 │   ├── run-ffmpeg-probe.bat
 │   ├── run-lifecycle-order-test.bat
