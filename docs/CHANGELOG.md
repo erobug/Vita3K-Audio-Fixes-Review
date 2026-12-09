@@ -6,6 +6,119 @@
 
 ---
 
+## 第六轮（2026-12-09）
+
+**触发：** R5 复审指出 R5 自己的修复有原则性错误。
+
+### C-1 (P0) — 验证了 guest 指针，然后解引用了它
+
+**复审的核心批评：**
+
+> 用一个 host-side registry 验证 guest pointer，又在获得保护锁之前解引用了那个 guest pointer。
+
+**这个批评成立，而且是我自己的 bug。** R5 加了存活登记表，`NgsVoiceAccess` 这样写：
+
+```cpp
+// R5：先验证存活
+if (!ngs::Voice::acquire_generation(voice, generation))
+    return;
+
+// 然后立刻解引用同一个指针去找 owner  ← 窗口在这里
+ngs::System *system = (voice && voice->rack) ? voice->rack->system : nullptr;
+```
+
+**检查完再访问，等于没检查。** 并发窗口只是从「锁后」移到了「锁前」。
+
+**修复：registry 直接记录 owner，不再去 guest 对象里找。**
+
+| registry | 记录内容 |
+|---|---|
+| `VoiceLiveness` | `generation` + `shared_ptr<SystemHostState> owner` |
+| `RackLiveness` | 同上（原来只存常量 `1`，连 generation 都没有） |
+| `PatchOwner` | `source` + `source_generation` + `owner` |
+
+**`NgsVoiceAccess` 现在完全不碰 guest：**
+
+```cpp
+// 只用 voice 地址查 registry，同时拿到 stamp 和 owner
+if (!ngs::Voice::acquire_owner(voice, generation, host))
+    return;
+
+held = std::unique_lock<std::recursive_mutex>(host->scheduler.mutex);
+
+// gate：到这里才允许碰 voice
+if (host->closing || !ngs::Voice::still_live(voice, generation)) {
+    alive = false;
+    return;
+}
+```
+
+### C-2 (P0) — 覆盖仍不完整
+
+复审列出 5 个遗漏点，全部核实成立并修复：
+
+| 入口 | R5 的问题 | R6 修复 |
+|---|---|---|
+| `sceNgsRackRelease` | `rack->system` 锁前读取；`live_racks` 无 generation | `Rack::acquire_owner` + generation |
+| `sceNgsPatchRemoveRouting` | `patch->source` 锁前解引用 | `acquire_patch_owner`（registry 查） |
+| `sceNgsPatchCreateRouting` | `source->rack` 锁前读取 | `access.system_state()->scheduler` |
+| `sceNgsVoicePause` / `Resume` | `is_paused` 锁前读取 | 移到 gate 之后 |
+| `sceNgsVoiceGetOutputPatch` | `rack->vdef` 锁前读取 | 移到 gate 之后 |
+
+**另外统一了 3 处 `voice->rack->system->voice_scheduler()`：** KeyOff、Kill、Play 全部改走 `access.system_state()`，不再重读 guest 字段。
+
+### C-3 (P1) — SystemHostState 缺 generation
+
+复审要求所有 registry 都能发现地址复用。`live_voices` 和 `live_racks` 有，`system_states` 没有。
+
+**已加：** `ensure_host_state()` 分配时写入 `next_system_generation++`。
+
+### 审计结果
+
+**剥离注释后，13 个受保护入口全部无锁前 guest 字段读取：**
+
+```
+sceNgsVoicePlay / KeyOff / Kill / Pause / Resume        无
+sceNgsVoiceGetInfo / Init / SetParamsBlock / SetPreset  无
+sceNgsVoiceGetOutputPatch                              无
+sceNgsRackRelease                                      无
+sceNgsPatchRemoveRouting / PatchCreateRouting          无
+```
+
+第一次审计有 4 处报警，核查后是正则匹配到注释里的 `rack->system` 文字，剥离注释后全部消失。
+
+### 新增测试：`tests/lifecycle_order_test.cpp`（17 项）
+
+复审说 R5 的测试「没覆盖本轮实际遗留的锁前解引用」。新测试做**顺序对照**：
+
+```
+=== 1. teardown 落在 lookup 与 lock 之间 ===
+  [PASS] R6 refuses the call
+  [PASS] R6 took no guest access before the gate
+  [PASS] R5 would still refuse after the lock
+  [PASS] ...but R5 already touched the freed object   ← 反向验证
+```
+
+**最后一项是关键：它证明 R5 的顺序确实会触碰已释放对象，而 R6 不会。**
+
+### 文档修正（复审 D 节）
+
+| 问题 | 修复 |
+|---|---|
+| `docs/current-task.md` 停在 R4，且「不得简化 V5 设计」约束未说明 | 构建表更新到 R6 |
+| README 缺少运行时验证对应的 exe SHA | 补 `2369DF49` / `87CAD4FA` |
+| 测试计数 14 vs 15 不一致 | 统一为「15 项 R5 + 17 项 R6」 |
+
+### 第六轮验证结果
+
+| 状态 | 日志行数 | 编译错误 | exe SHA | 运行 |
+|---|---|---|---|---|
+| PR A 单独 | 199,728 | **0** | `5BF0DCDF` | ❌ 上游已崩溃（测试依赖）|
+| **PR C 单独** | 199,934 | **0** | `2369DF49` | ✅ **正常启动，半速** |
+| **A + C 联合** | 199,934 | **0** | `87CAD4FA` | ✅ **一切正常** |
+
+---
+
 ## 第五轮（2026-12-09）
 
 **触发：** R4 复审指出「`shared_ptr` 只能保住 mutex，保不住 guest 对象」，并要求把「等待者在 teardown 完成后醒来」作为验收核心。

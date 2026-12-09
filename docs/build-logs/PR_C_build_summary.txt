@@ -1,4 +1,4 @@
-PR C alone (R5) -- 20 files, +1865/-169, exe SHA 5ED8C167
+PR C alone (R6) -- 20 files, +2059/-170, exe 2369DF49
 ======================================================================
 log lines scanned : 199934
 compile errors    : 0
@@ -12,6 +12,6 @@ ERROR LINES (must be empty):
 
 FINAL LINK STEPS:
 ----------------------------------------------------------------------
-[455/512] Linking CXX executable vita3k\util\Release\util-tests.exe
+[455/512] Linking CXX executable vita3k\module\Release\module-tests.exe
 [510/512] Linking CXX executable vita3k\cheat\Release\cheat-tests.exe
 [511/512] Linking CXX executable bin\Release\Vita3K.exe

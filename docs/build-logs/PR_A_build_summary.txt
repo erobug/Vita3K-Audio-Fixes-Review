@@ -1,4 +1,4 @@
-PR A alone (R5) -- 5 files, +654/-42, exe SHA 5BF0DCDF
+PR A alone -- 5 files, +654/-42, exe 5BF0DCDF
 ======================================================================
 log lines scanned : 199728
 compile errors    : 0

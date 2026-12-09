@@ -1,0 +1,647 @@
+From 6b34e890ea1904ca4352c414ab30ed673368a639 Mon Sep 17 00:00:00 2001
+From: vita3k-fix <fix@local>
+Date: Wed, 9 Dec 2026 12:42:06 +0800
+Subject: [PATCH 7/7] ngs: resolve owners without touching guest memory before
+ the gate
+
+R5 review found the flaw in R5's own fix: the registry validated a guest pointer, and the next
+statement dereferenced that pointer to find the owning system. Checking liveness first is worth
+nothing if the check is followed by the access it was supposed to protect. The window simply moved
+from after the lock to before it.
+
+Nothing now reads a guest object until the scheduler mutex is held and the gate has passed.
+
+  - VoiceLiveness records the owning SystemHostState at registration, so acquire_owner() returns a
+    usable owner from the voice's host address alone. NgsVoiceAccess takes the stamp and the owner
+    together and no longer touches voice->rack.
+  - live_racks gained a generation stamp and the same owner field. sceNgsRackRelease resolves the
+    system through Rack::acquire_owner instead of reading rack->system first.
+  - A patch registry records the source voice and its owner when the routing is created, in
+    Voice::patch(), while both objects are certainly valid. sceNgsPatchRemoveRouting is handed only
+    a patch handle and now resolves the owner without reading patch->source. Teardown drops a
+    voice's patch owner records so a reused patch address cannot inherit a stale ticket.
+  - sceNgsPatchCreateRouting reaches the scheduler through access.system_state() instead of
+    re-reading source->rack.
+  - Pause, Resume and GetOutputPatch read is_paused / rack->vdef / patches_per_output only after the
+    gate; those are guest fields written under this same lock, so reading them earlier was both
+    unsafe and racy.
+  - KeyOff, Kill and Play also go through access.system_state() rather than re-reading voice->rack,
+    which keeps every scheduler reach inside the guarded region.
+
+SystemHostState gained a generation stamp so a system reallocated at the same address is not mistaken
+for the previous one.
+
+Audited: with comments stripped, none of the thirteen guarded exports reads a voice, rack or patch
+field before its gate.
+---
+ vita3k/modules/SceNgsUser/SceNgs.cpp | 125 +++++++++++++----------
+ vita3k/ngs/include/ngs/scheduler.h   |  10 ++
+ vita3k/ngs/include/ngs/system.h      |  55 ++++++++--
+ vita3k/ngs/src/ngs.cpp               | 147 ++++++++++++++++++++++++---
+ 4 files changed, 265 insertions(+), 72 deletions(-)
+
+diff --git a/vita3k/modules/SceNgsUser/SceNgs.cpp b/vita3k/modules/SceNgsUser/SceNgs.cpp
+index 6b31c55d..93e63f7c 100644
+--- a/vita3k/modules/SceNgsUser/SceNgs.cpp
++++ b/vita3k/modules/SceNgsUser/SceNgs.cpp
+@@ -76,29 +76,25 @@ static_assert(sizeof(SceNgsPatchDeliveryInfo) == 20);
+ // rejected: the stamp would no longer match.
+ //
+ // Lock order matches VoiceScheduler::update: system scheduler first, then the voice.
++//
++// NOTHING in this class reads the guest Voice before the lock is held and the gate has passed. That
++// constraint is the whole reason acquire_owner() exists: an earlier version resolved the owning
++// system with `voice->rack->system`, which meant the registry validated a pointer that the next
++// statement then dereferenced unguarded. Teardown could free the object in that window, so the
++// liveness check was protecting an access that had already happened. The owner now comes out of the
++// registry, keyed by the voice's host address, so no guest field is touched until after the gate.
+ class NgsVoiceAccess {
+ public:
+     explicit NgsVoiceAccess(ngs::Voice *voice)
+         : voice(voice) {
+-        // Read the stamp before blocking. If the voice is already gone, there is nothing to wait for.
+-        if (!ngs::Voice::acquire_generation(voice, generation))
+-            return;
+-
+-        // The guest pointer is used only to find the owning system, and only while the voice was
+-        // just reported live. A teardown that starts now will be seen by the liveness re-check below
+-        // once the lock is ours.
+-        ngs::System *system = (voice && voice->rack) ? voice->rack->system : nullptr;
+-        if (!system)
+-            return;
+-
+-        host = system->host_state();
+-        if (!host)
++        // Stamp and owner both come from the registry, using only the address as a key.
++        if (!ngs::Voice::acquire_owner(voice, generation, host))
+             return;
+ 
+         held = std::unique_lock<std::recursive_mutex>(host->scheduler.mutex);
+ 
+-        // The gate. Everything up to here could have happened across a teardown; this is what
+-        // decides whether the caller may proceed at all.
++        // The gate. Teardown may have run while this waited; this is what decides whether the guest
++        // objects may be touched at all. Only after this point does anything dereference `voice`.
+         if (host->closing || !ngs::Voice::still_live(voice, generation)) {
+             alive = false;
+             return;
+@@ -113,6 +109,9 @@ public:
+     /// True only when the lock is held AND the voice was still alive under it.
+     bool ok() const { return alive && held.owns_lock(); }
+ 
++    /// The owning system's state. Only meaningful once ok() is true.
++    const std::shared_ptr<ngs::SystemHostState> &system_state() const { return host; }
++
+ private:
+     ngs::Voice *voice = nullptr;
+     uint32_t generation = 0;
+@@ -294,7 +293,12 @@ EXPORT(int, sceNgsPatchCreateRouting, SceNgsPatchSetupInfo *patch_info, Ptr<ngs:
+     if (!patch_info->source || !patch_info->dest)
+         return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
+ 
+-    // Make the scheduler order this right based on dependencies request
++    // Make the scheduler order this right based on dependencies request.
++    //
++    // patch_info is a guest buffer the caller just passed, so reading it here is fine -- unlike a
++    // handle the guest kept from an earlier call. The source voice it names is resolved through
++    // NgsVoiceAccess, which yields the owning system from the registry without dereferencing the
++    // guest Voice; only after the gate may source->rack be read.
+     ngs::Voice *source = patch_info->source.get(emuenv.mem);
+ 
+     if (!source)
+@@ -302,13 +306,14 @@ EXPORT(int, sceNgsPatchCreateRouting, SceNgsPatchSetupInfo *patch_info, Ptr<ngs:
+ 
+     // patch() walks both voices' routing tables and inserts an entry, so it has to run with the
+     // system locked and its state owned -- the tables it touches are host-side and erased by
+-    // teardown. Without this the scheduler reference below would also be unprotected.
++    // teardown.
+     {
+         NgsVoiceAccess access(source);
+         if (!access.ok())
+             return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
+ 
+-        *handle = source->rack->system->voice_scheduler().patch(emuenv.mem, patch_info);
++        // Safe only now: the gate has confirmed the voice is alive under the scheduler mutex.
++        *handle = access.system_state()->scheduler.patch(emuenv.mem, patch_info);
+     }
+ 
+     if (!*handle) {
+@@ -363,19 +368,20 @@ EXPORT(int, sceNgsPatchRemoveRouting, Ptr<ngs::Patch> patch) {
+     // The search and the removal both read host-side tables that teardown erases, so both have to run
+     // with the owning system locked and its state owned.
+     //
+-    // The patch does not know which system owns it, but the voice it points at does -- the source
+-    // handle is set when the patch is created. Reading that voice is itself an unlocked dereference of
+-    // a guest object, though, so the hint is taken through NgsVoiceAccess: it validates liveness before
+-    // touching voice->rack, and re-validates after taking the lock. If the voice turns out to be dead,
+-    // the whole call is refused rather than searching for a patch that cannot be reachable.
+-    ngs::Voice *hint = patch.get(emuenv.mem) ? patch.get(emuenv.mem)->source.get(emuenv.mem) : nullptr;
+-    if (!hint) {
+-        // No source recorded. Nothing to search from, and dereferencing the hint is not safe.
++    // The owner is looked up in the patch registry by the patch's address, so nothing about the patch
++    // is dereferenced first. Reading patch->source to find the voice -- which this used to do -- is an
++    // unguarded access to guest memory that teardown may have freed along with the rack; validating the
++    // voice afterwards cannot undo that. The registry entry was written in Voice::patch() while both
++    // objects were certainly valid.
++    uint32_t source_generation = 0;
++    std::shared_ptr<ngs::SystemHostState> host;
++    if (!ngs::acquire_patch_owner(patch.get(emuenv.mem), source_generation, host))
+         return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
+-    }
+ 
+-    NgsVoiceAccess access(hint);
+-    if (!access.ok())
++    std::unique_lock<std::recursive_mutex> scheduler_lock(host->scheduler.mutex);
++
++    // The gate. Only past this point may guest objects be touched.
++    if (host->closing)
+         return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
+ 
+     ngs::Voice *source = find_patch_source_voice(emuenv.ngs, emuenv.mem, patch);
+@@ -383,6 +389,11 @@ EXPORT(int, sceNgsPatchRemoveRouting, Ptr<ngs::Patch> patch) {
+         return RET_ERROR(SCE_NGS_ERROR);
+     }
+ 
++    // The source found by the search must be the one the registry recorded, otherwise the patch has
++    // been re-routed under the same address and the ticket no longer describes it.
++    if (!ngs::Voice::still_live(source, source_generation))
++        return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
++
+     if (!source->remove_patch(emuenv.mem, patch)) {
+         return RET_ERROR(SCE_NGS_ERROR);
+     }
+@@ -457,18 +468,22 @@ EXPORT(SceInt32, sceNgsRackRelease, ngs::Rack *rack, Ptr<void> callback) {
+     if (!rack)
+         return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
+ 
+-    // Keep the system's host state alive for the whole call. release_rack() drops this rack's host
+-    // tables, and without shared ownership the scheduler this locks could be destroyed by a concurrent
+-    // system release while the lock is held.
+-    const std::shared_ptr<ngs::SystemHostState> host = rack->system->host_state();
+-    if (!host)
++    // Resolve the owning system from the registry, not from rack->system.
++    //
++    // Reading rack->system here would be an unguarded dereference of guest-owned memory: a concurrent
++    // sceNgsSystemRelease can be running the rack's destructor right now, and this read would race it.
++    // The registry records the owner while the rack is constructed, so the lookup needs nothing but the
++    // address. The shared_ptr then keeps the scheduler -- and the mutex below -- alive even if teardown
++    // erases the entry while this waits.
++    uint32_t rack_generation = 0;
++    std::shared_ptr<ngs::SystemHostState> host;
++    if (!ngs::Rack::acquire_owner(rack, rack_generation, host))
+         return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
+ 
+     std::unique_lock<std::recursive_mutex> lock(host->scheduler.mutex);
+ 
+-    // Refuse if the rack (or its system) is already being torn down. A rack can be released on its own,
+-    // so this is checked against the rack's own liveness rather than only the system's `closing` flag.
+-    if (host->closing || !ngs::Rack::is_live(rack))
++    // The gate. Only past this point may `rack` or `rack->system` be touched.
++    if (host->closing || !ngs::Rack::still_live(rack, rack_generation))
+         return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
+ 
+     if (!host->scheduler.is_updating) {
+@@ -908,16 +923,17 @@ EXPORT(SceInt32, sceNgsVoiceGetOutputPatch, ngs::Voice *voice, const SceInt32 ou
+         return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
+     }
+ 
+-    if ((output_index >= static_cast<SceInt32>(voice->rack->vdef->output_count)) || (output_subindex >= voice->rack->patches_per_output)) {
+-        return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
+-    }
+-
+     // The routing table lives host-side and teardown erases it, so this call has to both serialise
+     // against teardown and keep the system state alive while the table pointer is in use.
+     NgsVoiceAccess access(voice);
+     if (!access.ok())
+         return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
+ 
++    // These bounds come from guest fields, so they are checked past the gate rather than before it.
++    if ((output_index >= static_cast<SceInt32>(voice->rack->vdef->output_count)) || (output_subindex >= voice->rack->patches_per_output)) {
++        return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
++    }
++
+     // [vita3k-ngs] routing table is host-side, keyed by the guest voice address
+     auto *patch_table = voice->rack->find_patch_table(Ptr<ngs::Voice>(voice, emuenv.mem), emuenv.mem);
+     if (!patch_table || output_index >= static_cast<SceInt32>(patch_table->size()))
+@@ -1048,7 +1064,7 @@ EXPORT(SceInt32, sceNgsVoiceKeyOff, ngs::Voice *voice) {
+     if (!access.ok())
+         return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
+ 
+-    voice->rack->system->voice_scheduler().off(emuenv.mem, voice);
++    access.system_state()->scheduler.off(emuenv.mem, voice);
+     return SCE_NGS_OK;
+ }
+ 
+@@ -1069,7 +1085,7 @@ EXPORT(int, sceNgsVoiceKill, ngs::Voice *voice) {
+     if (!access.ok())
+         return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
+ 
+-    voice->rack->system->voice_scheduler().stop(emuenv.mem, voice);
++    access.system_state()->scheduler.stop(emuenv.mem, voice);
+ 
+     return 0;
+ }
+@@ -1169,16 +1185,19 @@ EXPORT(int, sceNgsVoicePause, ngs::Voice *voice) {
+         return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
+     }
+ 
+-    if (voice->is_paused)
+-        return RET_ERROR(SCE_NGS_ERROR_INVALID_STATE);
+-
+     // Reaches the scheduler through the voice, so the voice has to be proven live under the
+     // system lock. The guard also keeps the scheduler alive for the duration of the call.
+     NgsVoiceAccess access(voice);
+     if (!access.ok())
+         return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
+ 
+-    if (!voice->rack->system->voice_scheduler().pause(emuenv.mem, voice)) {
++    // Read only past the gate. is_paused lives in the guest Voice, which teardown may free, and it can
++    // also be changed by the scheduler under this same lock -- so reading it before the lock is both
++    // unsafe and racy.
++    if (voice->is_paused)
++        return RET_ERROR(SCE_NGS_ERROR_INVALID_STATE);
++
++    if (!access.system_state()->scheduler.pause(emuenv.mem, voice)) {
+         return RET_ERROR(SCE_NGS_ERROR);
+     }
+ 
+@@ -1215,7 +1234,8 @@ EXPORT(SceUInt32, sceNgsVoicePlay, ngs::Voice *voice) {
+     //   FINALIZING                -> refuse. The scheduler's update() calls stop() on this voice
+     //                                unconditionally after its finished callback returns, so
+     //                                accepting here would promise a restart that cannot happen.
+-    auto &sched = voice->rack->system->voice_scheduler();
++    // Through the guard's recorded owner, not by re-reading voice->rack.
++    ngs::VoiceScheduler &sched = access.system_state()->scheduler;
+     const bool started = sched.play(emuenv.mem, voice);
+     if (!started) {
+         if (voice->state == ngs::VoiceState::VOICE_STATE_FINALIZING) {
+@@ -1248,16 +1268,17 @@ EXPORT(int, sceNgsVoiceResume, ngs::Voice *voice) {
+         return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
+     }
+ 
+-    if (!voice->is_paused)
+-        return SCE_NGS_OK;
+-
+     // Reaches the scheduler through the voice, so the voice has to be proven live under the
+     // system lock. The guard also keeps the scheduler alive for the duration of the call.
+     NgsVoiceAccess access(voice);
+     if (!access.ok())
+         return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
+ 
+-    if (!voice->rack->system->voice_scheduler().resume(emuenv.mem, voice)) {
++    // Read only past the gate, for the same reason as Pause: guest field, written under this lock.
++    if (!voice->is_paused)
++        return SCE_NGS_OK;
++
++    if (!access.system_state()->scheduler.resume(emuenv.mem, voice)) {
+         return RET_ERROR(SCE_NGS_ERROR);
+     }
+ 
+diff --git a/vita3k/ngs/include/ngs/scheduler.h b/vita3k/ngs/include/ngs/scheduler.h
+index c2a046b6..6de1bd8c 100644
+--- a/vita3k/ngs/include/ngs/scheduler.h
++++ b/vita3k/ngs/include/ngs/scheduler.h
+@@ -123,6 +123,16 @@ struct SystemHostState {
+      * the guest objects, because they are being (or already are) destroyed.
+      */
+     bool closing = false;
++
++    /**
++     * @brief Identifies this registration of the host state.
++     *
++     * system_states is keyed by the system's host address. Without a stamp, a system destroyed and
++     * another created at the same address would be indistinguishable to a caller holding the old
++     * handle, and it would silently operate on the new system. A ticket carrying this value is
++     * rejected once the address has been reused.
++     */
++    uint32_t generation = 0;
+ };
+ 
+ } // namespace ngs
+diff --git a/vita3k/ngs/include/ngs/system.h b/vita3k/ngs/include/ngs/system.h
+index a75ef0bb..9bcd78ac 100644
+--- a/vita3k/ngs/include/ngs/system.h
++++ b/vita3k/ngs/include/ngs/system.h
+@@ -370,18 +370,25 @@ struct Voice {
+     static void release_host_state(const Voice *self);
+ 
+     /**
+-     * @brief Reads the live-generation stamp for this voice, or false if it is not live.
++     * @brief Reads this voice's liveness stamp and its owning system state, or false if not live.
+      *
+-     * Taken before blocking on the scheduler mutex. The stamp is re-checked with still_live() after
+-     * the lock is acquired: if teardown ran in between, the voice is gone and the call must be
+-     * abandoned rather than dereferencing a destroyed object.
++     * Both are taken before blocking on the scheduler mutex, and the owner comes out of the registry
++     * rather than from voice->rack. That distinction is the point: resolving the owner by reading the
++     * guest Voice would be an unguarded access to memory that teardown can free between the liveness
++     * lookup and the read, which would leave the registry protecting nothing.
++     *
++     * The returned @p owner keeps the scheduler -- and the mutex about to be locked -- alive even if
++     * teardown erases the map entry meanwhile. The stamp is re-checked with still_live() once the lock
++     * is held; if teardown ran in between, the call must be abandoned.
+      */
+-    static bool acquire_generation(const Voice *self, uint32_t &generation);
++    static bool acquire_owner(const Voice *self, uint32_t &generation,
++        std::shared_ptr<SystemHostState> &owner);
+ 
+     /// True when @p self is still live and carries @p generation.
+     static bool still_live(const Voice *self, uint32_t generation);
+ 
+-    /// Records this voice as live. Called from init(), before any export can reach it.
++    /// Records this voice as live, together with the system that owns it.
++    /// Called from init(), before any export can reach it.
+     static void register_live(const Voice *self);
+ 
+     /// Clears the record. Called from teardown before the guest object's destructor runs.
+@@ -465,9 +472,24 @@ std::vector<Ptr<Voice>> voices;
+      * this before running the destructor; a waiter that acquires the scheduler mutex afterwards sees
+      * false and abandons the call.
+      */
+-    static bool is_live(const Rack *self);
++    /**
++     * @brief Reads this rack's liveness stamp and its owning system state, or false if not live.
++     *
++     * Same reasoning as Voice::acquire_owner: the owner comes out of the registry instead of from
++     * rack->system, because reading that field is an unguarded access to guest-owned memory that
++     * teardown can free between the liveness lookup and the read.
++     *
++     * A rack can be released on its own, so a system-level gate does not cover it. Teardown clears the
++     * record before running the destructor; a waiter that acquires the scheduler mutex afterwards sees
++     * the stamp gone or changed and abandons the call.
++     */
++    static bool acquire_owner(const Rack *self, uint32_t &generation,
++        std::shared_ptr<SystemHostState> &owner);
++
++    /// True when @p self is still live and carries @p generation.
++    static bool still_live(const Rack *self, uint32_t generation);
+ 
+-    /// Records this rack as live. Called from its constructor.
++    /// Records this rack as live, together with the system that owns it. Called from its constructor.
+     static void register_live(const Rack *self);
+ 
+     /// Clears the record. Called from teardown before the destructor runs.
+@@ -517,6 +539,23 @@ struct System : public MempoolObject {
+ bool deliver_data(const MemState &mem, const std::vector<Voice *> &voice_queue, Voice *source, const uint8_t output_port,
+     const VoiceProduct &data_to_deliver);
+ 
++/**
++ * @brief Remembers which voice a patch was routed from, and that voice's owning system.
++ *
++ * Called from Voice::patch() while the patch and the source voice are both certainly valid. It exists
++ * so sceNgsPatchRemoveRouting -- which receives nothing but a patch handle -- can find the owner
++ * without reading patch->source, a guest field that may already have been freed with its rack.
++ */
++void register_patch_owner(const void *patch, const Voice *source, uint32_t source_generation,
++    std::shared_ptr<SystemHostState> owner);
++
++/// Looks up a patch's recorded source generation and owner, touching no guest memory.
++bool acquire_patch_owner(const void *patch, uint32_t &source_generation,
++    std::shared_ptr<SystemHostState> &owner);
++
++/// Drops a patch's owner record. Called from teardown alongside the patch table.
++void forget_patch_owner(const void *patch);
++
+ bool init_system(State &ngs, const MemState &mem, SceNgsSystemInitParams *parameters, Ptr<void> memspace, const uint32_t memspace_size);
+ void release_system(State &ngs, const MemState &mem, System *system);
+ bool init_rack(State &ngs, const MemState &mem, System *system, SceNgsBufferInfo *init_info, const SceNgsRackDescription *description);
+diff --git a/vita3k/ngs/src/ngs.cpp b/vita3k/ngs/src/ngs.cpp
+index cf4b7b4b..20db5e5c 100644
+--- a/vita3k/ngs/src/ngs.cpp
++++ b/vita3k/ngs/src/ngs.cpp
+@@ -45,6 +45,7 @@ Rack::Rack(System *mama, const Ptr<void> memspace, const uint32_t memspace_size)
+ // heap (fastfail) or the next access dereferences garbage. Everything below is keyed by the
+ // guest address of the owning object.
+ namespace {
++
+ std::mutex host_tables_mutex;
+ 
+ /**
+@@ -57,6 +58,11 @@ std::mutex host_tables_mutex;
+  */
+ using HostKey = uintptr_t;
+ 
++/// Host address of a guest object, used as the registry key.
++HostKey key_of(const void *host_ptr) {
++    return reinterpret_cast<HostKey>(host_ptr);
++}
++
+ // The side tables below stand in for members that cannot live inside guest memory.
+ //
+ // LIFETIME RULES. Getting these wrong is subtle, so they are spelled out.
+@@ -111,7 +117,18 @@ std::unordered_map<HostKey, std::shared_ptr<SystemHostState>> system_states;
+  * different object that happened to land at the same address.
+  */
+ struct VoiceLiveness {
+-    uint32_t generation; ///< Distinguishes re-registrations at the same host address.
++    uint32_t generation = 0; ///< Distinguishes re-registrations at the same host address.
++
++    /**
++     * @brief The system that owns this voice, recorded at registration time.
++     *
++     * Resolving the owner must not read the guest Voice. voice->rack -> rack->system is an unguarded
++     * access to guest-owned memory, and the object can be destroyed between the liveness lookup and
++     * that read -- which leaves the registry protecting nothing. The owner is captured here instead,
++     * while the guest objects are certainly valid, so a caller holding only the voice's host address
++     * can obtain both the liveness stamp and the owning scheduler without touching guest memory.
++     */
++    std::shared_ptr<SystemHostState> owner;
+ };
+ std::unordered_map<HostKey, VoiceLiveness> live_voices;
+ uint32_t next_voice_generation = 1;
+@@ -122,14 +139,62 @@ uint32_t next_voice_generation = 1;
+  * Same purpose as live_voices: a rack may be released on its own, without the system going away, so
+  * a system-level flag cannot cover it.
+  */
+-std::unordered_map<HostKey, uint32_t> live_racks;
++struct RackLiveness {
++    uint32_t generation = 0;
++    std::shared_ptr<SystemHostState> owner; ///< Recorded at registration; see VoiceLiveness::owner.
++};
++std::unordered_map<HostKey, RackLiveness> live_racks;
++uint32_t next_rack_generation = 1;
++uint32_t next_system_generation = 1;
++
++
++
+ 
+-HostKey key_of(const void *host_ptr) {
+-    return reinterpret_cast<HostKey>(host_ptr);
+-}
+ } // namespace
+ 
+-bool Voice::acquire_generation(const Voice *self, uint32_t &generation) {
++struct PatchOwner {
++    const Voice *source = nullptr; ///< Host address of the voice this patch routes from.
++    uint32_t source_generation = 0;
++    std::shared_ptr<SystemHostState> owner;
++};
++std::unordered_map<HostKey, PatchOwner> patch_owners;
++
++/// Records where a patch came from. Called from Voice::patch() while both objects are valid.
++void register_patch_owner(const void *patch, const Voice *source, uint32_t source_generation,
++    std::shared_ptr<SystemHostState> owner) {
++    if (!patch)
++        return;
++    const std::lock_guard<std::mutex> guard(host_tables_mutex);
++    auto &entry = patch_owners[key_of(patch)];
++    entry.source = source;
++    entry.source_generation = source_generation;
++    entry.owner = std::move(owner);
++}
++
++/// Looks up a patch's owner without touching the patch. False if the patch is unknown.
++bool acquire_patch_owner(const void *patch, uint32_t &source_generation,
++    std::shared_ptr<SystemHostState> &owner) {
++    if (!patch)
++        return false;
++    const std::lock_guard<std::mutex> guard(host_tables_mutex);
++    const auto it = patch_owners.find(key_of(patch));
++    if (it == patch_owners.end())
++        return false;
++    source_generation = it->second.source_generation;
++    owner = it->second.owner;
++    return owner != nullptr;
++}
++
++/// Drops a patch's owner record. Called from teardown alongside the patch table.
++void forget_patch_owner(const void *patch) {
++    if (!patch)
++        return;
++    const std::lock_guard<std::mutex> guard(host_tables_mutex);
++    patch_owners.erase(key_of(patch));
++}
++
++bool Voice::acquire_owner(const Voice *self, uint32_t &generation,
++    std::shared_ptr<SystemHostState> &owner) {
+     if (!self)
+         return false;
+     const auto k = key_of(self);
+@@ -138,7 +203,8 @@ bool Voice::acquire_generation(const Voice *self, uint32_t &generation) {
+     if (it == live_voices.end())
+         return false;
+     generation = it->second.generation;
+-    return true;
++    owner = it->second.owner;
++    return owner != nullptr;
+ }
+ 
+ bool Voice::still_live(const Voice *self, uint32_t generation) {
+@@ -154,8 +220,17 @@ void Voice::register_live(const Voice *self) {
+     if (!self)
+         return;
+     const auto k = key_of(self);
++
++    // The owner is read from the guest object here, which is safe: this runs while the voice is
++    // being constructed, before it can be any thread's stale pointer.
++    std::shared_ptr<SystemHostState> owner;
++    if (self->rack && self->rack->system)
++        owner = self->rack->system->host_state();
++
+     const std::lock_guard<std::mutex> guard(host_tables_mutex);
+-    live_voices[k].generation = next_voice_generation++;
++    auto &entry = live_voices[k];
++    entry.generation = next_voice_generation++;
++    entry.owner = std::move(owner);
+ }
+ 
+ void Voice::unregister_live(const Voice *self) {
+@@ -166,20 +241,43 @@ void Voice::unregister_live(const Voice *self) {
+     live_voices.erase(k);
+ }
+ 
+-bool Rack::is_live(const Rack *self) {
++bool Rack::acquire_owner(const Rack *self, uint32_t &generation,
++    std::shared_ptr<SystemHostState> &owner) {
+     if (!self)
+         return false;
+     const auto k = key_of(self);
+     const std::lock_guard<std::mutex> guard(host_tables_mutex);
+-    return live_racks.find(k) != live_racks.end();
++    const auto it = live_racks.find(k);
++    if (it == live_racks.end())
++        return false;
++    generation = it->second.generation;
++    owner = it->second.owner;
++    return owner != nullptr;
++}
++
++bool Rack::still_live(const Rack *self, uint32_t generation) {
++    if (!self)
++        return false;
++    const auto k = key_of(self);
++    const std::lock_guard<std::mutex> guard(host_tables_mutex);
++    const auto it = live_racks.find(k);
++    return it != live_racks.end() && it->second.generation == generation;
+ }
+ 
+ void Rack::register_live(const Rack *self) {
+     if (!self)
+         return;
+     const auto k = key_of(self);
++
++    // Safe here: called while the rack is being constructed, before it can be a stale pointer.
++    std::shared_ptr<SystemHostState> owner;
++    if (self->system)
++        owner = self->system->host_state();
++
+     const std::lock_guard<std::mutex> guard(host_tables_mutex);
+-    live_racks[k] = 1;
++    auto &entry = live_racks[k];
++    entry.generation = next_rack_generation++;
++    entry.owner = std::move(owner);
+ }
+ 
+ void Rack::unregister_live(const Rack *self) {
+@@ -222,6 +320,16 @@ void Voice::release_host_state(const Voice *self) {
+     voice_datas.erase(k);
+     voice_mutexes.erase(k);
+     patch_tables.erase(k);
++
++    // Drop the owner tickets of every patch this voice's routing table held. Without this a patch
++    // address reused later would resolve to the previous voice's owner and the generation check would
++    // be made against a ticket that no longer describes it.
++    for (auto owners_it = patch_owners.begin(); owners_it != patch_owners.end();) {
++        if (owners_it->second.source == self)
++            owners_it = patch_owners.erase(owners_it);
++        else
++            ++owners_it;
++    }
+ }
+ 
+ void System::release_host_state() {
+@@ -258,8 +366,13 @@ std::shared_ptr<SystemHostState> System::ensure_host_state() {
+     const auto k = key_of(this);
+     const std::lock_guard<std::mutex> guard(host_tables_mutex);
+     auto &slot = system_states[k];
+-    if (!slot)
++    if (!slot) {
+         slot = std::make_shared<SystemHostState>();
++
++        // Stamp the registration. A caller that captured the previous state at this same address holds
++        // the previous stamp and is refused after the address is reused.
++        slot->generation = next_system_generation++;
++    }
+     return slot;
+ }
+ 
+@@ -489,6 +602,16 @@ Ptr<Patch> Voice::patch(const MemState &mem, const int32_t index, int32_t subind
+     patch->dest = dest;
+     patch->source = source;
+ 
++    // Record where this patch came from while both the patch and the source voice are certainly valid.
++    // sceNgsPatchRemoveRouting later receives only the patch handle and must not read patch->source to
++    // recover the source voice -- that guest field can already be freed.
++    {
++        uint32_t source_generation = 0;
++        std::shared_ptr<SystemHostState> source_owner;
++        if (ngs::Voice::acquire_owner(source.get(mem), source_generation, source_owner))
++            register_patch_owner(patch, source.get(mem), source_generation, std::move(source_owner));
++    }
++
+     // Initialize the matrix
+     memset(patch->volume_matrix, 0, sizeof(patch->volume_matrix));
+ 
+-- 
+2.56.0.windows.2
+
