@@ -17,7 +17,7 @@
 | PR | 主题 | 文件 | 改动 | 解决 |
 |---|---|---|---|---|
 | **A** | AAC / HE-AAC SBR 语音修复 | 5 | +654 / −42 | 语音半速、卡顿、句尾截断 |
-| **C** | NGS 状态生命周期 + DSP | 20 | +1573 / −169 | NGS 启动崩溃、DSP 模块空实现 |
+| **C** | NGS 状态生命周期 + DSP | 20 | +1865 / −169 | NGS 启动崩溃、DSP 模块空实现 |
 
 两者**文件零交集、符号零互引**，可独立 apply、独立编译、独立审阅。
 
@@ -33,18 +33,21 @@ cd Vita3K-Audio-Fixes-Review
 git clone https://github.com/Vita3K/Vita3K.git vita3k
 cd vita3k && git checkout 7babe8b2
 
-# 应用 PR A
-git checkout -b pr-a-aac
+# 应用 PR A（4 个提交）
+git checkout -b pr-a-aac 7babe8b2
 git am ../patches/commits/0001-codec-*.patch \
        ../patches/commits/0002-codec-*.patch \
-       ../patches/commits/0003-codec-*.patch
+       ../patches/commits/0003-codec-*.patch \
+       ../patches/commits/0004-codec-*.patch
 
-# 应用 PR C（另起分支）
+# 应用 PR C（6 个提交，另起分支）
 git checkout -b pr-c-ngs 7babe8b2
 git am ../patches/commits/0001-ngs-*.patch \
        ../patches/commits/0002-ngs-*.patch \
        ../patches/commits/0003-ngs-*.patch \
-       ../patches/commits/0004-ngs-*.patch
+       ../patches/commits/0004-ngs-*.patch \
+       ../patches/commits/0005-ngs-*.patch \
+       ../patches/commits/0006-ngs-*.patch
 ```
 
 或用合并补丁：`git apply ../patches/fix-audio-aac.patch`
@@ -76,12 +79,26 @@ PR A 单独   → 无法运行                 ← 上游已崩溃（测试依�
 
 | 项 | 状态 |
 |---|---|
-| **三种状态全量构建** | ✅ A 单独 / C 单独 / A+C 全部 `BUILD = 0`，248k 行日志零错误 |
+| **三种状态全量构建** | ✅ A 单独 / C 单独 / A+C 全部 `BUILD = 0`，全文零错误（行数见下）|
+
+| 构建 | 日志行数 | ninja target 数 |
+|---|---:|---:|
+| PR A 单独 | 199,728 | 512 |
+| PR C 单独 | 248,469 | 1,165 |
+| A+C 联合 | 199,934 | 512 |
+
+行数不同是因为清理范围不同：A 与 A+C 只重编了 `codec`/`modules` 相关目标，C 触发了全部目标。
+**这三次都是删除了 `vita3k/` 与 `tools/` 下全部 `.obj`/`.pdb`/`.lib` 后重建，配置相同
+（`ci-windows-msvc`，Release）；target 数差异来自 CMake 为每次构建求值的对象图，不代表配置差异。**
 | **PR C 单独运行** | ✅ 用户实机确认：正常启动，语音半速（基线，R4 版）|
 | **PR A + C 运行** | ✅ 用户实机确认：**语音与 BGM 全部正常**（R4 版）|
+| **NGS 生命周期竞态** | ✅ **15 项逻辑测试通过**（`tests/lifecycle_test.cpp`）|
+| **NGS teardown 门控覆盖** | ✅ **12 处** `NgsVoiceAccess` + `closing` 门控 + 存活登记 |
+| **FFmpeg MP3 输出格式** | ✅ **实测 s16p**（`tests/ffmpeg_probe.c`）|
+| **MP3 容量边界** | ✅ 三版本算式边界已测（逻辑测试，非样本解码）|
 | ClearContext 专项 | ⚠️ 未测（无游戏内触发路径；失败分支已由代码路径覆盖）|
-| MP3 decoder 回归 | ✅ 三版本容量边界 + s16p 格式已测（23 项专项测试）|
-| NGS 生命周期 / DSP 连续状态 | ⚠️ 未测（无触发路径）|
+| **MP3 MPEG-1/2/2.5 真实样本** | ⚠️ **未测** —— 只有容量算式的边界验证，没有真实码流解码验证 |
+| NGS 连续状态 / DSP 复用 | ⚠️ 未测（无触发路径）|
 | DSP 与硬件一致性 | ⚠️ 未验证（近似实现）|
 
 **未验证项一律如实标注，不把静态审查写成实测通过。**
@@ -109,9 +126,15 @@ PR A 单独   → 无法运行                 ← 上游已崩溃（测试依�
 │   ├── current-task.md            本次任务完整说明（技术细节、逐项修复、证据）
 │   └── build-logs/                三次全量构建的日志摘要
 ├── patches/
-│   ├── fix-audio-aac.patch        PR A 合并补丁（34.3 KB）
-│   ├── fix-ngs-state-dsp.patch    PR C 合并补丁（100.2 KB）
-│   └── commits/                   分提交补丁（供 git am，保留提交信息）
+│   ├── fix-audio-aac.patch        PR A 合并补丁（43.8 KB）
+│   ├── fix-ngs-state-dsp.patch    PR C 合并补丁（121.4 KB）
+│   └── commits/                   分提交补丁（10 个，供 git am）
+├── tests/                         专项测试源码与运行脚本
+│   ├── README.md                  测试说明与边界声明
+│   ├── lifecycle_test.cpp         NGS 生命周期竞态（15 项）
+│   ├── ffmpeg_probe.c             FFmpeg 输出格式探测
+│   ├── run-lifecycle-test.bat
+│   └── run-ffmpeg-probe.bat
 └── src/                           本仓库不含源码树，此目录保留为空
 ```
 

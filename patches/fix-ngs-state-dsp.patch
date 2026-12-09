@@ -1,5 +1,5 @@
 diff --git a/vita3k/modules/SceNgsUser/SceNgs.cpp b/vita3k/modules/SceNgsUser/SceNgs.cpp
-index de115924..83133777 100644
+index de115924..6b31c55d 100644
 --- a/vita3k/modules/SceNgsUser/SceNgs.cpp
 +++ b/vita3k/modules/SceNgsUser/SceNgs.cpp
 @@ -22,6 +22,9 @@
@@ -12,35 +12,68 @@ index de115924..83133777 100644
  #include <util/tracy.h>
  
  TRACY_MODULE_NAME(SceNgs);
-@@ -57,13 +60,41 @@ struct SceNgsPatchDeliveryInfo {
+@@ -57,13 +60,74 @@ struct SceNgsPatchDeliveryInfo {
  
  static_assert(sizeof(SceNgsPatchDeliveryInfo) == 20);
  
-+// Locks the system that owns this voice and keeps that system's host state alive for as long as the
-+// guard lives.
++// Locks the system that owns this voice and proves the voice is still alive afterwards.
 +//
-+// The two halves are both required. Taking the scheduler mutex serialises against teardown; holding
-+// the shared_ptr means that even if teardown erases the map entry while this call is between
-+// statements, the SystemHostState -- and the scheduler, and the mutex just locked -- stay allocated.
-+// A reference from voice_scheduler() alone guarantees neither.
++// Three separate things have to hold, and only the third one was missing before this round:
++//
++//  1. The mutex must outlive the wait. `host` is a shared_ptr, so the SystemHostState -- and the
++//     scheduler and mutex inside it -- stay allocated even if teardown erases the map entry.
++//  2. The wait must serialise against teardown, which it does because both take this same mutex.
++//  3. The guest objects must still exist once the lock is held. This is the part a shared_ptr cannot
++//     provide: teardown runs Voice/Rack/System destructors, so a caller that was blocked on the mutex
++//     would otherwise wake up and dereference objects that are already gone.
++//
++// (3) is handled by re-checking liveness after acquiring the lock. The generation stamp is read
++// before the wait, so an object released and re-created at the same address in the meantime is also
++// rejected: the stamp would no longer match.
 +//
 +// Lock order matches VoiceScheduler::update: system scheduler first, then the voice.
 +class NgsVoiceAccess {
 +public:
 +    explicit NgsVoiceAccess(ngs::Voice *voice)
-+        : host(voice && voice->rack && voice->rack->system ? voice->rack->system->host_state() : nullptr) {
-+        if (host)
-+            held = std::unique_lock<std::recursive_mutex>(host->scheduler.mutex);
++        : voice(voice) {
++        // Read the stamp before blocking. If the voice is already gone, there is nothing to wait for.
++        if (!ngs::Voice::acquire_generation(voice, generation))
++            return;
++
++        // The guest pointer is used only to find the owning system, and only while the voice was
++        // just reported live. A teardown that starts now will be seen by the liveness re-check below
++        // once the lock is ours.
++        ngs::System *system = (voice && voice->rack) ? voice->rack->system : nullptr;
++        if (!system)
++            return;
++
++        host = system->host_state();
++        if (!host)
++            return;
++
++        held = std::unique_lock<std::recursive_mutex>(host->scheduler.mutex);
++
++        // The gate. Everything up to here could have happened across a teardown; this is what
++        // decides whether the caller may proceed at all.
++        if (host->closing || !ngs::Voice::still_live(voice, generation)) {
++            alive = false;
++            return;
++        }
++
++        alive = true;
 +    }
 +
 +    NgsVoiceAccess(const NgsVoiceAccess &) = delete;
 +    NgsVoiceAccess &operator=(const NgsVoiceAccess &) = delete;
 +
-+    /// True when the system state was found and its scheduler locked.
-+    bool ok() const { return held.owns_lock(); }
++    /// True only when the lock is held AND the voice was still alive under it.
++    bool ok() const { return alive && held.owns_lock(); }
 +
 +private:
-+    std::shared_ptr<ngs::SystemHostState> host; ///< Declared first: must outlive `held`.
++    ngs::Voice *voice = nullptr;
++    uint32_t generation = 0;
++    bool alive = false;
++    std::shared_ptr<ngs::SystemHostState> host; ///< Declared before `held`: must outlive it.
 +    std::unique_lock<std::recursive_mutex> held;
 +};
 +
@@ -55,7 +88,7 @@ index de115924..83133777 100644
              if (!rack) {
                  continue;
              }
-@@ -74,7 +105,11 @@ static ngs::Voice *find_patch_source_voice(ngs::State &ngs, const MemState &mem,
+@@ -74,7 +138,11 @@ static ngs::Voice *find_patch_source_voice(ngs::State &ngs, const MemState &mem,
                      continue;
                  }
  
@@ -68,7 +101,7 @@ index de115924..83133777 100644
                      for (const Ptr<ngs::Patch> owned_patch : patches) {
                          if (owned_patch == patch) {
                              return voice;
-@@ -232,7 +267,16 @@ EXPORT(int, sceNgsPatchCreateRouting, SceNgsPatchSetupInfo *patch_info, Ptr<ngs:
+@@ -232,7 +300,16 @@ EXPORT(int, sceNgsPatchCreateRouting, SceNgsPatchSetupInfo *patch_info, Ptr<ngs:
      if (!source)
          return RET_ERROR(SCE_NGS_ERROR);
  
@@ -86,7 +119,7 @@ index de115924..83133777 100644
  
      if (!*handle) {
          return RET_ERROR(SCE_NGS_ERROR);
-@@ -283,8 +327,27 @@ EXPORT(int, sceNgsPatchRemoveRouting, Ptr<ngs::Patch> patch) {
+@@ -283,8 +360,30 @@ EXPORT(int, sceNgsPatchRemoveRouting, Ptr<ngs::Patch> patch) {
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
      }
  
@@ -94,11 +127,14 @@ index de115924..83133777 100644
 +    // with the owning system locked and its state owned.
 +    //
 +    // The patch does not know which system owns it, but the voice it points at does -- the source
-+    // handle is set when the patch is created. Using that gives the system up front, so the lock is
-+    // taken once and held across the search instead of searching unlocked first.
++    // handle is set when the patch is created. Reading that voice is itself an unlocked dereference of
++    // a guest object, though, so the hint is taken through NgsVoiceAccess: it validates liveness before
++    // touching voice->rack, and re-validates after taking the lock. If the voice turns out to be dead,
++    // the whole call is refused rather than searching for a patch that cannot be reachable.
 +    ngs::Voice *hint = patch.get(emuenv.mem) ? patch.get(emuenv.mem)->source.get(emuenv.mem) : nullptr;
-+    if (!hint || !hint->rack || !hint->rack->system) {
-+        return RET_ERROR(SCE_NGS_ERROR);
++    if (!hint) {
++        // No source recorded. Nothing to search from, and dereferencing the hint is not safe.
++        return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
 +    }
 +
 +    NgsVoiceAccess access(hint);
@@ -115,32 +151,44 @@ index de115924..83133777 100644
          return RET_ERROR(SCE_NGS_ERROR);
      }
  
-@@ -358,8 +421,13 @@ EXPORT(SceInt32, sceNgsRackRelease, ngs::Rack *rack, Ptr<void> callback) {
+@@ -358,8 +457,24 @@ EXPORT(SceInt32, sceNgsRackRelease, ngs::Rack *rack, Ptr<void> callback) {
      if (!rack)
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
  
 -    std::unique_lock<std::recursive_mutex> lock(rack->system->voice_scheduler.mutex);
 -    if (!rack->system->voice_scheduler.is_updating) {
 +    // Keep the system's host state alive for the whole call. release_rack() drops this rack's host
-+// tables, and without shared ownership the scheduler this locks could be destroyed by a concurrent
-+// system release while the lock is held.
-+const std::shared_ptr<ngs::SystemHostState> host = rack->system->host_state();
++    // tables, and without shared ownership the scheduler this locks could be destroyed by a concurrent
++    // system release while the lock is held.
++    const std::shared_ptr<ngs::SystemHostState> host = rack->system->host_state();
++    if (!host)
++        return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
 +
-+std::unique_lock<std::recursive_mutex> lock(host->scheduler.mutex);
++    std::unique_lock<std::recursive_mutex> lock(host->scheduler.mutex);
++
++    // Refuse if the rack (or its system) is already being torn down. A rack can be released on its own,
++    // so this is checked against the rack's own liveness rather than only the system's `closing` flag.
++    if (host->closing || !ngs::Rack::is_live(rack))
++        return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
++
 +    if (!host->scheduler.is_updating) {
++        // Mark the rack dead before its destructor runs, so a waiter that acquires the mutex after this
++        // returns sees it and abandons its call.
++        ngs::Rack::unregister_live(rack);
          ngs::release_rack(emuenv.ngs, emuenv.mem, rack->system, rack);
      } else if (!callback) {
          // wait for the update to finish
-@@ -367,7 +435,7 @@ EXPORT(SceInt32, sceNgsRackRelease, ngs::Rack *rack, Ptr<void> callback) {
+@@ -367,7 +482,8 @@ EXPORT(SceInt32, sceNgsRackRelease, ngs::Rack *rack, Ptr<void> callback) {
          // but I don't think this is allowed (and if it is I don't know how to prevent this)
          LOG_WARN_ONCE("sceNgsRackRelease called in a synchronous way during a ngs update, contact devs if your game softlocks now.");
  
 -        rack->system->voice_scheduler.condvar.wait(lock);
 +        host->scheduler.condvar.wait(lock);
++        ngs::Rack::unregister_live(rack);
          ngs::release_rack(emuenv.ngs, emuenv.mem, rack->system, rack);
      } else {
          // destroy rack asynchronously
-@@ -377,7 +445,7 @@ EXPORT(SceInt32, sceNgsRackRelease, ngs::Rack *rack, Ptr<void> callback) {
+@@ -377,7 +493,7 @@ EXPORT(SceInt32, sceNgsRackRelease, ngs::Rack *rack, Ptr<void> callback) {
          op.release_data.state = &emuenv.ngs;
          op.release_data.rack = rack;
          op.release_data.callback = callback.address();
@@ -149,53 +197,72 @@ index de115924..83133777 100644
      }
  
      return SCE_NGS_OK;
-@@ -428,18 +496,28 @@ EXPORT(SceInt32, sceNgsSystemRelease, ngs::System *system) {
+@@ -428,16 +544,33 @@ EXPORT(SceInt32, sceNgsSystemRelease, ngs::System *system) {
      if (!system)
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
  
--    {
++    // The teardown has to happen inside the same lock scope as the wait, and `closing` has to be set
++    // before anything is destroyed.
++    //
++    // Previously the lock was released when the block ended and release_system() then ran unlocked, so
++    // between "the update has finished" and "the state is gone" another thread could enter an NGS call
++    // and take the very scheduler mutex this is about to destroy. Even with the lock held, a thread
++    // already blocked on that mutex would wake up after the teardown and use destroyed guest objects,
++    // which is what `closing` prevents: it is set under the mutex, and every waiter re-checks it after
++    // acquiring the lock (see NgsVoiceAccess).
++    const std::shared_ptr<ngs::SystemHostState> host = system->host_state();
++    if (!host)
++        return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
++
+     {
 -        std::unique_lock<std::recursive_mutex> lock(system->voice_scheduler.mutex);
 -        if (system->voice_scheduler.is_updating) {
--            LOG_WARN_ONCE("sceNgsSystemRelease called during a ngs update, contact devs if your game softlocks now.");
-+    // The teardown has to happen inside the same lock scope as the wait.
-+//
-+// Previously the lock was released when the block ended and release_system() then ran unlocked, so
-+// between "the update has finished" and "the state is gone" another thread could enter an NGS call
-+// and take the very scheduler mutex this is about to destroy. Holding both the lock and the shared
-+// ownership across the release closes that window: a newcomer either gets the mutex after teardown
-+// (and finds no host state) or waits for this whole call to finish.
-+const std::shared_ptr<ngs::SystemHostState> host = system->host_state();
++        std::unique_lock<std::recursive_mutex> lock(host->scheduler.mutex);
++        if (host->scheduler.is_updating) {
+             LOG_WARN_ONCE("sceNgsSystemRelease called during a ngs update, contact devs if your game softlocks now.");
  
 -            system->voice_scheduler.condvar.wait(lock);
--        }
-+{
-+    std::unique_lock<std::recursive_mutex> lock(host->scheduler.mutex);
-+    if (host->scheduler.is_updating) {
-+        LOG_WARN_ONCE("sceNgsSystemRelease called during a ngs update, contact devs if your game softlocks now.");
++            host->scheduler.condvar.wait(lock);
+         }
+-    }
+ 
+-    ngs::release_system(emuenv.ngs, emuenv.mem, system);
++        // From here on the system is going away. Anyone queued on the mutex will see this and refuse.
++        host->closing = true;
 +
-+        host->scheduler.condvar.wait(lock);
-     }
++        // Still holding the lock: nothing new can be running or start running against this state.
++        ngs::release_system(emuenv.ngs, emuenv.mem, system);
++    }
  
-+    // Still holding the lock: nothing new can be running or start running against this state.
-     ngs::release_system(emuenv.ngs, emuenv.mem, system);
-+}
- 
--    return SCE_NGS_OK;
-+return SCE_NGS_OK;
+     return SCE_NGS_OK;
  }
- 
- EXPORT(int, sceNgsSystemSetFlags) {
-@@ -463,7 +541,8 @@ EXPORT(SceUInt32, sceNgsSystemUpdate, ngs::System *system) {
+@@ -463,7 +596,24 @@ EXPORT(SceUInt32, sceNgsSystemUpdate, ngs::System *system) {
          return 0;
      }
  
 -    system->voice_scheduler.update(emuenv.kernel, emuenv.mem, thread_id);
++    if (!system)
++        return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
 +
-+    system->voice_scheduler().update(emuenv.kernel, emuenv.mem, thread_id);
++    // No voice to key the guard on here, so the system itself is checked. host_state() is
++    // acquire-only, which means a released system reports no state rather than being resurrected,
++    // and `closing` set under the mutex stops an update that raced a teardown from running against
++    // objects that are being destroyed.
++    const std::shared_ptr<ngs::SystemHostState> host = system->host_state();
++    if (!host)
++        return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
++
++    {
++        std::unique_lock<std::recursive_mutex> lock(host->scheduler.mutex);
++        if (host->closing)
++            return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
++
++        host->scheduler.update(emuenv.kernel, emuenv.mem, thread_id);
++    }
  
      return SCE_NGS_OK;
  }
-@@ -695,10 +774,13 @@ EXPORT(SceInt32, sceNgsVoiceGetInfo, ngs::Voice *voice, SceNgsVoiceInfo *info) {
+@@ -695,10 +845,13 @@ EXPORT(SceInt32, sceNgsVoiceGetInfo, ngs::Voice *voice, SceNgsVoiceInfo *info) {
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
      }
  
@@ -211,7 +278,7 @@ index de115924..83133777 100644
      info->num_inputs = static_cast<SceUInt32>(voice->inputs.inputs.size());
      info->num_outputs = voice->rack->vdef->output_count;
      info->num_patches_per_output = static_cast<SceUInt32>(voice->rack->patches_per_output);
-@@ -759,7 +841,20 @@ EXPORT(SceInt32, sceNgsVoiceGetOutputPatch, ngs::Voice *voice, const SceInt32 ou
+@@ -759,7 +912,20 @@ EXPORT(SceInt32, sceNgsVoiceGetOutputPatch, ngs::Voice *voice, const SceInt32 ou
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
      }
  
@@ -233,7 +300,7 @@ index de115924..83133777 100644
      ngs::Patch *output_patch = nullptr;
      if (*patch) {
          if (!patch->valid(emuenv.mem)) {
-@@ -814,21 +909,30 @@ EXPORT(SceInt32, sceNgsVoiceInit, ngs::Voice *voice, const SceNgsVoicePreset *pr
+@@ -814,21 +980,30 @@ EXPORT(SceInt32, sceNgsVoiceInit, ngs::Voice *voice, const SceNgsVoicePreset *pr
      if (!voice)
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
  
@@ -270,7 +337,7 @@ index de115924..83133777 100644
                  }
              }
          }
-@@ -839,7 +943,7 @@ EXPORT(SceInt32, sceNgsVoiceInit, ngs::Voice *voice, const SceNgsVoicePreset *pr
+@@ -839,7 +1014,7 @@ EXPORT(SceInt32, sceNgsVoiceInit, ngs::Voice *voice, const SceNgsVoicePreset *pr
              STUBBED("Default preset not implemented");
              for (size_t i = 0; i < voice->rack->modules.size(); i++) {
                  if (voice->rack->modules[i])
@@ -279,7 +346,7 @@ index de115924..83133777 100644
              }
          } else if (!voice->set_preset(emuenv.mem, preset)) {
              return RET_ERROR(SCE_NGS_ERROR);
-@@ -847,7 +951,7 @@ EXPORT(SceInt32, sceNgsVoiceInit, ngs::Voice *voice, const SceNgsVoicePreset *pr
+@@ -847,7 +1022,7 @@ EXPORT(SceInt32, sceNgsVoiceInit, ngs::Voice *voice, const SceNgsVoicePreset *pr
      }
  
      if (init_flags & SCE_NGS_VOICE_INIT_CALLBACKS) {
@@ -288,30 +355,41 @@ index de115924..83133777 100644
              module_data.callback = Ptr<void>();
          }
      }
-@@ -865,9 +969,9 @@ EXPORT(SceInt32, sceNgsVoiceKeyOff, ngs::Voice *voice) {
+@@ -865,9 +1040,15 @@ EXPORT(SceInt32, sceNgsVoiceKeyOff, ngs::Voice *voice) {
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
      }
  
 -    // The next system update ends the voice and calls its finished callback, as games may hold their own locks here
 -    voice->rack->system->voice_scheduler.off(emuenv.mem, voice);
--
 +    // A keyed off voice ends on the next system update, which calls its finished callback
 +    // outside the game's lock.
++    // Reaches the scheduler through the voice, so the voice has to be proven live under the
++    // system lock. The guard also keeps the scheduler alive for the duration of the call.
++    NgsVoiceAccess access(voice);
++    if (!access.ok())
++        return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
+ 
 +    voice->rack->system->voice_scheduler().off(emuenv.mem, voice);
      return SCE_NGS_OK;
  }
  
-@@ -881,7 +985,8 @@ EXPORT(int, sceNgsVoiceKill, ngs::Voice *voice) {
+@@ -881,7 +1062,14 @@ EXPORT(int, sceNgsVoiceKill, ngs::Voice *voice) {
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
      }
  
 -    voice->rack->system->voice_scheduler.stop(emuenv.mem, voice);
 +
++    // Reaches the scheduler through the voice, so the voice has to be proven live under the
++    // system lock. The guard also keeps the scheduler alive for the duration of the call.
++    NgsVoiceAccess access(voice);
++    if (!access.ok())
++        return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
++
 +    voice->rack->system->voice_scheduler().stop(emuenv.mem, voice);
  
      return 0;
  }
-@@ -921,7 +1026,15 @@ EXPORT(SceInt32, sceNgsVoicePatchSetVolume, ngs::Patch *patch, const SceInt32 ou
+@@ -921,7 +1109,15 @@ EXPORT(SceInt32, sceNgsVoicePatchSetVolume, ngs::Patch *patch, const SceInt32 ou
      if (!emuenv.cfg.current_config.ngs_enable)
          return SCE_NGS_OK;
  
@@ -328,7 +406,7 @@ index de115924..83133777 100644
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
  
      patch->volume_matrix[output_channel][input_channel] = vol;
-@@ -934,7 +1047,11 @@ EXPORT(SceInt32, sceNgsVoicePatchSetVolumes, ngs::Patch *patch, const SceInt32 o
+@@ -934,7 +1130,11 @@ EXPORT(SceInt32, sceNgsVoicePatchSetVolumes, ngs::Patch *patch, const SceInt32 o
      if (!emuenv.cfg.current_config.ngs_enable)
          return SCE_NGS_OK;
  
@@ -341,7 +419,7 @@ index de115924..83133777 100644
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
  
      for (int i = 0; i < std::min(vols, 2); i++)
-@@ -948,7 +1065,10 @@ EXPORT(SceInt32, sceNgsVoicePatchSetVolumesMatrix, ngs::Patch *patch, const SceN
+@@ -948,7 +1148,10 @@ EXPORT(SceInt32, sceNgsVoicePatchSetVolumesMatrix, ngs::Patch *patch, const SceN
      if (!emuenv.cfg.current_config.ngs_enable)
          return 0;
  
@@ -353,18 +431,31 @@ index de115924..83133777 100644
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
  
      memcpy(patch->volume_matrix, matrix->matrix, sizeof(matrix->matrix));
-@@ -969,7 +1089,7 @@ EXPORT(int, sceNgsVoicePause, ngs::Voice *voice) {
+@@ -969,7 +1172,13 @@ EXPORT(int, sceNgsVoicePause, ngs::Voice *voice) {
      if (voice->is_paused)
          return RET_ERROR(SCE_NGS_ERROR_INVALID_STATE);
  
 -    if (!voice->rack->system->voice_scheduler.pause(emuenv.mem, voice)) {
++    // Reaches the scheduler through the voice, so the voice has to be proven live under the
++    // system lock. The guard also keeps the scheduler alive for the duration of the call.
++    NgsVoiceAccess access(voice);
++    if (!access.ok())
++        return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
++
 +    if (!voice->rack->system->voice_scheduler().pause(emuenv.mem, voice)) {
          return RET_ERROR(SCE_NGS_ERROR);
      }
  
-@@ -987,8 +1107,36 @@ EXPORT(SceUInt32, sceNgsVoicePlay, ngs::Voice *voice) {
+@@ -986,9 +1195,43 @@ EXPORT(SceUInt32, sceNgsVoicePlay, ngs::Voice *voice) {
+         return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
      }
  
++    // Everything below reaches the scheduler through the voice, so the voice has to be proven live
++    // under the system lock before any of its fields are touched.
++    NgsVoiceAccess access(voice);
++    if (!access.ok())
++        return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
++
      voice->is_pending = true;
 -    if (!voice->rack->system->voice_scheduler.play(emuenv.mem, voice)) {
 -        return RET_ERROR(SCE_NGS_ERROR);
@@ -401,16 +492,22 @@ index de115924..83133777 100644
      }
      voice->is_pending = false;
  
-@@ -1008,7 +1156,7 @@ EXPORT(int, sceNgsVoiceResume, ngs::Voice *voice) {
+@@ -1008,7 +1251,13 @@ EXPORT(int, sceNgsVoiceResume, ngs::Voice *voice) {
      if (!voice->is_paused)
          return SCE_NGS_OK;
  
 -    if (!voice->rack->system->voice_scheduler.resume(emuenv.mem, voice)) {
++    // Reaches the scheduler through the voice, so the voice has to be proven live under the
++    // system lock. The guard also keeps the scheduler alive for the duration of the call.
++    NgsVoiceAccess access(voice);
++    if (!access.ok())
++        return RET_ERROR(SCE_NGS_ERROR_INVALID_HANDLE);
++
 +    if (!voice->rack->system->voice_scheduler().resume(emuenv.mem, voice)) {
          return RET_ERROR(SCE_NGS_ERROR);
      }
  
-@@ -1059,7 +1207,10 @@ EXPORT(SceInt32, sceNgsVoiceSetParamsBlock, ngs::Voice *voice, const SceNgsModul
+@@ -1059,7 +1308,10 @@ EXPORT(SceInt32, sceNgsVoiceSetParamsBlock, ngs::Voice *voice, const SceNgsModul
      if (!voice)
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
  
@@ -422,7 +519,7 @@ index de115924..83133777 100644
  
      const SceInt32 num_errors = voice->parse_params_block(emuenv.mem, header, size);
      if (pNumErrors != nullptr) {
-@@ -1080,7 +1231,10 @@ EXPORT(SceInt32, sceNgsVoiceSetPreset, ngs::Voice *voice, const SceNgsVoicePrese
+@@ -1080,7 +1332,10 @@ EXPORT(SceInt32, sceNgsVoiceSetPreset, ngs::Voice *voice, const SceNgsVoicePrese
      if (!voice || !preset)
          return RET_ERROR(SCE_NGS_ERROR_INVALID_ARG);
  
@@ -496,10 +593,10 @@ index 08461c85..fdf3c7d1 100644
          return sizeof(SceNgsReverbParams);
      }
 diff --git a/vita3k/ngs/include/ngs/scheduler.h b/vita3k/ngs/include/ngs/scheduler.h
-index 17b17991..27e68952 100644
+index 17b17991..c2a046b6 100644
 --- a/vita3k/ngs/include/ngs/scheduler.h
 +++ b/vita3k/ngs/include/ngs/scheduler.h
-@@ -80,8 +80,35 @@ public:
+@@ -80,8 +80,49 @@ public:
      bool stop(const MemState &mem, Voice *voice);
      bool off(const MemState &mem, Voice *voice);
  
@@ -528,15 +625,29 @@ index 17b17991..27e68952 100644
 + *
 + * It cannot be a member of System itself: System is constructed with placement new inside guest
 + * memory, where a std::vector member would be overwritten by the guest.
++ *
++ * LIFETIME GATE. Keeping this object alive does not keep the guest System/Rack/Voice alive: teardown
++ * runs their destructors, and a thread that was blocked on `scheduler.mutex` would otherwise wake up
++ * holding a valid mutex for objects that no longer exist. `closing` is the gate that closes that
++ * window -- teardown sets it under the same mutex before destroying anything, and every waiter
++ * re-checks it after acquiring the lock (see NgsVoiceAccess).
 + */
 +struct SystemHostState {
 +    std::vector<Rack *> racks;
 +    VoiceScheduler scheduler;
++
++    /**
++     * @brief Set under the scheduler mutex once teardown has begun for this system.
++     *
++     * A waiter that acquires the mutex after this is set must abandon its call instead of touching
++     * the guest objects, because they are being (or already are) destroyed.
++     */
++    bool closing = false;
 +};
 +
  } // namespace ngs
 diff --git a/vita3k/ngs/include/ngs/system.h b/vita3k/ngs/include/ngs/system.h
-index 2b0664cc..9293d8ff 100644
+index 2b0664cc..a75ef0bb 100644
 --- a/vita3k/ngs/include/ngs/system.h
 +++ b/vita3k/ngs/include/ngs/system.h
 @@ -279,7 +279,11 @@ struct VoiceInputManager {
@@ -609,7 +720,7 @@ index 2b0664cc..9293d8ff 100644
      VoiceProduct products[MAX_VOICE_OUTPUT];
  
      Ptr<void> finished_callback;
-@@ -313,6 +357,53 @@ struct Voice {
+@@ -313,6 +357,71 @@ struct Voice {
  
      void invoke_callback(KernelState &kernel, const MemState &mem, const SceUID thread_id, Ptr<void> callback, Ptr<void> user_data,
          const uint32_t module_id, const uint32_t reason = 0, const uint32_t reason2 = 0, Address reason_ptr = 0);
@@ -624,6 +735,24 @@ index 2b0664cc..9293d8ff 100644
 +     * not.
 +     */
 +    static void release_host_state(const Voice *self);
++
++    /**
++     * @brief Reads the live-generation stamp for this voice, or false if it is not live.
++     *
++     * Taken before blocking on the scheduler mutex. The stamp is re-checked with still_live() after
++     * the lock is acquired: if teardown ran in between, the voice is gone and the call must be
++     * abandoned rather than dereferencing a destroyed object.
++     */
++    static bool acquire_generation(const Voice *self, uint32_t &generation);
++
++    /// True when @p self is still live and carries @p generation.
++    static bool still_live(const Voice *self, uint32_t generation);
++
++    /// Records this voice as live. Called from init(), before any export can reach it.
++    static void register_live(const Voice *self);
++
++    /// Clears the record. Called from teardown before the guest object's destructor runs.
++    static void unregister_live(const Voice *self);
 +};
 +
 +/**
@@ -663,7 +792,7 @@ index 2b0664cc..9293d8ff 100644
  };
  
  struct System;
-@@ -325,24 +416,59 @@ struct Rack : public MempoolObject {
+@@ -325,24 +434,84 @@ struct Rack : public MempoolObject {
      int32_t max_patches_per_input;
      int32_t patches_per_output;
  
@@ -691,6 +820,21 @@ index 2b0664cc..9293d8ff 100644
      explicit Rack(System *mama, const Ptr<void> memspace, const uint32_t memspace_size);
  
      static uint32_t get_required_memspace_size(MemState &mem, SceNgsRackDescription *description);
++
++    /**
++     * @brief Whether this rack's guest object is still live.
++     *
++     * A rack can be released on its own, so a system-level gate does not cover it. Teardown clears
++     * this before running the destructor; a waiter that acquires the scheduler mutex afterwards sees
++     * false and abandons the call.
++     */
++    static bool is_live(const Rack *self);
++
++    /// Records this rack as live. Called from its constructor.
++    static void register_live(const Rack *self);
++
++    /// Clears the record. Called from teardown before the destructor runs.
++    static void unregister_live(const Rack *self);
  };
  
  struct System : public MempoolObject {
@@ -721,6 +865,16 @@ index 2b0664cc..9293d8ff 100644
 +     * holder is done. Callers that take the scheduler mutex should take this first.
 +     */
 +    std::shared_ptr<SystemHostState> host_state();
++
++    /**
++     * @brief Creates this system's host state if it does not exist yet, and returns it.
++     *
++     * Separate from host_state() on purpose: initialisation legitimately has to create the state,
++     * while a caller that is merely using an existing system must never resurrect the state of one
++     * that has already been released. That distinction is what makes host_state() safe to use as a
++     * liveness check.
++     */
++    std::shared_ptr<SystemHostState> ensure_host_state();
 +
 +    /// Drop the host-side state owned by this system (its rack list and scheduler).
 +    void release_host_state();
@@ -823,7 +977,7 @@ index 6dbde123..d42f9b3b 100644
              LOG_WARN_ONCE("Game is using unimplemented distortion audio module");
          }
 diff --git a/vita3k/ngs/src/modules/envelope.cpp b/vita3k/ngs/src/modules/envelope.cpp
-index 2a3bd20e..a50cb52b 100644
+index 2a3bd20e..c46084d3 100644
 --- a/vita3k/ngs/src/modules/envelope.cpp
 +++ b/vita3k/ngs/src/modules/envelope.cpp
 @@ -1,4 +1,3 @@
@@ -831,7 +985,7 @@ index 2a3bd20e..a50cb52b 100644
  // Copyright (C) 2026 Vita3K team
  //
  // This program is free software; you can redistribute it and/or modify
-@@ -18,16 +17,188 @@
+@@ -18,16 +17,199 @@
  #include <ngs/modules/envelope.h>
  #include <util/log.h>
  
@@ -969,18 +1123,29 @@ index 2a3bd20e..a50cb52b 100644
 +        const float target = point.fAmplitude;
 +
 +        float height;
-+        if (state->nReleasing && params->uReleaseMsecs > 0) {
-+            const float step = ms_per_sample / static_cast<float>(params->uReleaseMsecs);
-+            state->fReleaseScale = std::max(0.0f, state->fReleaseScale - step);
-+            height = state->fCurrentHeight * state->fReleaseScale;
++        if (state->nReleasing) {
++            if (params->uReleaseMsecs > 0) {
++                // Ramp down over the requested time: done in this sample, then scaled by the remaining
++                // fraction.
++                const float step = ms_per_sample / static_cast<float>(params->uReleaseMsecs);
++                state->fReleaseScale = std::max(0.0f, state->fReleaseScale - step);
++                height = state->fCurrentHeight * state->fReleaseScale;
++            } else {
++                // uReleaseMsecs == 0 means "release immediately", so the envelope is silent from the
++                // first keyed-off sample onward. There is no time to ramp over, and re-evaluating the
++                // ordinary segment at a frozen fPosition -- which is what happened before -- kept the
++                // voice audible indefinitely instead of releasing it.
++                state->fReleaseScale = 0.0f;
++                height = 0.0f;
++            }
 +        } else if (at_rest) {
 +            height = state->fCurrentHeight;
 +        } else if (segment_len > 0.0f) {
 +            const float t = state->fPosition / segment_len;
 +            height = interpolate(state->fCurrentHeight, target, t, point.eCurveType);
 +        } else {
-+            // Releasing with uReleaseMsecs == 0, sitting on a zero-length point. There is no release
-+            // ramp to advance and no segment to divide by, so hold the current amplitude. The
++            // Zero-length point reached while not releasing. The instant-point walk above normally
++            // consumes these, so this is the resting case: hold the current amplitude. The
 +            // segment_len > 0 guard is what keeps the division above from dividing by zero.
 +            height = state->fCurrentHeight;
 +        }
@@ -1810,10 +1975,10 @@ index 067be288..78c1e0b4 100644
 +
  } // namespace ngs
 diff --git a/vita3k/ngs/src/ngs.cpp b/vita3k/ngs/src/ngs.cpp
-index 89e0eeb9..f0510918 100644
+index 89e0eeb9..cf4b7b4b 100644
 --- a/vita3k/ngs/src/ngs.cpp
 +++ b/vita3k/ngs/src/ngs.cpp
-@@ -23,13 +23,169 @@
+@@ -23,12 +23,266 @@
  #include <ngs/system.h>
  #include <util/lock_and_find.h>
  
@@ -1827,8 +1992,13 @@ index 89e0eeb9..f0510918 100644
  namespace ngs {
  Rack::Rack(System *mama, const Ptr<void> memspace, const uint32_t memspace_size)
      : MempoolObject(memspace, memspace_size)
-     , system(mama) {}
- 
+-    , system(mama) {}
++    , system(mama) {
++    // Live as soon as it is constructed: a waiter that acquires the scheduler mutex checks this
++    // registry before touching the rack, and teardown clears it before running the destructor.
++    register_live(this);
++}
++
 +// [vita3k-ngs] Host-side state that cannot live inside guest memory.
 +// Rack/System/Voice are all placement-new'ed into the guest memspace, so any host container or
 +// mutex stored in them can be overwritten by the guest; their destructors then corrupt the host
@@ -1887,10 +2057,98 @@ index 89e0eeb9..f0510918 100644
 +
 +std::unordered_map<HostKey, std::shared_ptr<SystemHostState>> system_states;
 +
++/**
++ * @brief Voices whose guest object is still live, with a generation stamp.
++ *
++ * Teardown runs the guest object's destructor, so a pointer to it becomes invalid the moment the
++ * scheduler mutex is released. A thread that was blocked on that mutex cannot tell from the mutex
++ * alone whether the voice it was going to use still exists.
++ *
++ * This registry answers that. A voice is registered when it is constructed and deregistered under the
++ * scheduler mutex immediately before its destructor runs, so a waiter that acquires the mutex and then
++ * finds no entry knows the call must be abandoned. The generation counter lets one lookup validate
++ * both that the entry belongs to the voice the caller meant and that it was not re-created for a
++ * different object that happened to land at the same address.
++ */
++struct VoiceLiveness {
++    uint32_t generation; ///< Distinguishes re-registrations at the same host address.
++};
++std::unordered_map<HostKey, VoiceLiveness> live_voices;
++uint32_t next_voice_generation = 1;
++
++/**
++ * @brief Racks whose guest object is still live.
++ *
++ * Same purpose as live_voices: a rack may be released on its own, without the system going away, so
++ * a system-level flag cannot cover it.
++ */
++std::unordered_map<HostKey, uint32_t> live_racks;
++
 +HostKey key_of(const void *host_ptr) {
 +    return reinterpret_cast<HostKey>(host_ptr);
 +}
 +} // namespace
++
++bool Voice::acquire_generation(const Voice *self, uint32_t &generation) {
++    if (!self)
++        return false;
++    const auto k = key_of(self);
++    const std::lock_guard<std::mutex> guard(host_tables_mutex);
++    const auto it = live_voices.find(k);
++    if (it == live_voices.end())
++        return false;
++    generation = it->second.generation;
++    return true;
++}
++
++bool Voice::still_live(const Voice *self, uint32_t generation) {
++    if (!self)
++        return false;
++    const auto k = key_of(self);
++    const std::lock_guard<std::mutex> guard(host_tables_mutex);
++    const auto it = live_voices.find(k);
++    return it != live_voices.end() && it->second.generation == generation;
++}
++
++void Voice::register_live(const Voice *self) {
++    if (!self)
++        return;
++    const auto k = key_of(self);
++    const std::lock_guard<std::mutex> guard(host_tables_mutex);
++    live_voices[k].generation = next_voice_generation++;
++}
++
++void Voice::unregister_live(const Voice *self) {
++    if (!self)
++        return;
++    const auto k = key_of(self);
++    const std::lock_guard<std::mutex> guard(host_tables_mutex);
++    live_voices.erase(k);
++}
++
++bool Rack::is_live(const Rack *self) {
++    if (!self)
++        return false;
++    const auto k = key_of(self);
++    const std::lock_guard<std::mutex> guard(host_tables_mutex);
++    return live_racks.find(k) != live_racks.end();
++}
++
++void Rack::register_live(const Rack *self) {
++    if (!self)
++        return;
++    const auto k = key_of(self);
++    const std::lock_guard<std::mutex> guard(host_tables_mutex);
++    live_racks[k] = 1;
++}
++
++void Rack::unregister_live(const Rack *self) {
++    if (!self)
++        return;
++    const auto k = key_of(self);
++    const std::lock_guard<std::mutex> guard(host_tables_mutex);
++    live_racks.erase(k);
++}
 +
 +Rack::PatchTable &Rack::patch_table_for(const Ptr<Voice> voice, const MemState &mem) {
 +    const std::lock_guard<std::mutex> guard(host_tables_mutex);
@@ -1933,24 +2191,30 @@ index 89e0eeb9..f0510918 100644
 +}
 +
 +std::vector<Rack *> &System::racks() {
-+    const auto k = key_of(this);
-+    const std::lock_guard<std::mutex> guard(host_tables_mutex);
-+    auto &slot = system_states[k];
-+    if (!slot)
-+        slot = std::make_shared<SystemHostState>();
-+    return slot->racks;
++    // Legitimately creates on first use: this is how a system's state comes into being during init.
++    return ensure_host_state()->racks;
 +}
 +
 +VoiceScheduler &System::voice_scheduler() {
-+    const auto k = key_of(this);
-+    const std::lock_guard<std::mutex> guard(host_tables_mutex);
-+    auto &slot = system_states[k];
-+    if (!slot)
-+        slot = std::make_shared<SystemHostState>();
-+    return slot->scheduler;
++    // Same as racks(): the init paths reach the scheduler before any host state exists.
++    return ensure_host_state()->scheduler;
 +}
 +
 +std::shared_ptr<SystemHostState> System::host_state() {
++    // Acquire-only: never creates an entry.
++    //
++    // The create-on-demand version made a released system look alive again: a caller holding a stale
++    // pointer would get a fresh, empty SystemHostState with a brand new mutex and an unlocked
++    // scheduler, and every lifetime check downstream would pass. Returning null for an unknown system
++    // lets callers refuse the call instead.
++    const auto k = key_of(this);
++    const std::lock_guard<std::mutex> guard(host_tables_mutex);
++    const auto it = system_states.find(k);
++    return it == system_states.end() ? nullptr : it->second;
++}
++
++std::shared_ptr<SystemHostState> System::ensure_host_state() {
++    // Creation is separate and only used on the paths that legitimately initialise a system.
 +    const auto k = key_of(this);
 +    const std::lock_guard<std::mutex> guard(host_tables_mutex);
 +    auto &slot = system_states[k];
@@ -1979,11 +2243,10 @@ index 89e0eeb9..f0510918 100644
 +    const std::lock_guard<std::mutex> guard(host_tables_mutex);
 +    return voice_datas[k];
 +}
-+
+ 
  System::System(const Ptr<void> memspace, const uint32_t memspace_size)
      : MempoolObject(memspace, memspace_size)
-     , max_voices(0)
-@@ -115,7 +271,7 @@ ModuleData::ModuleData()
+@@ -115,7 +369,7 @@ ModuleData::ModuleData()
  }
  
  SceNgsBufferInfo *ModuleData::lock_params(const MemState &mem) {
@@ -1992,7 +2255,7 @@ index 89e0eeb9..f0510918 100644
  
      // Save a copy of previous set of data
      if (flags & PARAMS_LOCK) {
-@@ -132,7 +288,7 @@ SceNgsBufferInfo *ModuleData::lock_params(const MemState &mem) {
+@@ -132,7 +386,7 @@ SceNgsBufferInfo *ModuleData::lock_params(const MemState &mem) {
  }
  
  bool ModuleData::unlock_params(const MemState &mem) {
@@ -2001,7 +2264,15 @@ index 89e0eeb9..f0510918 100644
  
      parent->rack->modules[index]->on_param_change(mem, *this);
  
-@@ -157,48 +313,74 @@ void Voice::init(Rack *mama) {
+@@ -152,53 +406,82 @@ void ModuleData::invoke_callback(KernelState &kernel, const MemState &mem, const
+ 
+ void Voice::init(Rack *mama) {
+     rack = mama;
++    // Registered before anything can reach this voice through an NGS export, so a concurrent
++    // acquire either sees it as live or does not see it at all.
++    register_live(this);
+     state = VoiceState::VOICE_STATE_AVAILABLE;
+     is_pending = false;
      is_paused = false;
      is_keyed_off = false;
  
@@ -2057,14 +2328,14 @@ index 89e0eeb9..f0510918 100644
 +    // -1 is the "allocate one for me" sentinel and has been resolved above; anything still
 +    // negative is a caller error. Checked before subindex indexes, not after.
 +    if (subindex < 0) {
++        return {};
++    }
++
++    if (subindex >= static_cast<int32_t>(ports[index].size())) {
          return {};
      }
  
 -    if (patches[index][subindex] && patches[index][subindex].get(mem)->output_sub_index != -1) {
-+    if (subindex >= static_cast<int32_t>(ports[index].size())) {
-+        return {};
-+    }
-+
 +    if (ports[index][subindex] && ports[index][subindex].get(mem)->output_sub_index != -1) {
          // You just hit an occupied subindex! You won't get to eat, stay in detention.
          return {};
@@ -2089,7 +2360,7 @@ index 89e0eeb9..f0510918 100644
  
      patch->output_sub_index = subindex;
      patch->output_index = index;
-@@ -209,16 +391,20 @@ Ptr<Patch> Voice::patch(const MemState &mem, const int32_t index, int32_t subind
+@@ -209,16 +492,20 @@ Ptr<Patch> Voice::patch(const MemState &mem, const int32_t index, int32_t subind
      // Initialize the matrix
      memset(patch->volume_matrix, 0, sizeof(patch->volume_matrix));
  
@@ -2114,7 +2385,7 @@ index 89e0eeb9..f0510918 100644
          if (std::ranges::contains(patches_1, patch)) {
              found = true;
              break;
-@@ -234,19 +420,19 @@ bool Voice::remove_patch(const MemState &mem, const Ptr<Patch> patch) {
+@@ -234,19 +521,19 @@ bool Voice::remove_patch(const MemState &mem, const Ptr<Patch> patch) {
  }
  
  ModuleData *Voice::module_storage(const uint32_t index) {
@@ -2138,7 +2409,7 @@ index 89e0eeb9..f0510918 100644
      }
  }
  
-@@ -343,12 +529,34 @@ uint32_t System::get_required_memspace_size(SceNgsSystemInitParams *parameters)
+@@ -343,12 +630,34 @@ uint32_t System::get_required_memspace_size(SceNgsSystemInitParams *parameters)
  }
  
  uint32_t Rack::get_required_memspace_size(MemState &mem, SceNgsRackDescription *description) {
@@ -2178,7 +2449,7 @@ index 89e0eeb9..f0510918 100644
  }
  
  bool init(State &ngs, MemState &mem) {
-@@ -372,7 +580,8 @@ bool init_system(State &ngs, const MemState &mem, SceNgsSystemInitParams *parame
+@@ -372,7 +681,8 @@ bool init_system(State &ngs, const MemState &mem, SceNgsSystemInitParams *parame
      System *sys = memspace.cast<System>().get(mem);
      sys = new (sys) System(memspace, memspace_size);
  
@@ -2188,12 +2459,22 @@ index 89e0eeb9..f0510918 100644
  
      sys->max_voices = parameters->max_voices;
      sys->granularity = parameters->granularity;
-@@ -389,19 +598,30 @@ bool init_system(State &ngs, const MemState &mem, SceNgsSystemInitParams *parame
+@@ -388,20 +698,43 @@ bool init_system(State &ngs, const MemState &mem, SceNgsSystemInitParams *parame
+ }
  
  void release_system(State &ngs, const MemState &mem, System *system) {
-     // this function assumes no ngs mutex is being held
+-    // this function assumes no ngs mutex is being held
 -    for (Rack *rack : system->racks) {
-+    for (Rack *rack : system->racks()) {
++    // Requires the system's scheduler mutex to be held by the caller.
++    //
++    // sceNgsSystemRelease() holds it across this call and sets `closing` before entering, so any
++    // thread blocked on that mutex will find the flag set once it acquires the lock and abandon its
++    // call. Releasing the mutex before the destroy work below would reopen the window this guards.
++    const auto host = system->host_state();
++    if (!host)
++        return;
++
++    for (Rack *rack : host->racks) {
          if (!rack)
              continue;
          for (const auto &voice : rack->voices) {
@@ -2209,21 +2490,25 @@ index 89e0eeb9..f0510918 100644
 +                    rack->modules[i]->cleanup_voice_state(v->datas()[i]);
 +            }
 +            Voice::release_host_state(v);
++            Voice::unregister_live(v);
 +            v->~Voice();
          }
++        Rack::unregister_live(rack);
          rack->~Rack();
      }
  
 -    system->racks.clear();
-+    system->racks().clear();
++    host->racks.clear();
  
      vector_utils::erase_first(ngs.systems, system);
-+    // Drop this system's host-side scheduler and rack list, keyed by its guest address.
++    // Drop this system's host-side scheduler and rack list, keyed by its guest address. The
++    // shared_ptr taken above keeps them allocated until this returns, so the destroy below is safe
++    // even though the map entry is gone.
 +    system->release_host_state();
      system->~System();
  }
  
-@@ -439,21 +659,33 @@ bool init_rack(State &ngs, const MemState &mem, System *system, SceNgsBufferInfo
+@@ -439,45 +772,71 @@ bool init_rack(State &ngs, const MemState &mem, System *system, SceNgsBufferInfo
          new (v) Voice();
          v->init(rack);
  
@@ -2267,7 +2552,15 @@ index 89e0eeb9..f0510918 100644
  
      return true;
  }
-@@ -466,18 +698,22 @@ void release_rack(State &ngs, const MemState &mem, System *system, Rack *rack) {
+ 
+ void release_rack(State &ngs, const MemState &mem, System *system, Rack *rack) {
+-    // this function should only be called outside of ngs update and with the scheduler mutex acquired (except when releasing the system)
++    // Called outside an NGS update with the scheduler mutex held. sceNgsSystemRelease() also calls
++    // this (through release_system) from inside its locked scope, which is what makes the teardown
++    // below safe against a waiter that is about to acquire the same mutex.
+     if (!rack)
+         return;
+ 
      // remove all queued voices
      for (const auto &voice : rack->voices) {
          Voice *v = voice.get(mem);
@@ -2284,6 +2577,10 @@ index 89e0eeb9..f0510918 100644
 +        // than leaving it to the guest object's destructor is deliberate: the side tables are
 +        // host memory and the Voice itself lives in guest memory.
 +        Voice::release_host_state(v);
++        // Mark it dead before running the destructor. Both happen under the scheduler mutex, so a
++        // waiter that acquires it afterwards sees no live entry and abandons its call instead of
++        // touching the object this is about to destroy.
++        Voice::unregister_live(v);
          // no need to free the voice from the rack
          v->~Voice();
      }
@@ -2291,6 +2588,10 @@ index 89e0eeb9..f0510918 100644
      // remove from system
 -    vector_utils::erase_first(system->racks, rack);
 +    vector_utils::erase_first(system->racks(), rack);
++
++    // Same gate for the rack itself: it can be released without the system going away, so the
++    // system-level 'closing' flag would not cover a waiter holding it.
++    Rack::unregister_live(rack);
  
      // free pointer memory
      rack->~Rack();

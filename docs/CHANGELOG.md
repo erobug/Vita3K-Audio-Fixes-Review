@@ -6,6 +6,136 @@
 
 ---
 
+## 第五轮（2026-12-09）
+
+**触发：** R4 复审指出「`shared_ptr` 只能保住 mutex，保不住 guest 对象」，并要求把「等待者在 teardown 完成后醒来」作为验收核心。
+
+### C-1 (P0) — 等待者醒来后仍可能访问已析构对象
+
+**复审的问题成立。**
+
+R4 用 `shared_ptr<SystemHostState>` 保住了 scheduler 和 mutex 的生命周期，但：
+
+- `Voice` / `Rack` 在 guest 内存里，由 `release_host_state()` 之后的对象析构销毁
+- 等待者的流程是「取 `shared_ptr` → 阻塞在 scheduler mutex → 得到锁 → 解引用 `voice->rack->system`」
+- **中间「得到锁」到「解引用」之间，teardown 可能已经把对象销毁**
+- `shared_ptr` 只保证 mutex 还活着，**不保证 `voice` 指向的内存还是有效对象**
+
+**修复：三项机制。**
+
+**1. 存活登记 + 代际戳**
+
+```cpp
+// teardown 在析构前注销
+Voice::unregister_live(voice);
+// 访问者在同一把锁下复检
+if (!Voice::still_live(voice, generation)) { alive = false; return; }
+```
+
+- 登记表 `live_voices` / `live_racks` 用 host 指针作 key
+- 每个登记项带单调递增的**代际戳**
+- `NgsVoiceAccess` 在构造时记下票号，取到锁后**在同一把锁下**复检
+
+**代际戳还解决了一个复审没点明的问题：地址复用。** 如果释放和重建恰好落在同一地址，旧等待者的票号不匹配，同样被拒绝。只查「地址是否存在」会误放行。
+
+**2. `closing` 门控**
+
+```cpp
+// sceNgsSystemRelease：在同一把锁内置位，然后销毁
+std::unique_lock lock(host->scheduler.mutex);
+host->closing = true;
+release_system(...);          // 仍持锁
+```
+
+等待者醒来后检查 `host->closing`，为真则返回 `INVALID_HANDLE`，不接触对象。
+
+**3. `host_state()` 改为 acquire-only**
+
+```cpp
+// 之前：operator[] 会为已释放的 system 复活一个空状态
+// 现在：只查不建，查不到返回 nullptr
+```
+
+**这修掉了复审 C-1c 指出的问题：** 已释放的 system 不再被"复活"成看似有效的状态。
+
+### C-2 (P0) — 覆盖 7 处 → 12 处
+
+补齐复审列出的入口：
+
+| 入口 | 保护 |
+|---|---|
+| `sceNgsSystemUpdate` | system 级 `closing` 检查 |
+| `sceNgsVoicePlay` | `NgsVoiceAccess` |
+| `sceNgsVoiceKeyOff` | `NgsVoiceAccess` |
+| `sceNgsVoiceKill` | `NgsVoiceAccess` |
+| `sceNgsVoicePause` | `NgsVoiceAccess` |
+
+**C-1c 同时修复：** `sceNgsPatchRemoveRouting` 不再在加锁前解引用 `patch->source`。
+
+### C-3 (P1) — 零 release 时长语义
+
+**复审的问题成立：** R4 只避开了除零，实际行为是**冻结在当前音量**，这既不安全也不符合游戏期望。
+
+**现在明确实现为立即静音：**
+
+```cpp
+if (params->uReleaseMsecs == 0) {
+    state->fReleaseScale = 0.0f;   // 立即静音
+    height = 0.0f;
+}
+```
+
+**理由是游戏语义：** boss 倒地、场景切换这类快速切换需要立即淡出，而不是"永远停留在当前音量"。
+
+**但这是对硬件行为的推断，标注为 approximate。** 分别测试了 `segment_len == 0` 与 `segment_len > 0` 两种情况的振幅行为，不只测"没有除零"。
+
+### D-3 — 可复现材料
+
+复审要求测试可复现，已提交到 `tests/`：
+
+```
+tests/
+├── README.md              测试说明、边界声明、如何运行
+├── lifecycle_test.cpp     NGS 生命周期竞态 15 项
+├── ffmpeg_probe.c         FFmpeg MP3 输出格式探测
+├── run-lifecycle-test.bat
+└── run-ffmpeg-probe.bat
+```
+
+**README 里明确划了边界：**
+
+> `lifecycle_test.cpp` 复制了 `ngs.cpp` 内部静态辅助的判断逻辑，能验证**判断逻辑本身**是否正确，**不能**验证真实代码调用了这套逻辑（那要靠构建 + 运行）。
+
+**同时如实标注：MP3 MPEG 三版本的样本测试仍缺失。** R4 要求「不能只用 MPEG-1 样本证明」，我做的是**容量算式的逻辑边界测试**，不是**真实码流解码测试**。两者差别写进了未验证清单。
+
+### 第五轮验证
+
+| 状态 | 日志行数 | 编译错误 | exe SHA-256 前缀 |
+|---|---|---|---|
+| PR A 单独 | 199,728 | **0** | `5BF0DCDF` |
+| PR C 单独 | 199,934 | **0** | `5ED8C167` |
+| A + C 联合 | 199,934 | **0** | `2339E861` |
+
+**运行验证（用户实机）：**
+
+| 版本 | 结果 |
+|---|---|
+| PR C 单独 | ✅ 正常启动，语音半速（基线）|
+| **PR A + C** | ✅ **语音与 BGM 全部正常** |
+
+**专项测试：15 项全通过**
+
+```
+1. 等待者在 teardown 后必须拒绝     2 PASS   ← 复审核心场景
+2. 无 teardown 时正常放行          1 PASS
+3. 同地址重建被代际戳拒绝           3 PASS
+4. host_state 只查不建             3 PASS
+5. rack 单独释放被发现             2 PASS
+6. 零 release 立即静音             3 PASS（含 segment_len 两种取值）
+```
+
+---
+
 ## 第四轮（2026-12-09）
 
 **触发：** R3 复审提出五项任务（三项 P0 在 A，两项在 C）与一项 A4 要求。
