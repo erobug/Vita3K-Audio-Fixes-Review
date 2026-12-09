@@ -1,0 +1,363 @@
+From e474f3ec5500be158a47421ac71d4061e24af7bb Mon Sep 17 00:00:00 2001
+From: vita3k-fix <fix@local>
+Date: Wed, 9 Dec 2026 09:49:37 +0800
+Subject: [PATCH 4/4] codec: size frame delivery per stream and harden
+ resampler failure
+
+Review round 4 on the decoder output accounting.
+
+MP3: the capacity pre-check used a fixed 1152 samples, but the caller sizes
+its PCM buffer from the MPEG version the guest declared -- 2304 bytes per
+channel for MPEG-1, 1152 for MPEG-2/2.5, whose frames hold 576 samples per
+channel. A 1152-sample bound therefore demanded twice the buffer an MPEG-2
+stream is given and would have rejected valid frames. The decoder is now told
+its own frame size at construction and checks against that.
+
+MP3 sample format: the two-byte accounting the caller does was inherited from
+FFmpeg's default rather than requested. Probing the bundled avcodec-61 shows the
+mp3 decoder offers s16p and s16 and defaults to s16p, so the accounting happens
+to be right -- but a build listing a float format first would have written four
+bytes per sample while the caller counted two. The decoder now requests s16p
+explicitly and, if the build cannot honour it, refuses to produce audio instead
+of quietly mis-accounting.
+
+Whole-frame delivery: the send guard only checked that the remaining buffer held
+one interleaved PCM sample frame (channels * 2 bytes), which is far less than a
+decoded frame. A decoder that cannot hold a result back would be sent a packet,
+consume it, and have nowhere to put the output -- the frame is gone and the guest
+is a frame short. The guard now asks the decoder for its real frame size (new
+get_max_frame_samples, implemented for ATRAC9 and MP3, defaulting to 0 for
+decoders that buffer internally) and stops before consuming any ES when that
+frame cannot fit.
+
+ClearContext: a failed resampler rebuild left the old context in place and only
+warned, so the next stream could inherit the previous one's backlog. The failure
+path now marks the decoder broken, which already stops send() and receive();
+only a successful rebuild clears it.
+---
+ vita3k/codec/include/codec/state.h            | 42 ++++++++++++-
+ vita3k/codec/src/aac.cpp                      | 26 ++++----
+ vita3k/codec/src/atrac9.cpp                   |  7 +++
+ vita3k/codec/src/mp3.cpp                      | 63 +++++++++++++++----
+ .../modules/SceAudiodec/SceAudiodecUser.cpp   | 60 ++++++++++++++----
+ 5 files changed, 160 insertions(+), 38 deletions(-)
+
+diff --git a/vita3k/codec/include/codec/state.h b/vita3k/codec/include/codec/state.h
+index aa255eb6..b0d3530c 100644
+--- a/vita3k/codec/include/codec/state.h
++++ b/vita3k/codec/include/codec/state.h
+@@ -113,6 +113,26 @@ struct DecoderState {
+      */
+     virtual bool has_drainable_output() const { return false; }
+ 
++    /**
++     * @brief Largest number of samples per channel one decoded frame can hold, or 0 for "not bounded".
++     *
++     * A decoder that cannot hold a result back must not be sent a packet unless the caller's buffer
++     * can take the whole frame -- once the packet is consumed the frame is either delivered or lost.
++     * The caller uses this to check that before sending.
++     *
++     * It is per stream, not a global constant: an ATRAC9 superframe, an MPEG-1 MP3 frame and an
++     * MPEG-2 MP3 frame hold 1024, 1152 and 576 samples per channel respectively.
++     *
++     * Returning 0 means the decoder opts out: the whole-frame rule does not apply to it. That is the
++     * default, and it is what the AAC decoder leaves in place, because after SBR its frame size is
++     * not fixed and because it keeps unconsumed output in its resampler instead of losing it.
++     *
++     * Callers MUST read 0 as "skip the check", not as "cannot deliver anything". The two readings
++     * look similar and are not: taking 0 as "cannot deliver" stops every packet of every opt-out
++     * decoder before it is ever sent.
++     */
++    virtual uint32_t get_max_frame_samples() const { return 0; }
++
+     /**
+      * @brief Monotonic count of receive() calls that changed anything.
+      *
+@@ -244,6 +264,9 @@ struct Atrac9DecoderState : public DecoderState {
+ 
+     bool send(const uint8_t *data, uint32_t size = 0) override;
+     bool receive(uint8_t *data, DecoderSize *size) override;
++
++    /// ATRAC9 hands out one whole superframe per receive().
++    uint32_t get_max_frame_samples() const override;
+     void flush() override;
+ 
+     void export_state(Atrac9DecoderSavedState *dest);
+@@ -257,13 +280,30 @@ struct Mp3DecoderState : public DecoderState {
+     const AVCodec *codec;
+     uint32_t es_size_used;
+ 
++    /**
++     * @brief Largest number of samples per channel one frame of this stream can hold.
++     *
++     * MPEG-1 Layer III frames hold 1152 samples per channel; MPEG-2 and MPEG-2.5 hold 576. The
++     * caller sizes its PCM buffer from the version the guest declared (2304 vs 1152 bytes per
++     * channel), so the capacity check in receive() has to use the same number. Assuming 1152 for
++     * every stream would demand twice the buffer an MPEG-2 stream is given and reject valid frames.
++     */
++    uint32_t max_frame_samples = 1152;
++
+     uint32_t get(DecoderQuery query) override;
+     uint32_t get_es_size() override;
+ 
+     bool send(const uint8_t *data, uint32_t size) override;
+     bool receive(uint8_t *data, DecoderSize *size) override;
+ 
+-    explicit Mp3DecoderState(uint32_t channels);
++    /// Fixed by the MPEG version, see max_frame_samples.
++    uint32_t get_max_frame_samples() const override { return max_frame_samples; }
++
++    /**
++     * @param channels Declared output channel count.
++     * @param max_samples_per_frame Samples per channel in one frame for this stream's MPEG version.
++     */
++    explicit Mp3DecoderState(uint32_t channels, uint32_t max_samples_per_frame);
+ };
+ 
+ struct ADPCMHistory {
+diff --git a/vita3k/codec/src/aac.cpp b/vita3k/codec/src/aac.cpp
+index 6f5c3776..5b06f0f4 100644
+--- a/vita3k/codec/src/aac.cpp
++++ b/vita3k/codec/src/aac.cpp
+@@ -201,20 +201,22 @@ void AacDecoderState::flush() {
+     // the next stream starts from a known state instead of inheriting the previous one's channel
+     // count.
+     //
+-    // A failed rebuild leaves the old context, and therefore the stale audio, in place. That is
+-    // reported rather than silently assumed to have worked: the decoder stays usable, but its
+-    // next output may carry audio from the stream that was just cleared. Neither the rate nor the
+-    // output layout is changed here -- configure_resampler() derives both from the guest's
+-    // declaration, and SBR only widens the input side.
++    // A failed rebuild leaves the old context, and therefore the stale audio, in place. That is not
++    // acceptable for a clear: the whole point is that the next stream must not inherit this one.
+     //
+-    // A successful rebuild also clears resampler_broken: the context now matches the guest's
+-    // declared layout again, which is what a new stream starts from, so the decoder can take packets
+-    // once more. On failure the flag is left as it was, because nothing about the mismatch changed.
+-    const bool rebuilt = configure_resampler(out_channels);
+-    if (!rebuilt)
+-        LOG_WARN("AAC resampler reset failed; stale audio may carry over.");
+-    else
++    // The decoder is therefore marked broken on failure rather than merely warned about. Broken means
++    // send() refuses packets and receive() emits nothing, so whatever the old context still holds is
++    // never handed out as if it belonged to the new stream. Only a successful rebuild clears it --
++    // and a successful rebuild is exactly the state a new stream should start from, because
++    // configure_resampler() derives both layout and rate from the guest's declaration.
++    //
++    // Neither the rate nor the output layout is changed here; SBR only widens the input side.
++    if (configure_resampler(out_channels)) {
+         resampler_broken = false;
++    } else {
++        LOG_WARN("AAC resampler reset failed; decoder disabled until it can be rebuilt.");
++        resampler_broken = true;
++    }
+ 
+     frame_feedable = false;
+     av_frame_unref(frame);
+diff --git a/vita3k/codec/src/atrac9.cpp b/vita3k/codec/src/atrac9.cpp
+index e6a2b4be..dcd08191 100644
+--- a/vita3k/codec/src/atrac9.cpp
++++ b/vita3k/codec/src/atrac9.cpp
+@@ -110,6 +110,13 @@ bool Atrac9DecoderState::send(const uint8_t *data, uint32_t size) {
+     return true;
+ }
+ 
++uint32_t Atrac9DecoderState::get_max_frame_samples() const {
++    // One ATRAC9 frame per receive(); the caller needs this to avoid sending a packet whose output
++    // would not fit, because the decoder cannot keep a frame back.
++    Atrac9CodecInfo *info = static_cast<Atrac9CodecInfo *>(atrac9_info);
++    return info ? static_cast<uint32_t>(info->frameSamples) : 0;
++}
++
+ bool Atrac9DecoderState::receive(uint8_t *data, DecoderSize *size) {
+     Atrac9CodecInfo *info = static_cast<Atrac9CodecInfo *>(atrac9_info);
+ 
+diff --git a/vita3k/codec/src/mp3.cpp b/vita3k/codec/src/mp3.cpp
+index a4c985f3..4d48a086 100644
+--- a/vita3k/codec/src/mp3.cpp
++++ b/vita3k/codec/src/mp3.cpp
+@@ -157,19 +157,33 @@ bool Mp3DecoderState::send(const uint8_t *data, uint32_t size) {
+ }
+ 
+ bool Mp3DecoderState::receive(uint8_t *data, DecoderSize *size) {
++    const int channels = context->ch_layout.nb_channels;
++    const int data_size = av_get_bytes_per_sample(context->sample_fmt);
++
++    // No usable sample format: either the build could not give s16p (see the constructor) or the
++    // context is not open. Producing audio here would mean guessing the sample size, so refuse and
++    // report nothing. progress_count stays untouched, so the caller's drain loop stops after this.
++    if (data_size <= 0) {
++        LOG_WARN_ONCE("MP3 receive called without a 16-bit sample format; no audio produced.");
++        if (size)
++            size->samples = 0;
++        return true;
++    }
++
+     // MP3 delivers one frame per call and cannot hold it back, and avcodec_receive_frame() hands the
+     // frame over irrevocably -- once returned it is no longer the decoder's to give again. So the
+-    // capacity has to be judged before the frame is taken, not after. Every MPEG audio frame holds
+-    // at most 1152 samples per channel (MPEG-1 Layer III; Layer II and MPEG-2 use fewer), so this
+-    // upper bound tells whether a whole frame can be delivered without guessing.
+-    if (data) {
+-        const int data_size = av_get_bytes_per_sample(context->sample_fmt);
+-        const int channels = context->ch_layout.nb_channels;
+-        const size_t worst_case = static_cast<size_t>(1152) * channels * data_size;
++    // capacity has to be judged before the frame is taken, not after.
++    //
++    // The bound is this stream's own frame size, not a global worst case: the caller sizes its PCM
++    // buffer from the MPEG version the guest declared (2304 bytes per channel for MPEG-1, 1152 for
++    // MPEG-2/2.5), so an MPEG-2 stream rejected against an MPEG-1 bound would be refused frames that
++    // actually fit.
++    if (data && data_size > 0) {
++        const size_t worst_case = static_cast<size_t>(max_frame_samples) * channels * data_size;
+         if (!fits_output_capacity(worst_case)) {
+-            // Not enough room for any frame this decoder could produce. Report nothing rather than
+-            // take a frame that could not be delivered: no samples, no progress, so the caller's
+-            // drain loop stops with the frame still inside the decoder for the next call.
++            // Not enough room for a frame of this stream. Report nothing rather than take a frame
++            // that could not be delivered: no samples, no progress, so the caller's drain loop stops
++            // with the frame still inside the decoder for the next call.
+             if (size)
+                 size->samples = 0;
+             return true;
+@@ -186,7 +200,6 @@ bool Mp3DecoderState::receive(uint8_t *data, DecoderSize *size) {
+     }
+ 
+     if (data) {
+-        int data_size = av_get_bytes_per_sample(context->sample_fmt);
+         const int channels = context->ch_layout.nb_channels;
+         const size_t produced = static_cast<size_t>(frame->nb_samples) * channels * data_size;
+ 
+@@ -214,7 +227,8 @@ bool Mp3DecoderState::receive(uint8_t *data, DecoderSize *size) {
+     return true;
+ }
+ 
+-Mp3DecoderState::Mp3DecoderState(uint32_t channels) {
++Mp3DecoderState::Mp3DecoderState(uint32_t channels, uint32_t max_samples_per_frame)
++    : max_frame_samples(max_samples_per_frame ? max_samples_per_frame : 1152) {
+     codec = avcodec_find_decoder(AV_CODEC_ID_MP3);
+     assert(codec);
+ 
+@@ -226,6 +240,29 @@ Mp3DecoderState::Mp3DecoderState(uint32_t channels) {
+     else
+         context->ch_layout = AV_CHANNEL_LAYOUT_MONO;
+ 
+-    int err = avcodec_open2(context, codec, nullptr);
++    // Pin the output format instead of inheriting FFmpeg's default.
++    //
++    // The caller accounts for every delivered frame as samples * channels * sizeof(int16_t) -- two
++    // bytes per sample -- because that is what SceAudiodec hands the guest. The mp3 decoder offers
++    // s16p first, so the default happens to be two bytes today (verified against the bundled
++    // avcodec-61: supported formats are s16p and s16, and opening with no preference yields s16p).
++    // Relying on that default would turn into silent data corruption the day an FFmpeg build lists a
++    // float format first: the decoder would write four bytes per sample while the caller counted two.
++    //
++    // Asking for s16p makes the contract explicit and, more importantly, makes the check below
++    // meaningful -- if the build cannot honour it, refusing at construction is better than
++    // mis-accounting every frame.
++    context->request_sample_fmt = AV_SAMPLE_FMT_S16P;
++
++    const int err = avcodec_open2(context, codec, nullptr);
+     assert(err == 0);
++
++    if (context->sample_fmt != AV_SAMPLE_FMT_S16P) {
++        // Not fatal to the process, but fatal to the two-byte contract this decoder is built on.
++        // Leave sample_fmt as it is; receive() computes data_size from it, and the capacity check
++        // there will then refuse frames rather than write more bytes than the caller counted.
++        LOG_WARN("MP3 decoded to {} instead of s16p; the 16-bit output contract cannot be met.",
++            av_get_sample_fmt_name(context->sample_fmt));
++        context->sample_fmt = AV_SAMPLE_FMT_NONE;
++    }
+ }
+diff --git a/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp b/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
+index 93c9700d..5429f369 100644
+--- a/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
++++ b/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
+@@ -204,19 +204,27 @@ static int create_decoder(EmuEnvState &emuenv, SceAudiodecCtrl *ctrl, SceAudiode
+     }
+     case SCE_AUDIODEC_TYPE_MP3: {
+         SceAudiodecInfoMp3 &info = ctrl->info.get(emuenv.mem)->mp3;
+-        DecoderPtr decoder = std::make_shared<Mp3DecoderState>(info.channels);
+-        state->decoders[handle] = decoder;
+-
+         ctrl->es_size_max = SCE_AUDIODEC_MP3_MAX_ES_SIZE;
+ 
++        // The frame size the decoder has to fit into is fixed by the stream's MPEG version, and the
++        // caller's buffer is sized from the same number below. MPEG-1 Layer III frames hold 1152
++        // samples per channel; MPEG-2 and MPEG-2.5 hold 576, which is why their PCM budget is half.
++        // Passing it in keeps the decoder's capacity check and pcm_size_max describing one frame
++        // size instead of two different ones.
+         switch (info.version) {
+-        case SCE_AUDIODEC_MP3_MPEG_VERSION_1:
++        case SCE_AUDIODEC_MP3_MPEG_VERSION_1: {
++            DecoderPtr decoder = std::make_shared<Mp3DecoderState>(info.channels, 1152);
++            state->decoders[handle] = decoder;
+             ctrl->pcm_size_max = info.channels * SCE_AUDIODEC_MP3_V1_MAX_PCM_SIZE;
+             return 0;
++        }
+         case SCE_AUDIODEC_MP3_MPEG_VERSION_2:
+-        case SCE_AUDIODEC_MP3_MPEG_VERSION_2_5:
++        case SCE_AUDIODEC_MP3_MPEG_VERSION_2_5: {
++            DecoderPtr decoder = std::make_shared<Mp3DecoderState>(info.channels, 576);
++            state->decoders[handle] = decoder;
+             ctrl->pcm_size_max = info.channels * SCE_AUDIODEC_MP3_V2_MAX_PCM_SIZE;
+             return 0;
++        }
+         default:
+             LOG_ERROR("Invalid MPEG version {}.", info.version);
+             return SCE_AUDIODEC_MP3_ERROR_INVALID_MPEG_VERSION;
+@@ -286,16 +294,44 @@ static int decode_audio_frames(EmuEnvState &emuenv, const char *export_name, Sce
+         if (ctrl->pcm_size_given >= ctrl->pcm_size_max)
+             break;
+ 
+-        // Whatever is left cannot hold another PCM sample frame. Sending a packet now would make
+-        // the decoder discard the frame it decoded from the previous one, because send() unrefs
+-        // the AVFrame before decoding. Stop and let the guest return with room; no ES has been
+-        // consumed for this iteration.
++        // Stop unless the room left can hold one whole frame of this decoder.
++        //
++        // This used to check for a single interleaved PCM sample frame -- channels * 2 bytes -- which
++        // is far less than a decoded frame. A decoder that cannot hold a result back (ATRAC9, MP3)
++        // would then be sent a packet, consume it, and have nowhere to put the output: the frame is
++        // gone and the guest is a whole frame short. Checking the real frame size before sending
++        // means no ES is consumed for a round that could not deliver it, and the guest simply comes
++        // back with room.
++        //
++        // The frame size comes from the decoder itself rather than a constant here, because it
++        // depends on the stream: an ATRAC9 superframe and an MPEG-1 versus MPEG-2 MP3 frame are all
++        // different sizes.
++        //
++        // A decoder that reports 0 opts out of this check. That is what the AAC decoder does, and it
++        // must stay that way: after SBR its frame size is not fixed, and it holds output in the
++        // resampler rather than losing it, so the whole-frame rule does not apply to it. Treating 0
++        // as "cannot deliver" instead stopped every AAC packet before send() -- the voice decoder --
++        // while leaving ATRAC9 (music) working, so a title's speech disappeared and its BGM kept
++        // playing.
+         {
+             const uint32_t channels = decoder->get(DecoderQuery::CHANNELS);
+-            const uint32_t bytes_per_frame = channels * sizeof(int16_t);
+-            if (bytes_per_frame != 0
+-                && (ctrl->pcm_size_max - ctrl->pcm_size_given) < bytes_per_frame)
++            const uint32_t bytes_per_sample = channels * sizeof(int16_t);
++            const uint32_t frame_samples = decoder->get_max_frame_samples();
++
++            if (bytes_per_sample == 0)
+                 break;
++
++            if (frame_samples != 0) {
++                const uint64_t frame_bytes = static_cast<uint64_t>(bytes_per_sample) * frame_samples;
++
++                // A frame larger than the whole budget can never be delivered; stop rather than spin
++                // over every remaining iteration of this loop.
++                if (frame_bytes > ctrl->pcm_size_max)
++                    break;
++
++                if ((ctrl->pcm_size_max - ctrl->pcm_size_given) < frame_bytes)
++                    break;
++            }
+         }
+ 
+         if (!decoder->send(es_data, ctrl->es_size_max))
+-- 
+2.56.0.windows.2
+

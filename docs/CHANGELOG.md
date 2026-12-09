@@ -6,6 +6,157 @@
 
 ---
 
+## 第四轮（2026-12-09）
+
+**触发：** R3 复审提出五项任务（三项 P0 在 A，两项在 C）与一项 A4 要求。
+
+### A2 (P0) — MP3 容量预检用了固定值
+
+**复审指出：** 调用方按 MPEG 版本分配 PCM 容量（MPEG-1 = 2304 字节/声道，MPEG-2/2.5 = 1152），
+而解码器用固定 1152 样本预检。MPEG-2 帧只有 576 样本，用 1152 的界会要求两倍缓冲区，
+把合法帧误判为装不下。
+
+**修复：** 构造时传入本流的真实帧样本数。
+
+```cpp
+case SCE_AUDIODEC_MP3_MPEG_VERSION_1:    make_shared<Mp3DecoderState>(ch, 1152);
+case SCE_AUDIODEC_MP3_MPEG_VERSION_2:
+case SCE_AUDIODEC_MP3_MPEG_VERSION_2_5:  make_shared<Mp3DecoderState>(ch, 576);
+```
+
+### A2 (P0) — MP3 输出格式是继承来的，不是请求来的
+
+**复审指出：** 调用方按 `samples * channels * sizeof(int16_t)` 记账，但解码器用
+`av_get_bytes_per_sample(context->sample_fmt)`。二者一致的前提是 FFmpeg 恰好选了 16-bit 格式，
+而这只靠默认值。
+
+**实测（不靠推测）：** 写了独立探测程序链到 bundled avcodec-61：
+
+```
+decoder: mp3
+supported sample_fmts: s16p s16
+after open: sample_fmt = s16p  (bytes/sample = 2, planar = 1)
+```
+
+**结论：当前是对的，但靠默认值。** 改为显式请求：
+
+```cpp
+context->request_sample_fmt = AV_SAMPLE_FMT_S16P;
+// open 之后校验，不匹配则标记格式不可用，receive() 拒绝出音频
+```
+
+### A2 (P0) — 容量不足时消费了帧却送不出
+
+**复审指出：** `decode_audio_frames()` 在 send 前只检查「剩余容量能否放下一个交错 PCM 样本帧」
+（channels × 2 字节），这远小于一个解码帧。不能保留结果的解码器会被送包、消费掉、然后无处输出。
+
+**修复（任务书方案一：发送前保证整帧容量）：**
+
+新增能力查询，按流给出帧样本数：
+
+```cpp
+virtual uint32_t get_max_frame_samples() const { return 0; }   // 0 = 不参与检查
+```
+
+- ATRAC9 返回 `info->frameSamples`
+- MP3 返回本流版本的 1152 或 576
+- AAC 返回 0 —— 它在 swr 里暂存，容量不足不丢帧
+
+调用方在 send 前按真实帧大小检查，不够就不消费 ES。
+
+**本轮自查发现的 bug（重要）：** 初版写成了
+
+```cpp
+if (frame_bytes == 0) break;      // 错误：把"退出检查"当成"不能交付"
+```
+
+`frame_bytes == 0` 正是 AAC 的情况，于是每个包都在 send 前被 break，**语音完全消失**。
+用户实测发现（BGM 正常、语音无声）。已改为 `if (frame_samples != 0) { ...检查... }`，
+并补 5 项针对性回归测试。
+
+### A4 (P1) — ClearContext 重建失败仍交付旧流残留
+
+**复审指出：** 重建失败时只告警，旧 context 与旧 delay 都还在，后续可能把上一条流的数据
+当成新流交付。
+
+**修复：** 失败即置 `resampler_broken`（send 拒绝、receive 不产出），只有重建成功才清除。
+
+### C2 (P0) — side-table 生命周期保护不完整
+
+**复审指出三点：**
+
+1. `system_states` 的值是 `unique_ptr`，`VoiceScheduler&` 来自其中；`release_host_state()` erase 后
+   引用连同 scheduler 与 mutex 一起销毁。
+2. `sceNgsSystemRelease` 在局部作用域里等待 update 结束，离开作用域后才调用 `release_system()` ——
+   等待与 teardown 之间锁已释放。
+3. 仍有入口未获保护：`sceNgsVoiceGetOutputPatch`、`find_patch_source_voice`、
+   `sceNgsPatchRemoveRouting`、`Voice::remove_patch`。
+
+**修复：**
+
+| 点 | 做法 |
+|---|---|
+| 1 | `system_states` 改 `shared_ptr<SystemHostState>`；新增 `System::host_state()` 交出共享所有权；访问者持有一个局部变量 |
+| 2 | teardown 移入同一锁作用域，与等待共用 |
+| 3 | `NgsVoiceAccess` 覆盖 **7 处**（原 4 处 + GetOutputPatch + PatchCreateRouting + PatchRemoveRouting）|
+
+`SystemHostState` 移到 `scheduler.h`，使头文件与实现命名同一个类型（原先在 ngs.cpp 的匿名命名空间里，
+与头文件的前置声明不是同一类型）。
+
+`sceNgsVoiceInit` 的 ACTIVE 状态检查也移入锁内 —— 该字段由 `VoiceScheduler::update` 写入，
+锁外读取可能看到过期状态。
+
+`sceNgsPatchRemoveRouting` 改为先用 `patch->source` 确定归属系统，在锁内搜索，
+而不是锁外搜索完再补锁。
+
+### C4 (P1) — Envelope 全零时长循环
+
+**复审指出：** 若 loop 区间内所有点都是零时长，会从末尾回到 uLoopStart，再次遇到零时长点，
+永远无法离开 while。另外 release + 零时长段可能除零。
+
+**修复：**
+
+```cpp
+int32_t instant_steps = 0;
+while (!state->nReleasing && instant_steps < num_points) { ... }
+// 达到上限则保持当前振幅
+```
+
+插值与时间累加都加 `segment_len > 0` 守卫。
+
+### 第四轮验证结果
+
+| 状态 | 耗时 | 日志行数 | 编译错误 | exe SHA-256 前缀 | 运行 |
+|---|---|---|---|---|---|
+| PR A 单独 | 5.8 分 | 199,728 | **0** | `5BF0DCDF` | ❌ 上游已崩溃（测试依赖）|
+| PR C 单独 | 6.3 分 | 248,469 | **0** | `F315EC12` | ✅ **正常启动，半速** |
+| A+C 联合 | 6.0 分 | 199,934 | **0** | `3ECDE439` | ✅ **语音、BGM 全部正常** |
+
+### 第四轮专项测试（23 项全通过）
+
+```
+1. MP3 容量按版本        5 PASS  （含 R3 的 MPEG-1 越界回归）
+2. Envelope 全零循环     5 PASS
+3. release 除零          3 PASS
+4. FFmpeg s16p 实测      5 PASS
+5. opt-out decoder 放行  5 PASS  ← 针对本轮语音消失 bug
+```
+
+### 第四轮的流程问题（自查）
+
+| 问题 | 原因 | 处理 |
+|---|---|---|
+| **语音消失** | `frame_bytes == 0` 被当成"不能交付"，AAC 全部被 break | 已修 + 5 项回归测试 |
+| `LNK1181 shader.lib` | 两个 ninja 实例并发操作同一构建树 | 严格单实例 |
+| `LNK2001 Mp3DecoderState` | 并发导致 mtime 乱序，obj 比源码旧 | 清理 obj + lib |
+| **误删 vcpkg/FFmpeg/discord 导入库** | 清理命令递归了整个 build 目录 | 从 zip 恢复；清理范围限定 `vita3k/` + `tools/` |
+
+**已确立的清理纪律：** 只清 `vita3k/` 与 `tools/` 下的 `*.obj`/`*.pdb`/`*.lib`，
+绝不触碰 `external/`、`vcpkg_installed/`、`bin/`、`external/*.zip`。
+每轮清理后先 `--dry-run` 验证依赖完整再构建。
+
+---
+
 ## 第三轮（2026-12-09）
 
 **触发：** R2 复审提出四项阻断问题（两项 P0，两项 P1）。
