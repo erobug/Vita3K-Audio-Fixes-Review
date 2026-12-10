@@ -202,7 +202,8 @@ ninja -f build-Release.ninja   [511/512]        199,899 行日志   0 错误
 ```
 
 三个配置的完整凭据（命令、树哈希、清理范围、退出码、target 进度、日志行数与 SHA-256 指纹，以及
-每个数字怎么复算）见 [`docs/build-logs/R21_build_summary.txt`](docs/build-logs/R21_build_summary.txt)；R24 / R25 两组构建见 [`docs/build-logs/R24_R25_build_summary.txt`](docs/build-logs/R24_R25_build_summary.txt)；R26 两组（C 单独 `4580` / A+C `4591`）见 [`docs/build-logs/R26_build_summary.txt`](docs/build-logs/R26_build_summary.txt)。
+每个数字怎么复算）见 [`docs/build-logs/R21_build_summary.txt`](docs/build-logs/R21_build_summary.txt)；R24 / R25 两组构建见 [`docs/build-logs/R24_R25_build_summary.txt`](docs/build-logs/R24_R25_build_summary.txt)；R26 两组（C 单独 `4580` / A+C `4591`）见 [`docs/build-logs/R26_build_summary.txt`](docs/build-logs/R26_build_summary.txt)；
+R27 两组（C 单独 `4581` / A+C `4593`）见 [`docs/build-logs/R27_build_summary.txt`](docs/build-logs/R27_build_summary.txt)。
 原始日志合计约 79 MB，不入库，所以摘要里给了指纹而不是链接。
 
 **这几个版本号不能互推。** 中间那个数字是 `git rev-list --count` 的结果，数的是从仓库根起的总
@@ -234,6 +235,8 @@ ninja -f build-Release.ninja   [511/512]        199,899 行日志   0 错误
 | **R23 C 单独** | ✅ **已实机运行（`C3A8B602`，2026-12-10 09:36 交付）**，用户判定「通过」。这是 C 单独第一次覆盖第二轮九处修复；语音半速在此前的 R19 冷测（`AEFEE434`）里已确认改善，本轮未见退化 |
 | **R26 C 单独** | ✅ **实机通过，用户判定「通过」**（`B112385A`，`v0.2.1 4580-e3995235`）。含 C30 的 `voice_count` 乘法改写；数值由 `boundary_math_test.c` 的 76 个断言钉住（R27 重写为 84 条，并更正了那些常量） |
 | **R26 A+C 联合** | ✅ **实机通过，用户判定「通过」**（`F35B1074`，`v0.2.1 4591-7ae58f6f`）。A8 四个 codec 修复与 C29 + C30 同时进入二进制 |
+| **R27 C 单独** | ⏳ **待实机验证**（`2063C6B9`，`v0.2.1 4581-8b47e5e6`）。C31 的 `voice_count` 上界、已更正的注释、以及重写的 84 条 boundary 断言；正常路径预期与 R26 逐字节相同 |
+| **R27 A+C 联合** | ⏳ **待实机验证**（`2A092438`，`v0.2.1 4593-04009037`）。A8 四个 codec 修复 + C31（含 A8）同时进入二进制 |
 | **R25 C 单独** | ✅ **实机通过，用户判定「通过」**（`A1EA5211`，`v0.2.1 4579-32706a5f`）。含 R25 的 64 位对齐修复，**不含** C30（该包在 C30 之前构建）。当时 `boundary_math_test.c` 为 60 个断言。**注意：这两处缺陷只在 patch 数或 voice 数极端的输入下触发，实机通过说明的是正常路径未被破坏，不是缺陷被游戏验证** |
 | **R25 A+C 联合** | ✅ **实机通过，用户判定「通过」**（`3EEC1126`，`v0.2.1 4589-db09594d`）。A8 的四个 codec 修复与 C29 进入二进制；**不含** C30 |
 | **R24 C 单独** | ✅ **实机通过，用户判定「通过」**（`B06B6DBE`，2026-12-10 12:29 交付）。覆盖第三轮 `patch_bytes` 与 reverb 两处守卫；数值部分由 `boundary_math_test.c` 当时的 60 个断言钉住（现为 76），实机关注点是延迟线不再因 NaN 每帧重分配 |
@@ -306,7 +309,7 @@ R19 日志 `_log_c2.txt` 是 181,628 行。A+C 那一行同样没有留存日志
 ├── docs/
 │   ├── CHANGELOG.md               每轮修订记录
 │   ├── current-task.md            本次任务完整说明（技术细节、逐项修复、证据）
-│   └── build-logs/                全量构建摘要（R17 / R19 / R21 / R24+R25 / R26，含日志指纹与复算命令）
+│   └── build-logs/                全量构建摘要（R17 / R19 / R21 / R24+R25 / R26 / R27，含日志指纹与复算命令）
 ├── patches/
 │   ├── fix-audio-aac.patch        PR A 合并补丁（61.9 KB）
 │   ├── fix-ngs-state-dsp.patch    PR C 合并补丁（222.5 KB）

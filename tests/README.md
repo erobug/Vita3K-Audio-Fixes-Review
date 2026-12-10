@@ -11,6 +11,15 @@ runner and its 76 assertions were therefore not part of any suite count. The thr
 excluded from that count. The number is the measured `[PASS]` line count from running the binaries,
 not a count of call sites in the source.
 
+Two runners were repaired in R27 as well. `run-codec-partly-decode-test.bat` and
+`run-lifecycle-test.bat` had neither `setlocal` nor a captured exit code: the batch returned
+whatever `cl.exe` last set, so a test executable that reported failures and exited non-zero
+still looked like a clean run. Both now isolate the vcvars64 environment, keep the test's own
+exit code, and delete their artefacts. The harness that runs all of them also stopped appending
+`RUNNER_EXIT` to the runner's own log (that append races the parent's redirect handle and
+silently lost the line for whichever suites finished first); exit codes now go to a separate
+`_exits.txt`.
+
 | File | Covers | Cases |
 |---|---|---|
 | `lifecycle_test.cpp` | R5 liveness registry: stamps, reuse, system gate, rack release, zero-length release | 14 |

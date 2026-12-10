@@ -1,0 +1,81 @@
+R27 clean full rebuild summary
+==============================
+Date: 2026-12-10
+Base: f58ed333 (unchanged; upstream master has moved to 03f2ee95 but the rebase is
+      deliberately deferred, because it changes the commit count and the version string)
+Head C-only:   8b47e5e6  "ngs: reject a voice count the rack buffer cannot hold" (C31)
+Head A+C joint: 04009037 "merge: PR C31 (voice count bound in rack init)"
+
+Method: .obj/.pdb/.lib deleted under vita3k/** and tools/** before each build.
+        ninja -f build-Release.ninja in build/ci-windows-msvc (Ninja Multi-Config,
+        CMAKE_BUILD_TYPE=RelWithDebInfo), invoked through vcvars64.bat.
+        The two builds ran sequentially in the same tree, never concurrently.
+
+C-only  (pr-c-ngs)
+  log            _log_r27_c_clean.txt
+  lines          199,902
+  log size       24,545,214 B
+  log SHA-256    95194785554A0FAE2CE0BAD7CDFD818AA8162B683BD0C67C07BC9C92C92B1139
+  last target    [511/512] Linking CXX executable bin\Release\Vita3K.exe
+  errors         0
+  warnings       2 (unrelated: C4244 inside <algorithm>, C4005 in util/vc_runtime_checker.cpp)
+                 -- the same two appear in the R26 C build, so nothing was introduced
+  BUILD_EXIT     0
+  version        Vita3K v0.2.1 4581-8b47e5e6-erobug/pr-c-ngs
+  exe size       33,349,632 B
+  exe SHA-256    2063C6B975A8917EF559E5E13BB1BCBD771F9E894E11D5F939C4A9C593015C4F
+  package        Desktop\Vita3K_R27_C_2063C6B9  141 files  96,648,641 B
+
+A+C joint (pr-ac-r24)
+  log            _log_r27_ac_clean.txt
+  lines          199,900
+  log size       24,545,112 B
+  log SHA-256    B78E4E87CC9E866662ECEC3D9F8FC34C2C056F65C67F3A2BC29962969AE1EB51
+  last target    [511/512] Linking CXX executable bin\Release\Vita3K.exe
+  errors         0
+  warnings       2 (the same two; neither is in our files)
+  BUILD_EXIT     0
+  version        Vita3K v0.2.1 4593-04009037-erobug/pr-ac-r24
+  exe size       33,358,848 B
+  exe SHA-256    2A092438F35051754CB6E4FB82E801B4EFACB61B90249B43CEECA8AF8661130E
+  package        Desktop\Vita3K_R27_AC_2A092438  141 files  96,657,857 B
+
+  Both packages carry a working config.yml and gui-configs/ copied forward from the
+  R26 package, so a clean launch does not re-run first-time setup. Neither carries a
+  Low mandatory integrity label (checked with icacls), so they can write to AppData
+  when launched from the Desktop.
+
+  Recompute either log fingerprint with
+      sha256sum _log_r27_c_clean.txt
+  The raw logs are 24 MB each and are not committed.
+
+Version arithmetic (measured with git rev-list --count, not derived)
+  pr-c-ngs   31 commits from f58ed333                  -> 4581
+  pr-ac-r24  43 commits from f58ed333, 4 of them merges -> 4593
+  difference 12 = 8 (A commits) + 4 (merge commits)
+
+  R26 was 4580 / 4591 with 30 and 41 commits; C31 adds one commit to each branch and
+  one merge to the joint tree, so +1 and +2 respectively. Both move by exactly the
+  number of commits added, which is the check that the count is being read correctly.
+
+What these builds do and do not prove
+  In-game verification: PENDING. This summary is written after the builds and before
+  the user has played either package, so no in-game verdict is recorded here.
+
+  What the build proves is narrower: the tree compiles and links cleanly at both
+  heads, the version strings match the commit counts, and the R27 edit to
+  ngs.cpp -- the voice-count guard plus the corrected comments -- compiles with no new
+  warnings in either configuration.
+
+  What in-game testing cannot prove is unchanged from R26: no real title asks for a
+  voice count or a patches_per_output large enough to reach these boundaries, so the
+  guard's boundary behaviour rests on tests/boundary_math_test.c and on the sweep in
+  _gv.cpp (0 false rejects over 3,840 exact-size shapes, 0 misses over the
+  size/120 + 1..3 counts). In-game testing only shows that the normal path still works.
+
+Note on the R27 arithmetic corrections
+  This round changed no shipped arithmetic. It corrected documentation that had been
+  computed from stale struct sizes (Voice 152, Rack 128, Patch 56 -- the measured
+  RelWithDebInfo values are 120, 112, 36) and replaced a test counterexample that does
+  not hold at the real sizes (920,350,135) with one that does (59,653,067 with
+  patches_per_output = 2,147,456,884). The R26 binaries remain valid.
