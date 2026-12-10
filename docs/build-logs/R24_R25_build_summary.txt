@@ -128,6 +128,7 @@ R25 -- C alone
   SHA-256       A1EA52117D2F1964...
   version       Vita3K v0.2.1 4579-32706a5f-erobug/pr-c-ngs
   package       Desktop\\Vita3K_R25_C_A1EA5211
+  in-game       passed (user verdict)
 
 Note that C alone and A+C joint produce different executables (33,348,608 vs
 33,358,336 bytes) from the same C history, because the joint tree also carries
@@ -152,6 +153,7 @@ R25 -- A+C joint
   SHA-256       3EEC1126...
   version       Vita3K v0.2.1 4589-db09594d-erobug/pr-ac-r24
   package       Desktop\\Vita3K_R25_AC_3EEC1126
+  in-game       passed (user verdict)
 
 Why A alone was not rebuilt
 ----------------------------------------------------------------------
