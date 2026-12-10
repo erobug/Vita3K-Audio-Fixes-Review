@@ -15,3 +15,6 @@ tests/av*.dll
 # that has happened three times now (probe .bat/.log pairs committed by accident).
 tests/_*
 !tests/_*_test*
+
+# Scratch scripts at the repo root (same convention as tests/_*: a leading underscore).
+_*
