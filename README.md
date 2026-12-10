@@ -1,9 +1,9 @@
 # Vita3K NGS / AAC 音频修复 —— PR 预审阅分支
 
 [![upstream](https://img.shields.io/badge/upstream-f58ed333-blue)]()
-[![pr](https://img.shields.io/badge/PR%20%234577%20%2F%20%234576-pushed%20A7%20%2B%20C26-brightgreen)]()
+[![pr](https://img.shields.io/badge/PR%20%234577%20%2F%20%234576-pushed%20A9%20%2B%20C36-brightgreen)]()
 [![build](https://img.shields.io/badge/build-BUILD%3D0%20(3%2F3%20states)-brightgreen)]()
-[![runtime](https://img.shields.io/badge/runtime-in--game%20verified%20(see%20matrix)-brightgreen)]()
+[![runtime](https://img.shields.io/badge/runtime-R28%20verified%20%2F%20R29%20pending-orange)]()
 
 本仓库是向 [Vita3K](https://github.com/Vita3K/Vita3K) 提交两个独立 PR 的**预审阅分支**。
 
@@ -22,6 +22,17 @@
 
 两者**文件零交集、符号零互引**，可独立 apply、独立编译、独立审阅。
 
+## 推送规则（硬性）
+
+**推送 PR 必须由用户明确声明。** 预审通过、构建通过、实机通过，任何一项
+都不构成推送上上游的许可 —— 它们只是让这一轮走到「可以交出去问」这一步。
+
+`origin` 是 `erobug/Vita3K`，两个 PR 的 head 都指向它，所以「推 origin」
+和「改 PR head」是同一件事，不存在低风险的试探性推送。
+
+原因见 `docs/coderabbit-timeline.md` 顶部的记录。
+
+
 ---
 
 ## 工作流程（顺序不能颠倒）
@@ -29,19 +40,24 @@
 这个预审仓库是**上游 PR 之前**的一道关。每一轮都是同一个循环：
 
 ```
-复审意见  ->  修改  ->  预审（本仓库）  ->  仍有意见则回到「修改」
-                                    |
-                                    +-> 预审无问题  ->  才推上游 PR
-                                                          |
-                                                          +-> CodeRabbit 提意见  ->  回到「修改」
+    复审意见  ->  修改  ->  预审（本仓库）  ->  仍有意见则回到「修改」
+                                      |
+                                      +-> 预审无问题 + 实机构建就绪
+                                            |
+                                            +-> 交给用户，等待指令
+                                                  |
+                                                  +-> 用户明确声明「推」  ->  才推上游 PR
+                                                                        |
+                                                                        +-> CodeRabbit 提意见  ->  回到「修改」
 ```
 
 要点：
 
-- **预审没过就不碰 PR。** PR 描述、head 同步、CI 触发都排在预审通过之后。提前推等于让
-  CodeRabbit 审一份还会改的代码，浪费它一轮，也让 PR 页面上留着一堆早已修掉的旧意见。
-- **上游 PR 上的 head 落后于本仓库是常态，不是故障。** 上游停在 A7/C26 而本地已到 A8/C31
-  正是这个流程在生效；被问到「PR 怎么没更新」时，先确认预审是否已经通过。
+- **推送 PR 必须由用户明确声明。** 这是唯一闸门。预审通过、构建通过、实机通过，
+  任何一项都不构成推送许可 —— 它们只让这一轮走到「可以交出去问」这一步。
+  `origin` 就是 PR 的 head 仓库，所以不存在「先推一下看看」这种低风险操作。
+- **上游 PR 上的 head 落后于本仓库是常态，不是故障。** 被问到「PR 怎么没更新」时，
+  先确认用户是否已经声明推送。
 - **每轮都要有实机验证的二进制**，用干净全量构建（不是增量），两个配置分别构建、分别交付。
 - **实机结论只写进本仓库**（README / CHANGELOG / build-logs），不提前写进 PR 描述。
 
