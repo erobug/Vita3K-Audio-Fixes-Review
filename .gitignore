@@ -8,3 +8,6 @@
 
 # FFmpeg DLLs copied in by run-mp3-frame-size-test.bat, not ours to redistribute.
 tests/av*.dll
+
+# Local compiler wrapper and its log, not part of the suite.
+tests/_bld.*

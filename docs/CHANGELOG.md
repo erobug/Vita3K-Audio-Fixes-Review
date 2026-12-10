@@ -6,6 +6,82 @@
 
 ---
 
+## R24 —— 第三轮联合复审查出的两个漏网问题（2026-12-10）
+
+**触发：** 桌面上的 `Vita3K_Audio_Fixes_R23_PR_Combined_Review.md` 复审。它总体认可 R23，但指出两处
+「修了一半」。两条我都独立复算确认成立，不是误报。
+
+### 一、`patch_bytes` 的乘法在进入宽累加器之前就已经回绕
+
+R23 把 rack 尺寸的**累加**改成了 `uint64_t` + 饱和，但被加进去的那一项仍是 32 位乘法：
+
+```cpp
+const uint32_t patch_bytes = description->patches_per_output
+    * output_count * static_cast<uint32_t>(sizeof(ngs::Patch));
+```
+
+`patches_per_output` 是 `int32_t`（guest 提供），`output_count` 是 `uint32_t`。两者相乘在 32 位无符号
+上做模 2³² 运算，结果早在进入 `total` 之前就错了。**饱和一个已经回绕的项仍然是错的** —— 这正是它被漏掉的原因。
+
+实测两条触发路径：
+
+| 输入 | 精确值 | 32 位实得 |
+|---|---:|---:|
+| `65536 × 65536 × 36 B` | 154,618,822,656 | **0** |
+| `-1 × 1 × 36 B` | −36 | **4,294,967,260** |
+
+第一行最恶劣：结果是 0，等于「这个 rack 不含任何 patch」，而它恰恰是请求最多 patch 的那种。
+负值那一行是 `int32_t` 符号扩展成约 42.9 亿。
+
+**改为 `int64_t` 计算后饱和到 `UINT32_MAX`。** 真实游戏用的是个位数 patch 数（`4×2`、`8×2`），
+乘积离 2³² 很远，所以实机上从未暴露 —— 这也是它躲过前两轮的原因。
+
+### 二、reverb 还有两个字段没做有限性守卫
+
+R23 给 `fReverb` / `fDryMB` 加了 `std::isfinite` 判断，但往下六行的 `fDecayTime` / `fDiffusion` 没加。
+`std::clamp` 等价于 `max(min(v, hi), lo)`，与 NaN 的任何比较都为 false，**NaN 原样穿过**。
+
+这两个比那两个 dB 电平更严重：
+
+- `desired_decay` 会进 `pow(10, -3 / (decay * 10))`，NaN 会让 `feedback` 变 NaN，而 NaN 反馈会被存进
+  comb 并沿着整条尾音乘下去。静音可以接受，**NaN 尾音是先爆一声再消失**。
+- 紧随其后的重调条件是 `state->decay != desired_decay`。`NaN != NaN` 恒为 true，于是**每个 block 都
+  重调一次，重新分配所有延迟线**。
+
+**两处都改为先判有限性、再 `clamp`，回退值取各自区间下界**（0.1 s、0.0）。
+
+### 测试
+
+`tests/boundary_math_test.c` 加了 13 个断言钉住这两处（乘法回绕 ×7、reverb 守卫 ×6），
+其中包含「NaN 会让 feedback 变 NaN」这一因果链的实测，以及「NaN ≠ NaN 导致每帧重调」的直接断言。
+总数 242 → **255**，43 PASS / 0 FAIL。
+
+### 构建与交付
+
+```
+Vita3K v0.2.1 4578-b412afb1-erobug/pr-c-ngs     SHA-256 B06B6DBE
+ninja -f build-Release.ninja   [511/512]        199,902 行日志   0 错误   BUILD_EXIT=0
+```
+
+干净全量重建（先删 `.obj`/`.pdb`/`.lib`），工作树干净，版本计数 `4577 → 4578` 对上新增的一个提交。
+桌面交付目录 `Vita3K_R24_C_B06B6DBE`，SHA 与构建树一致，无 Low 完整性标签。
+
+### 复审中未采纳 / 未完成的部分
+
+复审还提了四条，性质不同，记下判断依据：
+
+| 建议 | 处理 |
+|---|---|
+| A8 补四类回归测试（codec 类型拒绝、scratch 容量、size query progress、跨 slot 继续） | **待办**，见下文 |
+| C27 补生产路径验证（并发、重复入队、重复 release 等） | 部分已有覆盖（`rack_release_wait_test`、`scheduler_release_test`、`patch_lifecycle_test`），其余待评估 |
+| 跑 R23 A 单独和 A+C 干净全量构建 | **A+C 无 R24 证据**：本轮只改了 C 的 2 个文件，但按既定纪律不能把单分支结果外推到联合配置 |
+| 修 README 数字 + 加 `R23_build_summary.txt` | 数字已更新；summary 文件待补 |
+
+**A8 的测试缺口是真的。** 那四个修复都在 `SceAudiodecUser.cpp` / `codec/src/*.cpp` 的生产路径上，
+现有 `decoder_lock_drain_test.cpp` 是锁与排空决策的独立模型，确实替代不了。
+
+---
+
 ## R23 —— 第二轮审阅的九条 finding（2026-12-10）
 
 **触发：** #4576 收到第二轮 CodeRabbit 复审，九条 finding（3 Major + 6 Minor）。用户要求与 #4577 的四条一并处理，

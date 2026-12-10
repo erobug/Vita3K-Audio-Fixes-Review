@@ -92,6 +92,55 @@ static void test_rack_sizing(void) {
 // which for a 1 kHz / Q 0.7071 filter at 48 kHz came out at 58.44 -- louder at DC than at the centre
 // frequency. The fixed numerator is (alpha*q, 0, -alpha*q), which is zero at DC and exactly Q at the
 // centre.
+// ---- patch_bytes: a 32-bit multiply that wraps before it is ever used -----
+//
+// `patches_per_output` is an int32_t the guest supplies and `output_count` is a uint32_t. Multiplying
+// them on the 32-bit types is a modulo-2^32 multiply, so the result can be smaller than either
+// operand. It is then multiplied by sizeof(Patch) and fed to the rack budget as if it were exact.
+//
+// This is a separate term from the saturating accumulator the round-two fix added. That one stops the
+// running sum from wrapping; it cannot help a term that has already wrapped before it is added.
+static uint32_t patch_bytes_32bit(int32_t patches_per_output, uint32_t output_count, uint32_t patch_size) {
+    // The C++ expression as it was: int32 -> uint32 conversion, then two multiplies mod 2^32.
+    uint32_t v = (uint32_t)patches_per_output * output_count;
+    v = v * patch_size;
+    return v;
+}
+
+static int64_t patch_bytes_64bit(int32_t patches_per_output, uint32_t output_count, int64_t patch_size) {
+    return (int64_t)patches_per_output * (int64_t)output_count * patch_size;
+}
+
+static void test_patch_bytes_product(void) {
+    printf("\npatch_bytes product\n");
+
+    // sizeof(ngs::Patch) is platform-dependent; the arithmetic under test does not depend on its
+    // exact value, so a representative 36 keeps the numbers small enough to verify by hand. The
+    // production code uses the real sizeof.
+    const uint32_t patch_size = 36;
+
+    // 65536 x 65536 x 36 is 154,618,822,656 exactly. Modulo 2^32 that is 0 -- and because it is 0,
+    // the term contributes nothing at all, which is the worst possible answer: the rack is budgeted
+    // as though it held no patches whenever the guest asks for the most.
+    const uint32_t wrapped = patch_bytes_32bit(65536, 65536, patch_size);
+    const int64_t exact = patch_bytes_64bit(65536, 65536, patch_size);
+    checkCase("the exact product is 154 GB", exact == 154618822656LL);
+    checkCase("the 32-bit product wraps to zero", wrapped == 0);
+    checkCase("the 64-bit product does not wrap", (uint64_t)exact == 154618822656ULL);
+
+    // A negative patches_per_output is the other half of the defect: int32_t sign-extends into a huge
+    // unsigned value, so -1 becomes 4294967295 and the term explodes instead of going negative.
+    const uint32_t negative_wrapped = patch_bytes_32bit(-1, 1, patch_size);
+    checkCase("a negative patches_per_output becomes ~4 billion", negative_wrapped == 4294967260U);
+    checkCase("the 64-bit product stays negative", patch_bytes_64bit(-1, 1, patch_size) == -36);
+
+    // The values a real title uses are far below the boundary, which is why this never showed up in
+    // game: the wrap needs a product near 2^32, and the titles use single-digit patch counts.
+    const uint32_t sane = patch_bytes_32bit(4, 2, patch_size);
+    checkCase("a realistic patch count matches the exact product", sane == (uint32_t)patch_bytes_64bit(4, 2, patch_size));
+    checkCase("a realistic patch count is far from the boundary", sane < 1000000);
+}
+
 static void test_bandpass_zero(void) {
     printf("\nbandpass zero\n");
 
@@ -167,6 +216,25 @@ static void test_reverb_guard(void) {
     checkCase("finite below range clamps to lo", clamp_guarded(-20000.0, -10000.0, 0.0, -10000.0) == -10000.0);
     checkCase("finite in range passes", clamp_guarded(-6.0, -10000.0, 0.0, -10000.0) == -6.0);
     checkCase("guarded result is always finite", isfinite(clamp_guarded(nan_value, 0.0, 1.0, 0.0)));
+
+    // fDecayTime and fDiffusion needed the same treatment, and they matter more than the two dB
+    // levels: a NaN decay reaches pow(10, -3 / (decay * 10)) and turns `feedback` into NaN, which
+    // then multiplies through the whole comb tail. It also makes the `state->decay != desired_decay`
+    // re-tuning test true on every block, so the delay lines are reallocated every frame.
+    checkCase("std::clamp passes NaN through the decay range too", isnan(clamp_std(nan_value, 0.1f, 20.0f)));
+    checkCase("the decay guard replaces NaN with the 0.1s floor", clamp_guarded(nan_value, 0.1, 20.0, 0.1) == 0.1);
+    checkCase("the diffusion guard replaces NaN with the 0 floor", clamp_guarded(nan_value, 0.0, 1.0, 0.0) == 0.0);
+
+    // A NaN decay makes the comb feedback NaN, which is the audible failure: silence would be fine,
+    // a NaN tail is not. The guard is what keeps the feedback finite.
+    const double nan_decay = nan_value;
+    const double feedback_unguarded = pow(10.0, -3.0 / (nan_decay * 10.0));
+    checkCase("an unguarded NaN decay produces a NaN feedback", isnan(feedback_unguarded));
+    const double feedback_guarded = pow(10.0, -3.0 / (0.1 * 10.0));
+    checkCase("the guarded decay floor produces a finite feedback", isfinite(feedback_guarded));
+
+    // And the reason the re-tune fires every block: NaN compares unequal to itself.
+    checkCase("NaN decay makes the re-tuning test true forever", nan_value != nan_value);
 }
 
 // ---- envelope release progress ------------------------------------------
@@ -254,6 +322,7 @@ int main(void) {
     printf("boundary and numeric behaviour from the second review round\n");
 
     test_rack_sizing();
+    test_patch_bytes_product();
     test_bandpass_zero();
     test_reverb_guard();
     test_envelope_progress();

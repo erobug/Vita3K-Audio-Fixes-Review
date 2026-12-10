@@ -2713,10 +2713,10 @@ index aa569ac4..41d0e7ab 100644
                          params->buffer_params[state->current_buffer].buffer.address());
                  }
 diff --git a/vita3k/ngs/src/modules/reverb.cpp b/vita3k/ngs/src/modules/reverb.cpp
-index 067be288..78e0804c 100644
+index 067be288..e268210d 100644
 --- a/vita3k/ngs/src/modules/reverb.cpp
 +++ b/vita3k/ngs/src/modules/reverb.cpp
-@@ -18,16 +18,261 @@
+@@ -18,16 +18,275 @@
  #include <ngs/modules/reverb.h>
  #include <util/log.h>
  
@@ -2911,8 +2911,22 @@ index 067be288..78e0804c 100644
 +    // title that called sceNgsVoiceSetParamsBlock mid-playback to change the decay time heard
 +    // nothing different: the combs kept the feedback they were built with. Comparing the values the
 +    // lines are tuned from closes that.
-+    const float desired_decay = std::clamp(params->fDecayTime, 0.1f, 20.0f);
-+    const float desired_diffusion = std::clamp(params->fDiffusion, 0.0f, 1.0f);
++    // Both are guarded for finiteness before the clamp, for the same reason fReverb and fDryMB are:
++    // std::clamp is `max(min(v, hi), lo)`, and every comparison against NaN is false, so a NaN passes
++    // straight through a clamp unchanged. That matters more here than it does for the two dB levels:
++    //
++    //  * desired_decay feeds pow(10, -3 / (decay * 10)) below, so a NaN decay makes `feedback` NaN,
++    //    and a NaN feedback is stored into the combs and multiplies through the whole tail. The
++    //    reverb stops being silent and starts being NaN, which is audible as a click followed by
++    //    the tail vanishing.
++    //  * the re-tuning test a few lines below compares state->decay != desired_decay. NaN != NaN is
++    //    true, so a NaN decay re-tunes -- reallocating every delay line -- on every single block,
++    //    which is a per-frame allocation cost no title asked for.
++    //
++    // 0.1f and 0.0f are the floor of each range: the shortest usable decay and a fully diffused
++    // (no early-reflection) tail. Both are what the clamp would produce for the smallest legal input.
++    const float desired_decay = std::isfinite(params->fDecayTime) ? std::clamp(params->fDecayTime, 0.1f, 20.0f) : 0.1f;
++    const float desired_diffusion = std::isfinite(params->fDiffusion) ? std::clamp(params->fDiffusion, 0.0f, 1.0f) : 0.0f;
 +
 +    if (!state->initialised || state->sample_rate != sample_rate
 +        || state->decay != desired_decay || state->diffusion != desired_diffusion) {
@@ -2983,7 +2997,7 @@ index 067be288..78e0804c 100644
 +
  } // namespace ngs
 diff --git a/vita3k/ngs/src/ngs.cpp b/vita3k/ngs/src/ngs.cpp
-index 89e0eeb9..1c91b957 100644
+index 89e0eeb9..ed367f65 100644
 --- a/vita3k/ngs/src/ngs.cpp
 +++ b/vita3k/ngs/src/ngs.cpp
 @@ -23,12 +23,440 @@
@@ -3657,7 +3671,7 @@ index 89e0eeb9..1c91b957 100644
      }
  }
  
-@@ -342,13 +856,96 @@ uint32_t System::get_required_memspace_size(SceNgsSystemInitParams *parameters)
+@@ -342,13 +856,112 @@ uint32_t System::get_required_memspace_size(SceNgsSystemInitParams *parameters)
      return sizeof(System);
  }
  
@@ -3699,8 +3713,24 @@ index 89e0eeb9..1c91b957 100644
 +    // Voice::patch only ever indexes ports below the definition's output count, so budgeting
 +    // MAX_OUTPUT_PORT ports wasted (MAX_OUTPUT_PORT - output_count) slots per voice.
 +    const uint32_t output_count = description->definition ? description->definition.get(mem)->output_count : 0;
-+    const uint32_t patch_bytes = description->patches_per_output
-+        * output_count * static_cast<uint32_t>(sizeof(ngs::Patch));
++
++    // The product is computed in 64 bits before it is ever narrowed.
++    //
++    // `patches_per_output` is an int32_t the guest supplies and `output_count` is a uint32_t, so
++    // `patches_per_output * output_count` on the 32-bit types is a modulo-2^32 multiply: a negative
++    // patches_per_output sign-extends into a huge unsigned value, and even two legal positives wrap
++    // (65536 x 65536 x sizeof(Patch) is 154 GB exactly, which comes back as 0). Either way the rack
++    // is budgeted too small, the title lays the next block out inside it, and init_rack runs past
++    // the space it was given -- the same overrun the saturating accumulator below exists to stop,
++    // reached through a different term.
++    //
++    // Saturated to UINT32_MAX rather than left to wrap: an honest refusal is what turns this into a
++    // failure the title can see. patch_bytes feeds align3 below, which also needs the headroom.
++    const uint64_t patch_bytes_exact = static_cast<uint64_t>(
++        static_cast<int64_t>(description->patches_per_output) * static_cast<int64_t>(output_count)
++        * static_cast<int64_t>(sizeof(ngs::Patch)));
++    const uint64_t patch_bytes_saturated = patch_bytes_exact > static_cast<uint64_t>(UINT32_MAX) ? static_cast<uint64_t>(UINT32_MAX) : patch_bytes_exact;
++    const uint32_t patch_bytes = static_cast<uint32_t>(patch_bytes_saturated);
 +
 +    // Budget exactly what init_rack consumes.
 +    //
@@ -3759,7 +3789,7 @@ index 89e0eeb9..1c91b957 100644
  }
  
  bool init(State &ngs, MemState &mem) {
-@@ -359,7 +956,8 @@ bool init(State &ngs, MemState &mem) {
+@@ -359,7 +972,8 @@ bool init(State &ngs, MemState &mem) {
  
  void deinit(State &ngs, MemState &mem) {
      while (!ngs.systems.empty()) {
@@ -3769,7 +3799,7 @@ index 89e0eeb9..1c91b957 100644
      }
  
      Atrac9Module::free_swr_contexts();
-@@ -372,45 +970,163 @@ bool init_system(State &ngs, const MemState &mem, SceNgsSystemInitParams *parame
+@@ -372,45 +986,163 @@ bool init_system(State &ngs, const MemState &mem, SceNgsSystemInitParams *parame
      System *sys = memspace.cast<System>().get(mem);
      sys = new (sys) System(memspace, memspace_size);
  
@@ -3945,7 +3975,7 @@ index 89e0eeb9..1c91b957 100644
          return false;
      }
  
-@@ -428,56 +1144,145 @@ bool init_rack(State &ngs, const MemState &mem, System *system, SceNgsBufferInfo
+@@ -428,56 +1160,145 @@ bool init_rack(State &ngs, const MemState &mem, System *system, SceNgsBufferInfo
      rack->voices.resize(description->voice_count);
      rack->vdef = description->definition.get(mem);
  

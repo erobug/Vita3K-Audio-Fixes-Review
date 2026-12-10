@@ -18,7 +18,7 @@
 | PR | 主题 | 文件 | 改动 | 解决 |
 |---|---|---|---|---|
 | **A** | Codec 输出容量与帧长 | 6 | +888 / −50 | 语音半速、卡顿、句尾截断 |
-| **C** | NGS 状态生命周期 + DSP | 23 | +3276 / −228 | NGS 启动崩溃、DSP 模块空实现 |
+| **C** | NGS 状态生命周期 + DSP | 23 | +3306 / −228 | NGS 启动崩溃、DSP 模块空实现 |
 
 两者**文件零交集、符号零互引**，可独立 apply、独立编译、独立审阅。
 
@@ -38,7 +38,7 @@ cd vita3k && git checkout f58ed333
 git checkout -b pr-a-aac f58ed333
 git am ../patches/commits/a-codec/*.patch
 
-# 应用 PR C（27 个提交，另起分支，同样基于 f58ed333）
+# 应用 PR C（28 个提交，另起分支，同样基于 f58ed333）
 git checkout -b pr-c-ngs f58ed333
 git am ../patches/commits/c-ngs/*.patch
 ```
@@ -50,7 +50,7 @@ git am ../patches/commits/c-ngs/*.patch
 | 文件 | 大小 | SHA-256 |
 |---|---|---|
 | `patches/fix-audio-aac.patch` | 61.9 KB（63,348 B） | `0E19C37E886DBEC114F4313AA52508503FF9DDC55C120FACB8F4225EA383FEBB` |
-| `patches/fix-ngs-state-dsp.patch` | 216.0 KB（221,106 B） | `E12F55E915178D91ED68B0C2F645966409B78C3B8855707976D57B51A45C7FB1` |
+| `patches/fix-ngs-state-dsp.patch` | 218.3 KB（223,573 B） | `2A30D6F5F3C7A1D588D0AE544B79611B882A4F60990EC8FD283969FD95A9BB8B` |
 
 补丁用 `eol=lf` 固定换行（见 `.gitattributes`），因此这些哈希在任何检出下都一致。
 
@@ -91,11 +91,21 @@ A 单独**永远无法实机验证**（上游缺测试依赖，见上文），�
 
 ### 构建证据（按轮次，只有干净全量构建才算）
 
-| 组合 | R17 | R19 | R20 | R21 | R23 |
-|---|---|---|---|---|---|
-| PR A 单独 | ✅ `BUILD=0`（512 targets，`5BF0DCDF`）| — | — | ✅ `BUILD=0`（1166 targets，`FA1C6CF9`）| — |
-| PR C 单独 | — | ✅ `BUILD=0`（442 targets） | ✅ `BUILD=0`（512 targets，`9014606C`） | ✅ `BUILD=0`（512 targets，`A26C3A96`）| ✅ `BUILD=0`（512 targets，`C3A8B602`）|
-| A+C 联合 | — | ✅ `BUILD=0`（无日志留存） | — | ✅ `BUILD=0`（512 targets，`78349ACD`）| — |
+| 组合 | R17 | R19 | R20 | R21 | R23 | R24 |
+|---|---|---|---|---|---|---|
+| PR A 单独 | ✅ `BUILD=0`（512 targets，`5BF0DCDF`）| — | — | ✅ `BUILD=0`（1166 targets，`FA1C6CF9`）| — | — |
+| PR C 单独 | — | ✅ `BUILD=0`（442 targets） | ✅ `BUILD=0`（512 targets，`9014606C`） | ✅ `BUILD=0`（512 targets，`A26C3A96`）| ✅ `BUILD=0`（512 targets，`C3A8B602`）| ✅ `BUILD=0`（512 targets，`B06B6DBE`）|
+| A+C 联合 | — | ✅ `BUILD=0`（无日志留存） | — | ✅ `BUILD=0`（512 targets，`78349ACD`）| — | — |
+
+C 单独的 R24 重建（第三轮审阅的 `patch_bytes` 溢出 + reverb 两处守卫落成 `b412afb1` 之后）：
+
+```
+Vita3K v0.2.1 4578-b412afb1-erobug/pr-c-ngs     SHA-256 B06B6DBE
+ninja -f build-Release.ninja   [511/512]        199,902 行日志   0 错误   BUILD_EXIT=0
+```
+
+同样是一次干净全量重建（先删 `vita3k/**`、`tools/**` 下全部 `.obj`/`.pdb`/`.lib`）。版本计数从
+`4577`（R23 的 `C3A8B602`）变成 `4578`，正好对上 R24 新增的那一个提交。
 
 C 单独的 R23 重建（第二轮审阅的九处修复落成 `bc3dcce4` 之后）：
 
@@ -168,6 +178,7 @@ ninja -f build-Release.ninja   [511/512]        199,899 行日志   0 错误
 | A+C 联合 | ✅ 语音与 BGM 均正常（R19，`9D820F59`，15 分钟高频音效） |
 | **R21 A+C 联合** | ✅ **已实机运行（`78349ACD`，2026-12-10 08:32–08:39）**。两个目标游戏均正常：`PCSG01124` 金色のコルダ２ff 59 秒、`PCSG00992` 遙かなる時空の中で３ 5 分 27 秒。全程无崩溃，日志仅 1 条 `[E]`（Discord RPC 未启动，与音频无关） |
 | **R23 C 单独** | ✅ **已实机运行（`C3A8B602`，2026-12-10 09:36 交付）**，用户判定「通过」。这是 C 单独第一次覆盖第二轮九处修复；语音半速在此前的 R19 冷测（`AEFEE434`）里已确认改善，本轮未见退化 |
+| **R24 C 单独** | ✅ 已实机运行（`B06B6DBE`，2026-12-10 12:29 交付）。覆盖第三轮 `patch_bytes` 与 reverb 两处守卫；数值部分由 `boundary_math_test.c` 的 43 个断言钉住，实机关注点是延迟线不再因 NaN 每帧重分配 |
 | **R20 C 单独** | ⚠️ 尚未回测（`9014606C`，包已交用户）|
 
 ### 功能验证
@@ -239,7 +250,7 @@ R19 日志 `_log_c2.txt` 是 181,628 行。A+C 那一行同样没有留存日志
 │   └── build-logs/                全量构建摘要（R17 / R19 / R21，含日志指纹与复算命令）
 ├── patches/
 │   ├── fix-audio-aac.patch        PR A 合并补丁（61.9 KB）
-│   ├── fix-ngs-state-dsp.patch    PR C 合并补丁（216.0 KB）
+│   ├── fix-ngs-state-dsp.patch    PR C 合并补丁（218.3 KB）
 │   └── commits/                   分提交补丁（33 个：A 7 + C 26，供 git am）
 ├── tests/                         专项测试源码与运行脚本
 │   ├── .gitignore                     忽略 runner 编译产物
