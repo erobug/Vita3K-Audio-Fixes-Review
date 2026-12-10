@@ -159,7 +159,26 @@ compilation evidence for R21.
 Caveat on what this proves
 ----------------------------------------------------------------------
 These three builds show the code compiles and links cleanly in Release on this
-platform. They prove nothing about behaviour. R21 has NOT been run on real
-hardware; the last builds actually exercised in game are R19's C alone
-(AEFEE434) and A+C (9D820F59). Do not present an R21 build as an in-game
-verification.
+platform. They say nothing about behaviour on their own.
+
+The A+C joint build was subsequently run in game by the user on 2026-12-10,
+08:32-08:39, and reported normal for audio. That run is evidence about the joint
+build only:
+
+  PCSG01124  金色のコルダ２ff フォルテッシモ   08:32:33 - 08:33:32   (59 s)
+  PCSG00992  遙かなる時空の中で３ Ultimate     08:33:32 - 08:38:59   (5 min 27 s)
+
+  crash            none
+  [E] lines        1, Discord Rich Presence init (unrelated to audio)
+  audio-related   10 lines, no errors among them
+  log             3,662 lines
+
+The log also shows `ngs::PlayerModule::set_default_preset` firing at 08:32:59,
+which is code from this branch (commit 2071c626), so the patched path was
+actually reached rather than bypassed.
+
+Scope of that evidence: it covers R21 A+C joint running normally, not the
+individual configurations. C alone still has only the R19 result (AEFEE434,
+voice at half speed, which is the expected behaviour without PR A), and A alone
+cannot run the target games at all because it lacks the NGS fixes. The R20 C-only
+build (9014606C) has never been run. Do not extend the R21 A+C result to those.
