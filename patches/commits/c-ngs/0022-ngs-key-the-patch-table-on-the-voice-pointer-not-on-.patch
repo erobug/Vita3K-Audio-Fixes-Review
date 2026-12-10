@@ -153,3 +153,6 @@ index 5b671695..860e734d 100644
      if (dep_table) {
          for (size_t i = 0; i < dep_table->size(); i++) {
              for (const auto &patch : (*dep_table)[i]) {
+-- 
+2.56.0.windows.4.niugit
+

@@ -289,3 +289,6 @@ index 12e806a3..398f0273 100644
          memset(voice->products, 0, sizeof(voice->products));
  
          const bool keyed_off = voice->state == VOICE_STATE_FINALIZING;
+-- 
+2.56.0.windows.4.niugit
+

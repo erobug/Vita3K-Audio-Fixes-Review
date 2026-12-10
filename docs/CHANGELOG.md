@@ -6,6 +6,58 @@
 
 ---
 
+## R27b —— 一句注释的区分，以及它为何需要重建两个包
+
+R27 实机通过后，用户提了一条改动：`ngs.cpp` 里那句 `84+72 = 156` 应该明说它是
+**参数缓冲**的和，而不是 `sizeof(Voice)`。这个区分有实际价值：R27 自己就是把 `sizeof(Voice)`
+错写成 152 而引出一整串错误断言的，同一个文件里一个没标明的 156 很容易被
+当成同一种东西。
+
+### 改动
+
+只改了一行注释，没动代码：
+
+```cpp
+// is 84+72 = 156 bytes of parameter buffers (that pair, not sizeof(Voice)), and 156 is a multiple
+```
+
+行宽保持在 100 列以内（`.clang-format` 设了 `ColumnLimit: 0`，不会重排注释，
+`--dry-run --Werror` 退出 0）。
+
+### 为什么必须重建两个包
+
+`cmake/version.cmake` 把 `git rev-parse --short HEAD` 编进二进制，所以 amend C31（`8b47e5e6`
+→ `9d2113bb`）后，两个已通过实机测试的 exe 里嵌的是旧哈希。不重建就会出现
+「包自称来自某分支、实际是另一个提交」的情况，这比没包更坏。
+
+修改后的两组：C31 `9d2113bb` → `4581-9d2113bb`；联合树重做合并 `f0deb4b4`
+→ `4593-f0deb4b4`。提交数不变（4581 / 4593），amend 只换哈希。
+
+### 验证
+
+| 项 | 结果 |
+|---|---|
+| `clang-format --dry-run --Werror` | 退出 0 |
+| 单个 obj 重编译 | `NINJA_EXIT=0` |
+| C 全量构建 | `BUILD_EXIT=0`，`[511/512]`，2 条旧警告 |
+| A+C 全量构建 | `BUILD_EXIT=0`，`[511/512]`，2 条旧警告 |
+| exe 字节尺寸 | 33,349,632 / 33,358,848，与第一轮**完全相同** |
+| 全套测试 | 336 PASS / 0 FAIL，18 个 runner 均退出 0 |
+
+字节尺寸一致是这次改动最便宜的验证：只改注释就不应该动二进制，尺寸或警告数
+一变就说明重建漂了。
+
+### 一个打包缺陷（本轮发现）
+
+两个新包一开始是以**已测试过的旧包**为基底复制出来的，结果文件数从 141
+涨到 178：被玩过的包会多出 `cache\shaders\`、`shaderlog\`、`texturelog\` 和
+`vita3k.log`，一并复制就把 37 个陈旧 shader 文件带进了交付。
+
+现在一律从 `build/ci-windows-msvc/bin/Release` 重新打包，只从旧包取 `config.yml` 和
+`gui-configs\`。每轮 141 个文件是一个可用的不变量；它变了就说明打包受到了污染。
+
+---
+
 ## R27 —— RackInit 绕过尺寸查询的 `voice_count`、陈旧常量与一条自证的阈值断言（2026-12-10）
 
 R26 复审（`Vita3K_Audio_Fixes_R26_PR_Combined_Review.md`）认可了尺寸查询的算术修复，提出三条：
@@ -115,7 +167,7 @@ n × per_voice = 1.8447e19   → 余数 4,293,121,256 ≤ 4,294,967,287
 | README 工作流程段 | 本地 A8/C29 | A8/C30 |
 | README 快速开始 | C 28 个提交 | C 31 个提交 |
 | README PR C 统计 | `+3306 / -228` | `+3364 / -228` |
-| README patch 校验表 | 223,573 B + 旧 SHA-256 | 227,800 B + `63A32E56…` |
+| README patch 校验表 | 223,573 B + 旧 SHA-256 | 227,852 B + `5FE8FA5A…` |
 | README build-logs 描述 | 只提 R24/R25 | 加 R26 摘要链接 |
 | README 目录树 | 38 个分提交、218.3 KB | 39 个（A8+C31）、222.5 KB |
 | `tests/README.md` | boundary 60 条 | 84 条；总数 328 → 336、15 → 18 套件 |

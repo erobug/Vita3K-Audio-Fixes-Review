@@ -53,3 +53,6 @@ index b087315e..4e75f025 100644
      if (EnvelopeLogicalState *logical = data.get_logical_state<EnvelopeLogicalState>()) {
          logical->release_silent = false;
          logical->release_start = 0.0f;
+-- 
+2.56.0.windows.4.niugit
+

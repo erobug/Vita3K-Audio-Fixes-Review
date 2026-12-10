@@ -2997,7 +2997,7 @@ index 067be288..e268210d 100644
 +
  } // namespace ngs
 diff --git a/vita3k/ngs/src/ngs.cpp b/vita3k/ngs/src/ngs.cpp
-index 89e0eeb9..0aee2742 100644
+index 89e0eeb9..6dfe8cd6 100644
 --- a/vita3k/ngs/src/ngs.cpp
 +++ b/vita3k/ngs/src/ngs.cpp
 @@ -23,12 +23,440 @@
@@ -4042,9 +4042,9 @@ index 89e0eeb9..0aee2742 100644
 +    // The mempool rounds each allocation with align(size, 4) and there is no way to ask it for a
 +    // stronger alignment, so where a Voice lands depends on what was allocated before it. With the
 +    // original interleaved order -- Voice, its parameter buffers, next Voice -- a Player+Envelope pair
-+    // is 84+72 = 156 bytes, and 156 is a multiple of 4 but not of 8, so the second Voice of a
-+    // two-voice rack started 4 bytes off the 8-byte boundary alignof(Voice) requires. Measured:
-+    // Voice #1 at offset 388 (388 % 8 == 4).
++    // is 84+72 = 156 bytes of parameter buffers (that pair, not sizeof(Voice)), and 156 is a multiple
++    // of 4 but not of 8, so the second Voice of a two-voice rack started 4 bytes off the 8-byte
++    // boundary alignof(Voice) requires. Measured: Voice #1 at offset 388 (388 % 8 == 4).
 +    //
 +    // Grouping the Voices together fixes it without touching the allocator: sizeof(T) is always a
 +    // multiple of alignof(T), and both Rack and Voice have alignof == 8, so consecutive Voice offsets

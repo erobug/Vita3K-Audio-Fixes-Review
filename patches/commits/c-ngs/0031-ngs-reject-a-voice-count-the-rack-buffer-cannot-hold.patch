@@ -1,4 +1,4 @@
-From 8b47e5e6f8c580b3d1b020a7c9a6a6c9fb8999e9 Mon Sep 17 00:00:00 2001
+From 9d2113bbdbd66eefafb71075d6d3120d59e1a5fd Mon Sep 17 00:00:00 2001
 From: erobug <289409326@qq.com>
 Date: Thu, 10 Dec 2026 15:10:57 +0800
 Subject: [PATCH 31/31] ngs: reject a voice count the rack buffer cannot hold
@@ -36,11 +36,11 @@ against an earlier layout: sizeof(Voice) is 120 (not 152), sizeof(Rack) 112 (not
 so the saturated patch term is ~309 GB and the 64-bit wrap point ~59.6 million
 voices rather than ~481 GB and ~38 million.
 ---
- vita3k/ngs/src/ngs.cpp | 36 +++++++++++++++++++++++++++++++++---
- 1 file changed, 33 insertions(+), 3 deletions(-)
+ vita3k/ngs/src/ngs.cpp | 42 ++++++++++++++++++++++++++++++++++++------
+ 1 file changed, 36 insertions(+), 6 deletions(-)
 
 diff --git a/vita3k/ngs/src/ngs.cpp b/vita3k/ngs/src/ngs.cpp
-index e682b45e..0aee2742 100644
+index e682b45e..6dfe8cd6 100644
 --- a/vita3k/ngs/src/ngs.cpp
 +++ b/vita3k/ngs/src/ngs.cpp
 @@ -915,7 +915,7 @@ uint32_t Rack::get_required_memspace_size(MemState &mem, SceNgsRackDescription *
@@ -104,3 +104,19 @@ index e682b45e..0aee2742 100644
      // Check the caller's buffer before constructing anything in it.
      //
      // get_required_memspace_size() rounds its result up to alignof(Voice) so that the Voices laid out
+@@ -1193,9 +1223,9 @@ bool init_rack(State &ngs, const MemState &mem, System *system, SceNgsBufferInfo
+     // The mempool rounds each allocation with align(size, 4) and there is no way to ask it for a
+     // stronger alignment, so where a Voice lands depends on what was allocated before it. With the
+     // original interleaved order -- Voice, its parameter buffers, next Voice -- a Player+Envelope pair
+-    // is 84+72 = 156 bytes, and 156 is a multiple of 4 but not of 8, so the second Voice of a
+-    // two-voice rack started 4 bytes off the 8-byte boundary alignof(Voice) requires. Measured:
+-    // Voice #1 at offset 388 (388 % 8 == 4).
++    // is 84+72 = 156 bytes of parameter buffers (that pair, not sizeof(Voice)), and 156 is a multiple
++    // of 4 but not of 8, so the second Voice of a two-voice rack started 4 bytes off the 8-byte
++    // boundary alignof(Voice) requires. Measured: Voice #1 at offset 388 (388 % 8 == 4).
+     //
+     // Grouping the Voices together fixes it without touching the allocator: sizeof(T) is always a
+     // multiple of alignof(T), and both Rack and Voice have alignof == 8, so consecutive Voice offsets
+-- 
+2.56.0.windows.4.niugit
+
