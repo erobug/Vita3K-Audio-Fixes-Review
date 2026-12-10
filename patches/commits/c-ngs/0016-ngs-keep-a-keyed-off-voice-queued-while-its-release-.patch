@@ -273,6 +273,3 @@ index fe3a6598..5b671695 100644
  }
  
  int32_t VoiceScheduler::get_position(Voice *v) {
--- 
-2.56.0.windows.4.niugit
-

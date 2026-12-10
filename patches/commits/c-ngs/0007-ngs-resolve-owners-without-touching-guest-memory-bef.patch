@@ -642,6 +642,3 @@ index cf4b7b4b..20db5e5c 100644
      // Initialize the matrix
      memset(patch->volume_matrix, 0, sizeof(patch->volume_matrix));
  
--- 
-2.56.0.windows.4.niugit
-

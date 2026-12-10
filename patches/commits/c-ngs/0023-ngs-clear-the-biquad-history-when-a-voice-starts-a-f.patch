@@ -118,6 +118,3 @@ index 22ce80b9..a74b5754 100644
 +    std::fill(data.scratch_data.begin(), data.scratch_data.end(), uint8_t{ 0 });
 +}
  } // namespace ngs
--- 
-2.56.0.windows.4.niugit
-

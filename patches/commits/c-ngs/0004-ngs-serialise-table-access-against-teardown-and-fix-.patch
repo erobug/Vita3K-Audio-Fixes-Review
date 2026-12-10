@@ -261,6 +261,3 @@ index c98c1e05..21de0163 100644
  Voice::ModuleDatas &Voice::datas() {
      const auto k = key_of(this);
      const std::lock_guard<std::mutex> guard(host_tables_mutex);
--- 
-2.56.0.windows.4.niugit
-

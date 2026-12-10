@@ -258,6 +258,3 @@ index af8095e5..c843cc3a 100644
      sys->racks().resize(parameters->max_racks);
  
      sys->max_voices = parameters->max_voices;
--- 
-2.56.0.windows.4.niugit
-

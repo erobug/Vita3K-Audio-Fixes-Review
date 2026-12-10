@@ -180,6 +180,3 @@ index e3559441..6e635a9b 100644
          // Mark it dead before running the destructor. Both happen under the scheduler mutex, so a
          // waiter that acquires it afterwards sees no live entry and abandons its call instead of
          // touching the object this is about to destroy.
--- 
-2.56.0.windows.4.niugit
-

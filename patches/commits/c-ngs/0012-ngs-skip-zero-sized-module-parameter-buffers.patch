@@ -245,6 +245,3 @@ index a0ea6e57..1e04ce06 100644
      }
  
      system->racks().push_back(rack);
--- 
-2.56.0.windows.4.niugit
-

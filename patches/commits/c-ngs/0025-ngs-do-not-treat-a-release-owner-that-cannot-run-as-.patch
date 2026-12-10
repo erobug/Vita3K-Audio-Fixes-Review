@@ -99,6 +99,3 @@ index 1ad4f3aa..3e9a04f8 100644
  void EnvelopeModule::on_state_change(const MemState &mem, ModuleData &data, const VoiceState previous) {
      // Only on the transition into a fresh playback. Comparing against `previous` rather than just
      // testing the current state matters: transition() is called for every state change, and clearing
--- 
-2.56.0.windows.4.niugit
-

@@ -95,6 +95,3 @@ index 3fd0a6ce..41d0e7ab 100644
          state->current_buffer = params->start_buffer;
          state->current_byte_position_in_buffer = params->start_bytes;
          logical->current_loop_count = 0;
--- 
-2.56.0.windows.4.niugit
-

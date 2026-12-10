@@ -1,0 +1,105 @@
+R28 clean-rebuild summary
+=========================
+
+Both configurations were rebuilt from scratch: every .obj, .pdb and .lib under
+build/ci-windows-msvc/vita3k and tools was deleted first, then one configuration
+was built to completion before the other was started.
+
+What changed in the code since R27b
+-----------------------------------
+One comment inside the voice_count guard. The pre-review pointed out that the old
+text called init_info->size "the one quantity already trustworthy here" and
+implied the whole declared range maps to real guest memory. It does not:
+sceNgsRackInit checks only pointers, init_rack has no is_valid_addr_len call, and
+Ptr::get() indexes page_table without a bounds check. The guard proves "no more
+than the *declared* capacity" -- narrower than the comment claimed. The comment
+now says exactly that and states plainly that the number is guest-supplied.
+
+No compiled code changed. An amend does not change the commit count: 4581 / 4593.
+
+Branches
+--------
+Head C-only:     d0be3775  "ngs: reject a voice count the rack buffer cannot hold" (C31)
+Head A+C joint:  a5c5a211  "merge: PR C31 (voice count bound in rack init)"
+                            parents 7ae58f6f + d0be3775
+
+C only  -- pr-c-ngs, 31 commits since the f58ed333 base
+  log            _log_r28_c2_clean.txt
+  log lines      200,263
+  log SHA-256    14421066A470979531F59B0C8485DFF272373B0E7487DFC8979E32CCB6588667
+  BUILD_EXIT     0   [515/518] Linking CXX executable bin\Release\Vita3K.exe
+  warnings       2   (C4244 inside <algorithm>, C4005 WIN32_LEAN_AND_MEAN -- both pre-existing)
+  version        Vita3K v0.2.1 4581-d0be3775-erobug/pr-c-ngs
+  exe size       33,349,632 B
+  exe SHA-256    D59D62181BD0DFF913AE320DC46953C4C0CE96CFE5D7BEAEF4B7B006306C8D07
+  package        Desktop\Vita3K_R28_C_D59D6218    138 files  96,636,349 B
+
+A+C joint -- pr-ac-r24, 43 commits (4 of them merges) since the f58ed333 base
+  log            _log_r28_ac_clean.txt
+  log lines      199,900
+  log SHA-256    A95A16E13A71B5D2644C121FD817B40934D68BDC6F519138F262C48FACF7EC86
+  BUILD_EXIT     0   [511/512] Linking CXX executable bin\Release\Vita3K.exe
+  warnings       2   (same two)
+  version        Vita3K v0.2.1 4593-a5c5a211-erobug/pr-ac-r24
+  exe size       33,358,848 B
+  exe SHA-256    4E1B0658F7D81E65D86751B54ACFA11AF7BD343AA3879BC334350991D7CCF605
+  package        Desktop\Vita3K_R28_AC_4E1B0658   138 files  96,645,565 B
+
+The target count moved from 511/512 to 515/518 for the C build because tools/ was
+cleared as well as vita3k/; those extra targets are regenerated tool binaries, not
+new code. Sizes are unchanged from the previous two rounds.
+
+Packaging: 141 was wrong, 138 is right
+--------------------------------------
+Every earlier round shipped 141 files: the build output plus config.yml and
+gui-configs/{apps-cache.xml,CurrentSettings.ini} copied out of a previous package.
+Those three files are not release artifacts. The emulator writes all three on
+first launch:
+
+  config.yml                     config.cpp:361 serialize_config() when absent,
+                                 rewritten at :529 whenever --keep-config is off
+  gui-configs\apps-cache.xml     apps_list.cpp:396 save_apps_cache()
+  gui-configs\CurrentSettings.ini QSettings group "CurrentSettings", gui_settings.h:28
+
+Upstream does not ship them either: the install rules at CMakeLists.txt:331-345
+cover only shaders-builtin, icons, data and translations.
+
+Verified by experiment, not by reading: a full build output in an empty directory,
+launched for five seconds, gained exactly those three files plus cache/ and cheats/.
+
+That makes 138 the invariant, and both packages are now byte-for-byte the same file
+list as bin/Release -- checked with `diff` over sorted `find` output, not by eye.
+
+_pack.bat was rewritten accordingly. It copies only the build output, deletes
+anything generated that a previous run might have left behind, refuses to run
+without a Vita3K.exe, and fails when the count is not 138. The old version's
+weakness is worth recording: it silently continued when the config source package
+had already been deleted, which is exactly how a 138-file package was produced
+once and looked normal.
+
+A side effect worth keeping: a delivery package is now a genuine first-run
+environment, so "it starts" also exercises the self-generated config path, and the
+tester is no longer handed someone else's paths and renderer choice in config.yml.
+
+Non-determinism to remember
+---------------------------
+Same commit, same source: two clean builds produced exes with identical size and
+different SHA-256 (C4206C79 vs D59D6218, both 33,349,632 B). The cause is the PE
+TimeDateStamp -- measured as the link instant, 10:44:46 UTC.
+
+So an exe SHA-256 cannot be used to compare two builds for equivalence. Byte size
+plus the version string can. Earlier rounds' "same size" observations still hold;
+"same bytes" does not follow from them.
+
+In-game verification: PENDING for these two binaries.
+R27 and R27b both passed in-game. Nothing compiled changed in this round, but these
+are new binaries and this record does not claim a verdict for them.
+
+What these builds do and do not prove
+-------------------------------------
+They prove both configurations compile and link from a clean tree with no new
+warnings, that the version string matches branch and commit, and that each package
+is exactly the build output.
+They do not prove anything about the voice_count guard, which needs an adversarial
+voice_count and cannot be reached by a real title. That is covered by
+tests\boundary_math_test.c (84 assertions) and the swept-shape soundness probe.

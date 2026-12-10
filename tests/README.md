@@ -1,6 +1,6 @@
 # Tests
 
-Standalone checks for behaviour that cannot be reached from a running game. Seventeen sources: fourteen
+Standalone checks for behaviour that cannot be reached from a running game. Eighteen sources: fifteen
 that assert, and three probes. No dependency on the emulator build (only `ffmpeg_probe.c` and
 `mp3_frame_size_test.cpp` link FFmpeg).
 

@@ -94,6 +94,3 @@ index dca2485c..e12f105e 100644
              for (auto &patches : *table) {
                  for (auto &patch : patches) {
                      if (patch) {
--- 
-2.56.0.windows.4.niugit
-

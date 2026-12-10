@@ -1,4 +1,4 @@
-From 9d2113bbdbd66eefafb71075d6d3120d59e1a5fd Mon Sep 17 00:00:00 2001
+From d0be37750827412dd9b01994c092f0538a200073 Mon Sep 17 00:00:00 2001
 From: erobug <289409326@qq.com>
 Date: Thu, 10 Dec 2026 15:10:57 +0800
 Subject: [PATCH 31/31] ngs: reject a voice count the rack buffer cannot hold
@@ -36,11 +36,11 @@ against an earlier layout: sizeof(Voice) is 120 (not 152), sizeof(Rack) 112 (not
 so the saturated patch term is ~309 GB and the 64-bit wrap point ~59.6 million
 voices rather than ~481 GB and ~38 million.
 ---
- vita3k/ngs/src/ngs.cpp | 42 ++++++++++++++++++++++++++++++++++++------
- 1 file changed, 36 insertions(+), 6 deletions(-)
+ vita3k/ngs/src/ngs.cpp | 46 ++++++++++++++++++++++++++++++++++++------
+ 1 file changed, 40 insertions(+), 6 deletions(-)
 
 diff --git a/vita3k/ngs/src/ngs.cpp b/vita3k/ngs/src/ngs.cpp
-index e682b45e..6dfe8cd6 100644
+index e682b45e..c95bee0a 100644
 --- a/vita3k/ngs/src/ngs.cpp
 +++ b/vita3k/ngs/src/ngs.cpp
 @@ -915,7 +915,7 @@ uint32_t Rack::get_required_memspace_size(MemState &mem, SceNgsRackDescription *
@@ -67,7 +67,7 @@ index e682b45e..6dfe8cd6 100644
      // UINT64_MAX as long as the check runs first, which is what makes the multiply itself safe.
      uint64_t per_voice = align3(static_cast<uint32_t>(sizeof(ngs::Voice)), 4);
      for (const uint32_t parameter_size : parameter_sizes)
-@@ -1120,6 +1120,36 @@ bool init_rack(State &ngs, const MemState &mem, System *system, SceNgsBufferInfo
+@@ -1120,6 +1120,40 @@ bool init_rack(State &ngs, const MemState &mem, System *system, SceNgsBufferInfo
      if (host->scheduler.closing)
          return false;
  
@@ -80,15 +80,19 @@ index e682b45e..6dfe8cd6 100644
 +    // this toolchain: resize(INT32_MAX) really does commit 8.59 GB of host memory, and a negative
 +    // count converts to ~1.8e19 elements and throws std::length_error out of the export.
 +    //
-+    // The bound used is the one quantity already trustworthy here -- init_info->size, the buffer the
-+    // caller owns and init_rack allocates out of. Each Voice is its own allocation of at least
++    // The bound used is init_info->size, the buffer the caller declared and init_rack allocates out
++    // of. That number is guest-supplied and nothing in this export layer range-checks it -- there is
++    // no is_valid_addr_len call here, and Ptr::get() does not validate either -- so it is a *declared
++    // capacity*, not evidence that the whole range maps to real guest memory. What the check below
++    // establishes is therefore narrower, and still worth having: a count the declared buffer cannot
++    // hold is refused before it reaches host memory. Each Voice is its own allocation of at least
 +    // align(sizeof(Voice), 4) bytes drawn from a pool of exactly that many, so a count above
 +    // size / align(sizeof(Voice), 4) cannot be satisfied whatever else the rack asks for. Counting
 +    // only the Voice term -- no header, no parameter buffers, no patches -- keeps this a lower bound,
 +    // so it can never refuse a rack the allocator would have accepted; a correctly sized buffer
 +    // always satisfies it, because the size it was derived from already includes 120 bytes per voice
-+    // plus a header. It also keeps host memory proportional to guest memory the guest actually has:
-+    // at most 4 bytes of vector per 120 bytes of its own buffer.
++    // plus a header. It also keeps host memory proportional to the declared buffer: at most 4 bytes
++    // of vector per 120 bytes of it.
 +    //
 +    // Deliberately not a check against system->max_voices. That would cap what a title may ask for on
 +    // semantic grounds, and there is no evidence here about whether a rack larger than the system's
@@ -104,7 +108,7 @@ index e682b45e..6dfe8cd6 100644
      // Check the caller's buffer before constructing anything in it.
      //
      // get_required_memspace_size() rounds its result up to alignof(Voice) so that the Voices laid out
-@@ -1193,9 +1223,9 @@ bool init_rack(State &ngs, const MemState &mem, System *system, SceNgsBufferInfo
+@@ -1193,9 +1227,9 @@ bool init_rack(State &ngs, const MemState &mem, System *system, SceNgsBufferInfo
      // The mempool rounds each allocation with align(size, 4) and there is no way to ask it for a
      // stronger alignment, so where a Voice lands depends on what was allocated before it. With the
      // original interleaved order -- Voice, its parameter buffers, next Voice -- a Player+Envelope pair
@@ -117,6 +121,3 @@ index e682b45e..6dfe8cd6 100644
      //
      // Grouping the Voices together fixes it without touching the allocator: sizeof(T) is always a
      // multiple of alignof(T), and both Rack and Voice have alignof == 8, so consecutive Voice offsets
--- 
-2.56.0.windows.4.niugit
-

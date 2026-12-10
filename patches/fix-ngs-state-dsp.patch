@@ -2997,7 +2997,7 @@ index 067be288..e268210d 100644
 +
  } // namespace ngs
 diff --git a/vita3k/ngs/src/ngs.cpp b/vita3k/ngs/src/ngs.cpp
-index 89e0eeb9..6dfe8cd6 100644
+index 89e0eeb9..c95bee0a 100644
 --- a/vita3k/ngs/src/ngs.cpp
 +++ b/vita3k/ngs/src/ngs.cpp
 @@ -23,12 +23,440 @@
@@ -3827,7 +3827,7 @@ index 89e0eeb9..6dfe8cd6 100644
      }
  
      Atrac9Module::free_swr_contexts();
-@@ -372,45 +1014,193 @@ bool init_system(State &ngs, const MemState &mem, SceNgsSystemInitParams *parame
+@@ -372,45 +1014,197 @@ bool init_system(State &ngs, const MemState &mem, SceNgsSystemInitParams *parame
      System *sys = memspace.cast<System>().get(mem);
      sys = new (sys) System(memspace, memspace_size);
  
@@ -3958,15 +3958,19 @@ index 89e0eeb9..6dfe8cd6 100644
 +    // this toolchain: resize(INT32_MAX) really does commit 8.59 GB of host memory, and a negative
 +    // count converts to ~1.8e19 elements and throws std::length_error out of the export.
 +    //
-+    // The bound used is the one quantity already trustworthy here -- init_info->size, the buffer the
-+    // caller owns and init_rack allocates out of. Each Voice is its own allocation of at least
++    // The bound used is init_info->size, the buffer the caller declared and init_rack allocates out
++    // of. That number is guest-supplied and nothing in this export layer range-checks it -- there is
++    // no is_valid_addr_len call here, and Ptr::get() does not validate either -- so it is a *declared
++    // capacity*, not evidence that the whole range maps to real guest memory. What the check below
++    // establishes is therefore narrower, and still worth having: a count the declared buffer cannot
++    // hold is refused before it reaches host memory. Each Voice is its own allocation of at least
 +    // align(sizeof(Voice), 4) bytes drawn from a pool of exactly that many, so a count above
 +    // size / align(sizeof(Voice), 4) cannot be satisfied whatever else the rack asks for. Counting
 +    // only the Voice term -- no header, no parameter buffers, no patches -- keeps this a lower bound,
 +    // so it can never refuse a rack the allocator would have accepted; a correctly sized buffer
 +    // always satisfies it, because the size it was derived from already includes 120 bytes per voice
-+    // plus a header. It also keeps host memory proportional to guest memory the guest actually has:
-+    // at most 4 bytes of vector per 120 bytes of its own buffer.
++    // plus a header. It also keeps host memory proportional to the declared buffer: at most 4 bytes
++    // of vector per 120 bytes of it.
 +    //
 +    // Deliberately not a check against system->max_voices. That would cap what a title may ask for on
 +    // semantic grounds, and there is no evidence here about whether a rack larger than the system's
@@ -4033,7 +4037,7 @@ index 89e0eeb9..6dfe8cd6 100644
          return false;
      }
  
-@@ -428,56 +1218,145 @@ bool init_rack(State &ngs, const MemState &mem, System *system, SceNgsBufferInfo
+@@ -428,56 +1222,145 @@ bool init_rack(State &ngs, const MemState &mem, System *system, SceNgsBufferInfo
      rack->voices.resize(description->voice_count);
      rack->vdef = description->definition.get(mem);
  

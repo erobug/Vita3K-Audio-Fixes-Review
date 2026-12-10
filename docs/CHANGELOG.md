@@ -6,6 +6,126 @@
 
 ---
 
+## R28 —— 预审三条，以及打包一直在携带生成文件（自己发现）
+
+`Vita3K_Audio_Fixes_R27_PreReview.md`给了三条。两条是文档与实物不符，一条是我写的注释把证据说得比实际强。
+
+### 1. `tests/README.md` 源文件数错了（确认）
+
+开头写 `Seventeen sources: fourteen that assert, and three probes`，但表格列了 18 行、磁盘上也是 18 个文件。
+
+实测方式不靠表格也不靠 `grep` 猜断言宏（我第一次的 `grep -E "\[PASS\]|assert|CHECK\("` 把 6 个真断言文件误判成 probe，因为它们用自己的计数宏），而是数 `_suites\` 里每个套件的 `[PASS]` 行：
+
+```text
+PASS=0  (probe):      3
+PASS>0  (asserting): 15
+```
+
+与 `84 + 252 = 336` 完全对上（15 个断言套件共 252 条，加 boundary 的 84 条）。改为 `Eighteen sources: fifteen that assert, and three probes`。
+
+### 2. CHANGELOG 的 R27 遗留状态过期（确认）
+
+写着「两组干净全量构建与实机验证待做」，但 `R27_build_summary.txt` 已经记录两组构建成功、且两个包都已通过实机测试。
+
+根因是把两件不同粒度的事合写成一个「待做」：构建是我做得到的，实机验证是用户做的。拆开写之后，两条都可以独立对照实物核对。
+
+### 3. `init_info->size` 的信任边界（确认，且是我写错了）
+
+注释原写「the one quantity already trustworthy here」和「guest memory the guest actually has」，暗示这个 size 已经被上层验证过。实际不是：
+
+- `sceNgsRackInit`（`SceNgs.cpp:547-549`）只判指针非空；
+- `init_rack` 全函数内**没有** `is_valid_addr_len` 或 `valid(mem)` 调用；
+- 整个 `SceNgsUser` 导出层都没有范围校验；
+- `Ptr::get()`（`mem/ptr.h:57`）直接用 `page_table[addr / KiB(4)]`，也不验证。
+
+对比：`SceVideodecUser.cpp:213/216/230/240` 和 `SceSysmem.cpp:174` 都用 `is_valid_addr_len` 做过这种校验，说明项目里这是惯例，只是 NGS 没做。
+
+因此这个防护证明的是「**不超过声明的容量**」，不是「声明的这段范围都是有效 guest 内存**」。两者不是一回事，原来那两句把它们混了。
+
+**本轮只改注释，不加校验。** 理由：加范围校验是行为变更（会把一些原本“越界但不崩”的调用变成返回错误），与 C31 的算术防护是两件独立的事，不应在一个已经实机通过的修复里附带改行为。已记入遗留。
+
+### 4. 打包一直在随身携带三个生成文件（本轮自己发现）
+
+这是这轮最应该发现、却一直没发现的事情。我一直把 `config.yml`、
+`gui-configs\apps-cache.xml`、`gui-configs\CurrentSettings.ini` 当作发行物的一部分，
+每轮从旧包里抄过来。**它们不是。它们都是程序第一次运行时自己生成的。**
+
+代码依据：
+
+| 文件 | 生成位置 |
+|---|---|
+| `config.yml` | `config.cpp:361` 首次启动时 `serialize_config()`；`config.cpp:529` 之后每次 CLI 参数变化重写 |
+| `gui-configs\apps-cache.xml` | `apps_list.cpp:396` `save_apps_cache()` → `write_apps_cache_file()` |
+| `gui-configs\CurrentSettings.ini` | QSettings 组 `"CurrentSettings"`，定义在 `gui_settings.h:28` |
+
+上游也从不发布它们：`CMakeLists.txt:331-345` 的 install 规则只安装
+`shaders-builtin`、`icons`、`data`、`translations`。
+
+实测确认（空目录里放一份完整构建产物，启动 5 秒后杀掉）：
+
+```text
+启动前  138 个文件
+启动后  新增 config.yml (4,612 B)
+          新增 gui-configs/apps-cache.xml (6,084 B)
+          新增 gui-configs/CurrentSettings.ini (33 B)
+```
+
+三个文件全部自动出现，而且生成的 `apps-cache.xml` 与我一直在传的那份内容一致
+（都是那几个 `PCSG` 条目）—— 因为它们本来就是同一份游戏库扫描结果。
+
+两个实际后果，都真实发生过：
+
+1. **上一轮就因此少打了 3 个文件而不知道**。用户测完就删包，我的脚本去旧包取
+   配置失败，却继续跑，得到一个 138 文件、看上去正常的包。
+2. **传 `config.yml` 就是把别人的设置传给了测试者**。里面是具体路径和渲染器选择，
+   测试者的环境被静默覆盖。而且一旦包被玩过，`cache\shaders\`、`shaderlog\`、
+   `texturelog\`、`vita3k.log` 就会跟着进来（某轮因此带了 37 个陈旧 shader）。
+
+所以 `_pack.bat` 改成：**只拷构建输出，不拷任何旧包的任何东西**，并且主动删掉
+`cache`/`shaderlog`/`texturelog`/`cheats`/`patch`/`config.yml`/`gui-configs`/`vita3k.log`，
+最后断言文件数为 **138** 并与 `bin/Release` 逐项相同。
+
+不变量从 141 改为 138，建议下一轮开始用 138 对账。另一个副产品：
+交付包现在是真正的首次启动环境，它能启动就顺便证明了自带生成路径没坏。
+
+### 一个需要记下的非确定性
+
+同一个 commit、同一套源码，两次全量构建出的 exe **尺寸完全相同、SHA-256 不同**：
+
+```text
+第一轮 C  33,349,632 B  C4206C79...
+第二轮 C  33,349,632 B  D59D6218...
+```
+
+原因是 PE 头的 `TimeDateStamp`，实测为本次链接时刻（10:44:46 UTC）。
+
+这意味着 **exe 的 SHA-256 不能用来判断两次构建是否等价**，能用来对账的是
+字节尺寸加版本串。之前几轮“两次 exe 尺寸相同”的推论仍立，但推不出“字节相同”。
+
+
+### 验证
+
+| 项 | 结果 |
+|---|---|
+| `clang-format --dry-run --Werror` | 退出 0 |
+| 单个 obj 重编译 | `NINJA_EXIT=0` |
+| C 全量构建 | `BUILD_EXIT=0`、`[515/518]`、零新增警告 |
+| A+C 全量构建 | `BUILD_EXIT=0`、`[511/512]`、零新增警告 |
+| 全套测试 | 336 PASS / 0 FAIL |
+
+一个容易错的点：这个树是 `Ninja Multi-Config`，`build.ninja` 只 include `impl-Debug.ninja`，
+单个对象要用 `-f build-Release.ninja` 且 target 要写完整路径，否则 ninja 把它当未知目标
+——不报错，直接输出 `no work to do`。我第一次就被这个骗过去了。
+
+### 遗留
+
+- **NGS 导出层不做范围校验**：`info->data` / `info->size`、patch 指针等均直接信任 guest，
+  而 `SceVideodecUser.cpp:213/216/230/240` 和 `SceSysmem.cpp:174` 都用 `is_valid_addr_len` 校验过。
+  这是横跨多个导出的一致性问题，不属于 C31 的算术修复，留作单独议题。
+- `vita3k/ngs/src/ngs.cpp:1028` 的 `sys->racks().resize(parameters->max_racks)` 仍是同一类
+  无界 `resize`（R27 已记）。
+- 两个包的实机验证：✅ **均通过**（C `D59D6218` / A+C `4E1B0658`，用户判定「通过」）。
+
 ## R27b —— 一句注释的区分，以及它为何需要重建两个包
 
 R27 实机通过后，用户提了一条改动：`ngs.cpp` 里那句 `84+72 = 156` 应该明说它是
@@ -53,8 +173,9 @@ R27 实机通过后，用户提了一条改动：`ngs.cpp` 里那句 `84+72 = 15
 涨到 178：被玩过的包会多出 `cache\shaders\`、`shaderlog\`、`texturelog\` 和
 `vita3k.log`，一并复制就把 37 个陈旧 shader 文件带进了交付。
 
-现在一律从 `build/ci-windows-msvc/bin/Release` 重新打包，只从旧包取 `config.yml` 和
-`gui-configs\`。每轮 141 个文件是一个可用的不变量；它变了就说明打包受到了污染。
+当时的写法是「一律从 `build/ci-windows-msvc/bin/Release` 重新打包，只从旧包取 `config.yml` 和 `gui-configs\`」。
+后半句是错的，**R28 已经取消** —— 见下一节。正确的不变量是 **138 个文件**，
+并且它应当与 `bin/Release` 逐项相同；不同就说明打包被污染了。
 
 ---
 
@@ -185,7 +306,10 @@ n × per_voice = 1.8447e19   → 余数 4,293,121,256 ≤ 4,294,967,287
 
 ### 遗留
 
-- 两组干净全量构建与实机验证待做（C31 `pr-c-ngs` / 联合树 `pr-ac-r24`）。
+- 两组干净全量构建：**已完成**。C 单独 `4581`、A+C 联合 `4593`，均 `BUILD_EXIT=0`、
+  `[511/512]`、零新增警告（见 `docs/build-logs/R27_build_summary.txt`）。
+- 实机验证：**R27 第一轮两个包已通过（用户判定「通过」）**；
+  注释 amend 后重建的 R27b（`81A657FC` / `D7DAD057`）同样已实机通过。
 - `vita3k/ngs/src/ngs.cpp:1028` 的 `sys->racks().resize(parameters->max_racks)` 是**同一类**
   的无界 resize，本轮故意不扩大范围，留作单独议题。
 - 上游 PR 未动（按流程，预审通过后才碰）。
