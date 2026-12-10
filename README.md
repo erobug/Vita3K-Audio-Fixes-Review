@@ -16,8 +16,8 @@
 
 | PR | 主题 | 文件 | 改动 | 解决 |
 |---|---|---|---|---|
-| **A** | Codec 输出容量与帧长 | 5 | +669 / −42 | 语音半速、卡顿、句尾截断 |
-| **C** | NGS 状态生命周期 + DSP | 21 | +2634 / −209 | NGS 启动崩溃、DSP 模块空实现 |
+| **A** | Codec 输出容量与帧长 | 6 | +841 / −49 | 语音半速、卡顿、句尾截断 |
+| **C** | NGS 状态生命周期 + DSP | 23 | +3122 / −224 | NGS 启动崩溃、DSP 模块空实现 |
 
 两者**文件零交集、符号零互引**，可独立 apply、独立编译、独立审阅。
 
@@ -48,8 +48,8 @@ git am ../patches/commits/c-ngs/*.patch
 
 | 文件 | 大小 | SHA-256 |
 |---|---|---|
-| `patches/fix-audio-aac.patch` | 55.4 KB | `D74C2EE242749953CEECA8D4CD8CB7176046243AEC248AC5B25CCA3A0373DE12` |
-| `patches/fix-ngs-state-dsp.patch` | 203.0 KB | `18A3923933BAB44C06FC86EAF5E5091D62B065592B607AEAB2B5E4A692C0E2DD` |
+| `patches/fix-audio-aac.patch` | 57.5 KB（58,841 B） | `AC8A776070C5BC2A5C10E73C27012AA4958E60FD95D76E0943B9487E98B13DCC` |
+| `patches/fix-ngs-state-dsp.patch` | 204.7 KB（209,569 B） | `9B34FAF17A4BAFD6D03A8F3B767591882A5D670F8AADA9C7D0C967B52889593C` |
 
 补丁用 `eol=lf` 固定换行（见 `.gitattributes`），因此这些哈希在任何检出下都一致。
 
@@ -115,6 +115,10 @@ A+C 联合（在 `f58ed333` 上按顺序应用 33 个补丁，联合树 `12fb3c3
 Vita3K v0.2.1 4583-ea5708fc-erobug/tmp-ac-r21    SHA-256 78349ACD
 ninja -f build-Release.ninja   [511/512]        199,899 行日志   0 错误
 ```
+
+三个配置的完整凭据（命令、树哈希、清理范围、退出码、target 进度、日志行数与 SHA-256 指纹，以及
+每个数字怎么复算）见 [`docs/build-logs/R21_build_summary.txt`](docs/build-logs/R21_build_summary.txt)。
+原始日志合计约 79 MB，不入库，所以摘要里给了指纹而不是链接。
 
 **这几个版本号不能互推。** 中间那个数字是 `git rev-list --count` 的结果，数的是从仓库根起的总
 提交数（`vita3k/config/src/version.cpp.in` 用 `GIT_COUNT` 填进去），反映的是**各自分支的历史长度**，
@@ -209,11 +213,11 @@ R19 日志 `_log_c2.txt` 是 181,628 行。A+C 那一行同样没有留存日志
 ├── docs/
 │   ├── CHANGELOG.md               每轮修订记录
 │   ├── current-task.md            本次任务完整说明（技术细节、逐项修复、证据）
-│   └── build-logs/                三次全量构建的日志摘要
+│   └── build-logs/                全量构建摘要（R17 / R19 / R21，含日志指纹与复算命令）
 ├── patches/
-│   ├── fix-audio-aac.patch        PR A 合并补丁（55.4 KB）
-│   ├── fix-ngs-state-dsp.patch    PR C 合并补丁（203.0 KB）
-│   └── commits/                   分提交补丁（31 个：A 6 + C 25，供 git am）
+│   ├── fix-audio-aac.patch        PR A 合并补丁（57.5 KB）
+│   ├── fix-ngs-state-dsp.patch    PR C 合并补丁（204.7 KB）
+│   └── commits/                   分提交补丁（33 个：A 7 + C 26，供 git am）
 ├── tests/                         专项测试源码与运行脚本
 │   ├── .gitignore                     忽略 runner 编译产物
 │   ├── README.md                      测试说明与边界声明

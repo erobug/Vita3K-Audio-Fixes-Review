@@ -1,0 +1,154 @@
+R21 -- three Release full rebuilds
+======================================================================
+
+Why this file exists
+----------------------------------------------------------------------
+R21 rebuilt all three configurations (A alone, C alone, A+C joint) from a
+wiped object tree. The numbers were recorded in README and current-task, but
+the raw logs -- about 79 MB together -- are not suitable for the repository,
+which left the figures unverifiable from the repo alone. This file records
+everything needed to check them, plus a fingerprint of each raw log so a
+copy can be identified.
+
+Build tree
+----------------------------------------------------------------------
+  F:\Github\Vita3K\build\ci-windows-msvc
+  CMAKE_BUILD_TYPE      = RelWithDebInfo
+  CMAKE_GENERATOR       = Ninja Multi-Config
+
+This is a multi-config generator, which dictates the command:
+
+  build.ninja               <- Debug.  Bare `ninja` drives THIS one.
+  build-Release.ninja       <- Release.  This is the one used below.
+  build-Debug.ninja
+  build-RelWithDebInfo.ninja
+
+  CORRECT :  ninja -f build-Release.ninja
+  WRONG   :  ninja                        (builds Debug)
+  WRONG   :  ninja Release                (ninja: error: unknown target 'Release')
+
+`Release` is not a ninja target; the configuration selects a ninja *file*.
+
+I got this wrong once during R21 and built Debug first (542 targets, output in
+bin\Debug\, SHA 5B8F6F16). That result is not comparable to any historical
+evidence -- every earlier verified build was Release -- so it was discarded
+rather than counted. Release produces 1167 targets because it builds
+external/ as well; Debug happens to reuse artefacts already present.
+
+Cleanup scope, in every one of the three builds
+----------------------------------------------------------------------
+Deleted before building, in this order:
+
+  build\ci-windows-msvc\vita3k\**\*.obj, *.pdb, *.lib
+  build\ci-windows-msvc\tools\**\*.obj, *.pdb, *.lib
+
+Never touched: external\, vcpkg_installed\, bin\, *.zip.
+
+Deleting .lib matters as much as .obj/.pdb. During R17 a run that cleared only
+some of the intermediate output produced four unresolved externals
+(EnvelopeModule::on_state_change, ReverbModule::cleanup_voice_state,
+ReverbModule::create_runtime_state, DecoderState::flush) and failed at link.
+
+Results
+----------------------------------------------------------------------
+
+A alone
+  branch      pr-a-aac
+  head        30056a51  (7 commits over f58ed333)
+  tree        e3a7c091
+  command     ninja -f build-Release.ninja
+  version     Vita3K v0.2.1 4557-30056a51-erobug/pr-a-aac
+  progress    [1166/1167]
+  exit        BUILD_EXIT=0
+  errors      0
+  log lines   248,272
+  exe         bin\Release\Vita3K.exe
+  exe size    not recorded (bin\Release was overwritten by the next build)
+  exe SHA-256 FA1C6CF9... (prefix)
+  log file    _log_r21_a_rel.txt
+  log SHA-256 55175ea3964cb70cc3cc032d2a6d97069389e6661ef2656c9231cb214654d0b3
+
+C alone
+  branch      pr-c-ngs
+  head        d524d5c2  (26 commits over f58ed333)
+  tree        6739529a
+  command     ninja -f build-Release.ninja
+  version     Vita3K v0.2.1 4576-d524d5c2-erobug/pr-c-ngs
+  progress    [511/512]
+  exit        BUILD_EXIT=0
+  errors      0
+  log lines   199,901
+  exe         bin\Release\Vita3K.exe
+  exe size    not recorded (bin\Release was overwritten by the next build)
+  exe SHA-256 A26C3A96... (prefix)
+  log file    _log_r21_c_rel.txt
+  log SHA-256 28cc166b4ddbd36bb6c91262addedb95761a274f2d77488aa2179dd440c5ce6b
+
+A+C joint
+  branch      tmp-ac-r21 (temporary, deleted after the build was recorded)
+  head        ea5708fc  (33 commits: A's 7 then C's 26, over f58ed333)
+  tree        12fb3c33
+  command     ninja -f build-Release.ninja
+  version     Vita3K v0.2.1 4583-ea5708fc-erobug/tmp-ac-r21
+  progress    [511/512]
+  exit        BUILD_EXIT=0
+  errors      0
+  log lines   199,899
+  exe         bin\Release\Vita3K.exe
+  exe size    33,357,824 bytes (measured while this build was the current one)
+  exe SHA-256 78349ACD... (prefix)
+  log file    _log_r21_ac_rel.txt
+  log SHA-256 e419ca0eb80395bab1a3d73a7ca60b68568caf12000eec658fa9b3221951957b
+
+The joint tree is reproducible: replaying all 33 patches on a clean worktree at
+f58ed333 gives 12fb3c33, and the order does not matter -- A then C and C then A
+produce the same tree.
+
+On the version counts
+----------------------------------------------------------------------
+4557 / 4576 / 4583 are NOT derived from each other and must not be added up or
+subtracted. Each is `git rev-list HEAD --count` for that branch, i.e. the total
+number of commits reachable from the head back to the repository root. Filled in
+by cmake/version.cmake into GIT_COUNT, which lands in the window title and the
+About box.
+
+Verifiable with the same command the build uses:
+
+  git rev-list pr-a-aac  --count   -> 4557
+  git rev-list pr-c-ngs  --count   -> 4576
+  git rev-list ea5708fc  --count   -> 4583
+
+What IS additive is commit count over the shared base f58ed333: 7 + 26 = 33.
+
+How to re-check these figures without the raw logs
+----------------------------------------------------------------------
+Each of these works against a fresh copy of the branch:
+
+  git rev-parse <head>^{tree}                       -> tree hash above
+  git rev-list <head> --count                       -> version count above
+  strings -a bin/Release/Vita3K.exe | grep -oE \
+    "Vita3K v[0-9.]+ [0-9]+-[0-9a-f]+-erobug/[a-z0-9-]+"
+  sha256sum bin/Release/Vita3K.exe                  -> exe prefix above
+
+The log fingerprints identify a raw log copy; they do not vouch for its
+contents by themselves. What the three logs were scanned for:
+
+  grep -ciE 'error C[0-9]+|error LNK|fatal error|FAILED:'   -> 0 in all three
+
+On the missing exe sizes
+----------------------------------------------------------------------
+Only the A+C build's byte count survives, because each build overwrote
+bin\Release\Vita3K.exe and I did not record the size at the time for the first
+two. Writing a remembered figure would have been worse than writing nothing --
+the first draft of this file did exactly that and got the joint build's size
+wrong by 9,216 bytes. The SHA-256 prefixes and version strings for A and C were
+taken from the executables while they were current and are reliable; only the
+byte counts are missing.
+
+Caveat on what this proves
+----------------------------------------------------------------------
+These three builds show the code compiles and links cleanly in Release on this
+platform. They prove nothing about behaviour. R21 has NOT been run on real
+hardware; the last builds actually exercised in game are R19's C alone
+(AEFEE434) and A+C (9D820F59). Do not present an R21 build as an in-game
+verification.
