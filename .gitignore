@@ -11,3 +11,6 @@ tests/av*.dll
 
 # Local compiler wrapper and its log, not part of the suite.
 tests/_bld.*
+tests/_runall.*
+tests/_b3.*
+tests/_b2.*

@@ -6,7 +6,21 @@
 两个分支均基于 `f58ed333`。**R23/R24 的两个 head 只同步到了本预审仓库，尚未推送上游**（用户明确要求先推
 预审、PR 暂不推）。上游 PR 页面上的内容仍是 R21 的 A7/C26。
 
-**R24 已完成并被实机验证：两个配置都通过，且 A8 的测试缺口已补齐。**
+**R25 已修完 R24 复审的唯一阻塞项，两个配置的干净全量构建都已完成，待实机测试。**
+
+R24 复审（`Vita3K_Audio_Fixes_R24_PR_Combined_Review.md`）只提了一条，但它把 R24 的修复整个抵消：
+饱和后的 `patch_bytes` 被窄化回 `uint32_t` 再交给 32 位 `align3`，而 `align3(UINT32_MAX, 4)` 在
+32 位里算出 `UINT32_MAX + 3 = 2`，`& ~3` 后变成 **0** —— patch 项对预算贡献归零，`init_rack` 照样
+按 slot 分配，正是饱和要防的越界。已改为 64 位对齐（`align3_wide`），不再窄化。
+
+| 配置 | 分支 / head | 版本 | SHA-256 | 构建 | 实机 |
+|---|---|---|---|---:|---|
+| C 单独 | `pr-c-ngs` / `32706a5f` | `4579` | `A1EA5211` | `BUILD_EXIT=0` `[511/512]` | 待测 |
+| A+C 联合 | `pr-ac-r24` / `db09594d` | `4589` | `3EEC1126` | `BUILD_EXIT=0` `[511/512]` | 待测 |
+
+版本计数核对：`4578 → 4579`（新增 C29 一个提交）；联合 `4589 = 4579 + 8（A）+ 1（合并）+ 1（C29）`。
+
+**R24 已完成并被实机验证：两个配置都通过，且 A8 的测试缺口已补齐。**（历史记录，保留在下方）
 
 | 配置 | 分支 / head | 版本 | SHA-256 | 构建 | 实机 |
 |---|---|---|---|---:|---|
@@ -21,7 +35,7 @@ R21（`78349ACD`），不含第三轮的 `patch_bytes`/reverb 修复，也不含
 
 **A8 测试缺口（复审此前的最后一条反对意见）已关闭。** 新增 `tests/codec_partly_decode_test.cpp`，
 40 个断言，覆盖 codec 类型拒绝 / broken resampler / size query 不计进展 / `DecodeNFrames` 跨 slot
-继续 / capacity span。测试总数 **295 PASS，0 FAIL**（15 个测试全部重跑，不是把新数加到旧数上）。
+继续 / capacity span。测试总数 **312 PASS，0 FAIL**（15 个测试全部重跑，不是把新数加到旧数上）。
 
 其中一次 FAIL 是我自己写错预期：`has_drainable_output()` 里 `frame_feedable` 的早返回在
 `resampler_broken` 之前，所以「feedable + broken」仍报 true。代码是对的，模型顺序反了。

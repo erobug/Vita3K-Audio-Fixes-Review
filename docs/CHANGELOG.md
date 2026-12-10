@@ -6,6 +6,102 @@
 
 ---
 
+## R25 —— 饱和之后又被对齐回绕（2026-12-10）
+
+**触发：** 桌面上的 `Vita3K_Audio_Fixes_R24_PR_Combined_Review.md` 复审。R24 之后它只提了一条，但这一条
+是我自己两轮前修别的东西时引进来的，而且**它把 R24 的修复整个抵消掉**。
+
+### 唯一的阻塞项：饱和值窄化后被 32 位 `align3` 抹成 0
+
+R24 把 patch 项的乘法改成 64 位精确值再饱和，看起来是对的。但紧接着那行把它窄化回 32 位，再交给
+32 位的 `align3`：
+
+```cpp
+const uint64_t patch_bytes_saturated = patch_bytes_exact > UINT32_MAX ? UINT32_MAX : patch_bytes_exact;
+const uint32_t patch_bytes = static_cast<uint32_t>(patch_bytes_saturated);
+...
+total += align3(patch_bytes, 4);
+```
+
+```cpp
+uint32_t align3(const uint32_t value, const uint32_t alignment) {
+    return (value + alignment - 1) & ~(alignment - 1);
+}
+```
+
+`align3(UINT32_MAX, 4)` 在 32 位里算 `UINT32_MAX + 3`，等于 **2**（模 2³²），再 `& ~3` 得 **0**。
+于是 patch 项对预算的贡献变成零，而 `init_rack` 照样按每个 slot 一个 `Patch` 分配 ——
+**正是饱和本来要防的那种「预算报小、初始化越界」，被紧接着的对齐步骤又放了回来。**
+
+实测算术（32 位无符号）：
+
+| `align3(x, 4)` | 结果 |
+|---|---|
+| `0xFFFFFFFF` | **0** |
+| `0xFFFFFFFE` | **0** |
+| `0xFFFFFFFD` | **0** |
+| `0xFFFFFFFC` | `0xFFFFFFFC`（本身已对齐，不回绕） |
+
+可达性也确认了，不是理论问题。本目标上 `sizeof(ngs::Patch)` 实测 **56** 字节，所以
+
+```
+INT32_MAX × 4 路输出 × 56 = 481,036,336,928
+```
+
+必然饱和；而 `sceNgsRackGetRequiredMemorySize` 的参数校验只拒绝**负数** `patches_per_output`，
+没有正数上界。旧链路对这个请求报 **280 字节**（128 Rack 头 + 152 Voice，patch 项对齐成 0），
+游戏随后按这个尺寸排布下一块，`init_rack` 就越界。
+
+**修复：** 彻底去掉窄化。新增 `align3_wide()` 在 64 位里对齐，对齐结果直接进 64 位累加器，
+让它走到函数末尾已有的「不可表示就拒绝」判定，而不是消失。
+
+```cpp
+const uint64_t patch_bytes = align3_wide(patch_bytes_exact, 4);
+```
+
+| 输入 | 旧预算 | 新预算 |
+|---|---|---|
+| `INT32_MAX × 4` | 280（patch 项 = 0） | 4294967295（诚实拒绝） |
+| 1 × 1 | 336 | 336（不变） |
+| 4 × 4 | 1176 | 1176（不变） |
+
+真实游戏用个位数 patch 数，两种写法结果**完全相同**，这就是为什么在游戏里从未出现。
+
+### 测试
+
+新增 `test_patch_bytes_alignment()`，17 个断言。复审准确地指出原测试只覆盖了 32 位乘法回绕和
+64 位精确乘积，**没有覆盖「饱和结果喂给 align3」这个组合**。现在钉住：回绕本身（`UINT32_MAX`、
+`-1`、`-2` 三档）、481 GB 精确值、旧的 280 字节、新的拒绝、饱和边界两侧、以及真实输入不变。
+
+`boundary_math_test.c` 从 43 个断言增至 **60** 个，全仓库断言总数 295 → **312**。
+
+**我自己写错了一条断言：** 第一轮跑出 1 个 FAIL —— 我把 280 字节的**总预算**和 `patch_size`（56）
+相比，断言它「小于一个 patch」。280 > 56，是假的。我真正要主张的是「总预算等于头部加 Voice、
+patch 项贡献为零」，改过来后 60 PASS / 0 FAIL。
+
+### 文档一致性（复审点名的四处，全部确认存在）
+
+1. README 仍写「目前实机验证到的最新版本是 R21」，与 R24 两组实机通过矛盾 → 改为 R24。
+2. 目录树仍写 33 个分提交补丁（A7 + C26）→ 改为 **36**（A8 + C28）。
+3. 断言数与 `tests/README.md` 不一致：`decoder_lock_drain_test` 写 20，实际 24 → 已对齐。
+4. `docs/build-logs/` 说明只提 R17/R19/R21 → 补上 R24+R25，并新增
+   `docs/build-logs/R24_R25_build_summary.txt`。
+
+### 验证
+
+- C 单独：干净全量构建，`BUILD_EXIT=0`，199,902 行日志，0 错误，
+  `Vita3K v0.2.1 4579-32706a5f-erobug/pr-c-ngs`，SHA-256 `A1EA5211…`
+- A+C 联合：干净全量构建，`BUILD_EXIT=0`，`Vita3K v0.2.1 …-erobug/pr-ac-r24`
+- 补丁：29 个分提交补丁顺序应用 **29/29 成功**；squash 补丁 `git apply --check` 通过
+
+### 遗留
+
+- 两个版本已复制到桌面待实机测试。
+- PR #4576 / #4577 的描述尚未补上 R21/R23/R24/R25 的证据。
+- 上游 CI 三项仍为 `action_required`，等维护者批准。
+
+---
+
 ## R24 —— 第三轮联合复审查出的两个漏网问题（2026-12-10）
 
 **触发：** 桌面上的 `Vita3K_Audio_Fixes_R23_PR_Combined_Review.md` 复审。它总体认可 R23，但指出两处

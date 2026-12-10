@@ -1,0 +1,182 @@
+R24 and R25 -- Release full rebuilds
+======================================================================
+
+Why this file exists
+----------------------------------------------------------------------
+The review of R24 noted that docs/build-logs/ still described itself as
+holding only R17 / R19 / R21, and that no R24 summary existed even though
+README and CHANGELOG already quoted R24 build figures. That was correct:
+the numbers were in the prose, the raw logs were not in the repository
+(about 24 MB each), and nothing tied the two together.
+
+This file records both build rounds, everything needed to recompute every
+figure, and a fingerprint of each raw log so a copy can be identified.
+
+R24 had no code change of its own in the codec; it was the round that added
+the A8 regression model and the first A+C joint build. R25 is the round that
+fixes the align3 wrap the review of R24 found. They are recorded together
+because they were built back to back and the R24 figures had never been
+written down anywhere verifiable.
+
+Build tree
+----------------------------------------------------------------------
+  F:\\Github\\Vita3K\\build\\ci-windows-msvc
+  CMAKE_BUILD_TYPE      = RelWithDebInfo
+  CMAKE_GENERATOR       = Ninja Multi-Config
+
+This is a multi-config generator, which dictates the command:
+
+  build.ninja               <- Debug.  Bare `ninja` drives THIS one.
+  build-Release.ninja       <- Release.  This is the one used below.
+
+  CORRECT :  ninja -f build-Release.ninja
+  WRONG   :  ninja                        (builds Debug)
+  WRONG   :  ninja Release                (ninja: error: unknown target 'Release')
+
+`Release` is not a ninja target; the configuration selects a ninja *file*.
+
+The build script
+----------------------------------------------------------------------
+  C:\\Users\\28940\\WorkBuddy\\_fullbuild2.bat <branch> <config> <logname>
+
+It checks out the branch, verifies the working tree is clean, wipes every
+.obj, .pdb and .lib under vita3k/** and tools/**, then runs
+`ninja -f build-Release.ninja`, appending BUILD_EXIT=<code> to the log.
+The log path is absolute and set before any `cd`, which is the fix for an
+earlier script that wrote its log inside the repository.
+
+Only vita3k/** and tools/** are cleaned. external/, vcpkg_installed/, bin/
+and the downloaded archives are left alone -- wiping those would force a
+full dependency rebuild and has nothing to do with these changes.
+
+What each run below is
+----------------------------------------------------------------------
+Both are clean full rebuilds from a wiped object tree, not incremental
+ones. This matters: an incremental build in this tree can silently keep a
+stale object for a file whose include graph changed, and the version number
+itself lives in a generated header that has to be rebuilt. An incremental
+result was presented once as evidence in an earlier round and was
+correctly rejected.
+
+R24 -- C alone
+----------------------------------------------------------------------
+  branch        pr-c-ngs
+  head          b412afb1   "ngs: compute the rack patch term in 64 bits and
+                            guard two more reverb fields"
+  commits       28 since f58ed333
+  tree          (recorded in the R24 delivery package description)
+
+  command       _fullbuild2.bat pr-c-ngs Release _log_r24_c_clean.txt
+  log lines     199,902
+  log SHA-256   0161C81CB82DE5D46E0237EE3DF8AB85...   (first 32 hex)
+  log size      24,545,237 B
+  errors        0
+  progress      [510/512] Linking CXX static library gui-qt.lib
+                [511/512] Linking CXX executable bin\\Release\\Vita3K.exe
+  BUILD_EXIT    0
+
+  Vita3K.exe    33,348,608 B
+  SHA-256       B06B6DBE...
+  version       Vita3K v0.2.1 4578-b412afb1-erobug/pr-c-ngs
+  package       Desktop\\Vita3K_R24_C_B06B6DBE
+  in-game       passed (user verdict)
+
+R24 -- A+C joint
+----------------------------------------------------------------------
+  branch        pr-ac-r24
+  head          32e76225   "Merge A (codec) into C (NGS) for the R24 joint build"
+  commits       A's 8 merged into C's 28; zero file overlap
+  A files       codec/src/{atrac9,aac,mp3,decoder}.cpp,
+                modules/SceAudiodec/SceAudiodecUser.cpp,
+                codec/include/... (6 files)
+  C files       ngs/** (23 files)
+
+  command       _fullbuild2.bat pr-ac-r24 Release _log_r24_ac_clean.txt
+  log lines     199,900
+  log SHA-256   A6F8B85809C2FEE2BEF62771855018A7...   (first 32 hex)
+  log size      24,545,110 B
+  errors        0
+  progress      [511/512] Linking CXX executable bin\\Release\\Vita3K.exe
+  BUILD_EXIT    0
+
+  Vita3K.exe    33,358,336 B
+  SHA-256       F7CAE969...
+  version       Vita3K v0.2.1 4587-32e76225-erobug/pr-ac-r24
+  package       Desktop\\Vita3K_R24_AC_F7CAE969
+  in-game       passed (user verdict)
+
+The version counts reconcile: 4578 -> 4587 is 8 commits (A) + 28 commits (C)
++ 1 merge commit. The middle number is `git rev-list <commit> --count` from
+the repository root, so it counts each branch's own history and cannot be
+added or subtracted across branches -- only the commit *counts* reconcile.
+
+R25 -- C alone
+----------------------------------------------------------------------
+  branch        pr-c-ngs
+  head          32706a5f   "ngs: round the patch term in 64 bits so saturation
+                            survives alignment"
+  commits       29 since f58ed333
+  tree          cfe34c1519fe9d0a
+
+  command       _fullbuild2.bat pr-c-ngs Release _log_r25_c_clean.txt
+  log lines     199,902
+  errors        0
+  progress      [511/512] Linking CXX executable bin\\Release\\Vita3K.exe
+  BUILD_EXIT    0
+
+  Vita3K.exe    33,348,608 B
+  SHA-256       A1EA52117D2F1964...
+  version       Vita3K v0.2.1 4579-32706a5f-erobug/pr-c-ngs
+  package       Desktop\\Vita3K_R25_C_A1EA5211
+
+Note that C alone and A+C joint produce different executables (33,348,608 vs
+33,358,336 bytes) from the same C history, because the joint tree also carries
+the codec changes. That is expected and is why the two are always built and
+delivered separately.
+
+R25 -- A+C joint
+----------------------------------------------------------------------
+  branch        pr-ac-r24
+  head          db09594d   "Merge C29 into the R25 joint tree"
+  commits       39 since f58ed333
+  tree          0e135b68531bebbd
+
+  command       _fullbuild2.bat pr-ac-r24 Release _log_r25_ac_clean.txt
+  log lines     199,900
+  log SHA-256   085490EE153FCAE898CEFA75DFDD8239...   (first 32 hex)
+  errors        0
+  progress      [511/512] Linking CXX executable bin\\Release\\Vita3K.exe
+  BUILD_EXIT    0
+
+  Vita3K.exe    33,358,336 B
+  SHA-256       3EEC1126...
+  version       Vita3K v0.2.1 4589-db09594d-erobug/pr-ac-r24
+  package       Desktop\\Vita3K_R25_AC_3EEC1126
+
+Why A alone was not rebuilt
+----------------------------------------------------------------------
+A has had no commit since 854a38a6, which R24 already established and R21
+already built (FA1C6CF9). Rebuilding an unchanged tree produces a log that
+proves nothing about the change under review, and the earlier rounds
+established the habit of treating a build as evidence for a specific tree
+rather than as a ritual. If A gains a commit it gets its own run.
+
+How to check any figure here
+----------------------------------------------------------------------
+  version in a binary   strings -a Vita3K.exe | \\
+                        grep -oE "Vita3K v[0-9.]+ [0-9]+-[0-9a-f]+-erobug/[a-z0-9-]+"
+
+  binary fingerprint    sha256sum build/ci-windows-msvc/bin/Release/Vita3K.exe
+
+  log fingerprint       sha256sum _log_r25_c_clean.txt
+
+  line count            wc -l _log_r25_c_clean.txt
+
+  exit code             grep BUILD_EXIT _log_r25_c_clean.txt
+
+  commit count          git rev-list --count f58ed333..pr-c-ngs
+
+  tree hash             git rev-parse pr-c-ngs^{tree}
+
+  patch still applies   git apply --check ../../patches/fix-ngs-state-dsp.patch
+                        (on a clean f58ed333 tree)

@@ -141,6 +141,94 @@ static void test_patch_bytes_product(void) {
     checkCase("a realistic patch count is far from the boundary", sane < 1000000);
 }
 
+// ---- the saturated patch term fed to the 32-bit align3 ---------------------------------
+//
+// Round four's finding. Fixing the multiply was not enough: the saturated value was narrowed to
+// uint32_t and handed to the 32-bit align3, which evaluates `value + alignment - 1` in 32 bits.
+// align3(UINT32_MAX, 4) computes UINT32_MAX + 3 = 2 modulo 2^32, masks that with ~3, and returns 0.
+// The patch term then contributed nothing to the budget while init_rack still allocates one Patch
+// per slot -- the overrun the saturation was added to stop, reintroduced one line later.
+static uint32_t align3_32bit(uint32_t value, uint32_t alignment) {
+    return (value + alignment - 1) & ~(alignment - 1);
+}
+
+static uint64_t align3_wide(uint64_t value, uint64_t alignment) {
+    return (value + alignment - 1) & ~(alignment - 1);
+}
+
+// Enough of Rack::get_required_memspace_size to show the term reaching the total.
+// voice_count 1, no parameter buffers: two terms, the Rack header and the patch buffer.
+static uint32_t rack_budget_old(int32_t patches_per_output, uint32_t output_count, uint32_t patch_size) {
+    const uint64_t exact = (uint64_t)patch_bytes_64bit(patches_per_output, output_count, (int64_t)patch_size);
+    const uint64_t saturated = exact > (uint64_t)UINT32_MAX ? (uint64_t)UINT32_MAX : exact;
+    const uint32_t narrowed = (uint32_t)saturated;
+    uint64_t total = align3_32bit(128, 4);
+    total += align3_32bit(152, 4);
+    total += align3_32bit(narrowed, 4);
+    if (total > (uint64_t)UINT32_MAX - 8)
+        return UINT32_MAX;
+    return align3_32bit((uint32_t)total, 8);
+}
+
+static uint32_t rack_budget_new(int32_t patches_per_output, uint32_t output_count, uint32_t patch_size) {
+    const uint64_t exact = (uint64_t)patch_bytes_64bit(patches_per_output, output_count, (int64_t)patch_size);
+    const uint64_t patch_bytes = align3_wide(exact, 4);
+    uint64_t total = align3_32bit(128, 4);
+    total += align3_32bit(152, 4);
+    total += patch_bytes;
+    if (total > (uint64_t)UINT32_MAX - 8)
+        return UINT32_MAX;
+    return align3_32bit((uint32_t)total, 8);
+}
+
+static void test_patch_bytes_alignment(void) {
+    printf("\npatched bytes: saturation then alignment\n");
+
+    // sizeof(ngs::Patch) measured from the real struct layout is 56; it does not affect the wrap.
+    const uint32_t patch_size = 56;
+
+    // The alignment itself. Any value within 3 of UINT32_MAX wraps to 0 in 32 bits.
+    checkCase("align3(UINT32_MAX, 4) wraps to 0", align3_32bit(UINT32_MAX, 4) == 0);
+    checkCase("align3(UINT32_MAX - 1, 4) wraps to 0", align3_32bit(UINT32_MAX - 1, 4) == 0);
+    checkCase("align3(UINT32_MAX - 2, 4) wraps to 0", align3_32bit(UINT32_MAX - 2, 4) == 0);
+    checkCase("align3(UINT32_MAX - 3, 4) does not wrap; it is already a multiple of 4",
+        align3_32bit(UINT32_MAX - 3, 4) == UINT32_MAX - 3);
+    checkCase("the wide form keeps the saturated value representable",
+        align3_wide(UINT32_MAX, 4) == (uint64_t)UINT32_MAX + 1);
+
+    // The combination the review asked for: a legal positive input whose product exceeds UINT32_MAX.
+    // INT32_MAX is accepted by the parameter check (it only rejects negatives), output_count is 4 for
+    // the multi-output definitions, so this is reachable through the size query.
+    const int64_t exact = patch_bytes_64bit(INT32_MAX, 4, (int64_t)patch_size);
+    checkCase("INT32_MAX x 4 x 56 exceeds UINT32_MAX", (uint64_t)exact > (uint64_t)UINT32_MAX);
+    checkCase("the exact product is ~481 GB", exact == 481036336928LL);
+
+    // The defect: the old chain reports a tiny budget because the patch term vanished.
+    const uint32_t old_budget = rack_budget_old(INT32_MAX, 4, patch_size);
+    const uint32_t new_budget = rack_budget_new(INT32_MAX, 4, patch_size);
+    checkCase("the old chain budgets the rack as if it held no patches", old_budget == 280);
+    // 280 is the Rack header (128) plus one Voice (152). The patch term contributed exactly nothing,
+    // which is the defect: the budget is byte-for-byte what a rack with zero patch slots would get.
+    checkCase("the old budget equals header plus voice, with no patch term at all", old_budget == 128 + 152);
+    checkCase("the patch term itself aligned to zero", align3_32bit(UINT32_MAX, 4) == 0);
+    checkCase("the new chain refuses instead of under-reporting", new_budget == UINT32_MAX);
+    checkCase("the new budget is not zero", new_budget != 0);
+
+    // Just below and just above the saturation point. 76,733,033 x 4 x 56 = 17,188,199,392, already
+    // past UINT32_MAX; anything above roughly 19 million patches saturates.
+    checkCase("a product just under UINT32_MAX still fits",
+        rack_budget_new(7673300, 4, patch_size) < UINT32_MAX);
+    checkCase("a product just over UINT32_MAX is refused",
+        rack_budget_new(20000000, 4, patch_size) == UINT32_MAX);
+
+    // Realistic counts must be untouched by either form -- this is why no title ever hit it.
+    checkCase("a single patch budgets identically in both forms",
+        rack_budget_old(1, 1, patch_size) == rack_budget_new(1, 1, patch_size));
+    checkCase("four patches budget identically in both forms",
+        rack_budget_old(4, 4, patch_size) == rack_budget_new(4, 4, patch_size));
+    checkCase("a realistic budget is well below the saturation point", rack_budget_new(4, 4, patch_size) < 100000);
+}
+
 static void test_bandpass_zero(void) {
     printf("\nbandpass zero\n");
 
@@ -323,6 +411,7 @@ int main(void) {
 
     test_rack_sizing();
     test_patch_bytes_product();
+    test_patch_bytes_alignment();
     test_bandpass_zero();
     test_reverb_guard();
     test_envelope_progress();

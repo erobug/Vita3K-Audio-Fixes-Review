@@ -1,7 +1,7 @@
 From d64a2129ab37c83a3f037d1d644ff8d24649a134 Mon Sep 17 00:00:00 2001
 From: vita3k-fix <fix@local>
 Date: Wed, 9 Dec 2026 13:54:02 +0800
-Subject: [PATCH 09/27] ngs: validate a patch's ends before reading it, and
+Subject: [PATCH 09/29] ngs: validate a patch's ends before reading it, and
  hold its owner while locked
 
 R7 review found three ways the patch exports still got it wrong, and all three were
@@ -416,3 +416,6 @@ index ee305b81..af8095e5 100644
      }
  
      // Initialize the matrix
+-- 
+2.56.0.windows.4.niugit
+

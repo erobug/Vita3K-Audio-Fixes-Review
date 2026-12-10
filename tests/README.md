@@ -4,7 +4,7 @@ Standalone checks for behaviour that cannot be reached from a running game. Seve
 that assert, and three probes. No dependency on the emulator build (only `ffmpeg_probe.c` and
 `mp3_frame_size_test.cpp` link FFmpeg).
 
-**295 assertions in total, all passing as of the R24 round.** The three probes -- `ffmpeg_probe.c`,
+**312 assertions in total, all passing as of the R24 round.** The three probes -- `ffmpeg_probe.c`,
 `probe_tail_energy.c`, `probe_pole_corner.c` -- print measurements and assert nothing, so they are
 excluded from that count. The number is the measured `[PASS]` line count from running the binaries,
 not a count of call sites in the source.
@@ -28,7 +28,7 @@ not a count of call sites in the source.
 | `codec_partly_decode_test.cpp` | The four findings of the A-8 review, which no existing test covered: PartlyDecode rejecting a non-ATRAC9 handle (and the scratch-span overrun that the missing check allowed), a broken resampler no longer claiming drainable output, the ATRAC9 size query not counting as progress, and `DecodeNFrames` continuing to the next slot when the backlog fills one. Also pins the ordering inside `has_drainable_output()` -- `frame_feedable` returns before `resampler_broken` is consulted | 40 |
 | `probe_tail_energy.c` | Measurement: comb tail energy over 2 s at each candidate damping ceiling. A probe -- explains why 0.95 and not "just below 1" | -- |
 | `probe_pole_corner.c` | Measurement: the one-pole corner each candidate coefficient produces. A probe -- shows "just below 1" sits at 0 Hz | -- |
-| `boundary_math_test.c` | The numeric and boundary findings of the second and third review rounds: the rack size wrap and its saturation guard, the `patch_bytes` multiply that wraps before the wide accumulator sees it, the bandpass-zero DC leak, `std::clamp` passing NaN through in four reverb fields, and an envelope release whose float32 step falls below the ulp | 43 |
+| `boundary_math_test.c` | The numeric and boundary findings of the second and third review rounds: the rack size wrap and its saturation guard, the `patch_bytes` multiply that wraps before the wide accumulator sees it, the bandpass-zero DC leak, `std::clamp` passing NaN through in four reverb fields, and an envelope release whose float32 step falls below the ulp | 60 |
 
 Run with the matching `.bat`, from a Developer Command Prompt.
 
