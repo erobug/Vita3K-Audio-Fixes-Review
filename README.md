@@ -3,7 +3,7 @@
 [![upstream](https://img.shields.io/badge/upstream-f58ed333-blue)]()
 [![pr](https://img.shields.io/badge/PR%20%234577%20%2F%20%234576-pushed%20A7%20%2B%20C26-brightgreen)]()
 [![build](https://img.shields.io/badge/build-BUILD%3D0%20(3%2F3%20states)-brightgreen)]()
-[![runtime](https://img.shields.io/badge/runtime-R21%20verified%20in%20game-brightgreen)]()
+[![runtime](https://img.shields.io/badge/runtime-in--game%20verified%20(see%20matrix)-brightgreen)]()
 
 本仓库是向 [Vita3K](https://github.com/Vita3K/Vita3K) 提交两个独立 PR 的**预审阅分支**。
 
@@ -18,7 +18,7 @@
 | PR | 主题 | 文件 | 改动 | 解决 |
 |---|---|---|---|---|
 | **A** | Codec 输出容量与帧长 | 6 | +888 / −50 | 语音半速、卡顿、句尾截断 |
-| **C** | NGS 状态生命周期 + DSP | 23 | +3306 / −228 | NGS 启动崩溃、DSP 模块空实现 |
+| **C** | NGS 状态生命周期 + DSP | 23 | +3364 / −228 | NGS 启动崩溃、DSP 模块空实现 |
 
 两者**文件零交集、符号零互引**，可独立 apply、独立编译、独立审阅。
 
@@ -40,13 +40,14 @@
 
 - **预审没过就不碰 PR。** PR 描述、head 同步、CI 触发都排在预审通过之后。提前推等于让
   CodeRabbit 审一份还会改的代码，浪费它一轮，也让 PR 页面上留着一堆早已修掉的旧意见。
-- **上游 PR 上的 head 落后于本仓库是常态，不是故障。** 上游停在 A7/C26 而本地已到 A8/C29
+- **上游 PR 上的 head 落后于本仓库是常态，不是故障。** 上游停在 A7/C26 而本地已到 A8/C30
   正是这个流程在生效；被问到「PR 怎么没更新」时，先确认预审是否已经通过。
 - **每轮都要有实机验证的二进制**，用干净全量构建（不是增量），两个配置分别构建、分别交付。
 - **实机结论只写进本仓库**（README / CHANGELOG / build-logs），不提前写进 PR 描述。
 
-当前所处位置：**预审阶段**。R25 已修完 R24 复审的唯一阻塞项，两组干净全量构建均实机通过，
-等待下一轮复审意见。上游 PR 未动。
+当前所处位置：**预审阶段**。R26 已修完 R25 复审的问题、两组干净全量构建均实机通过；
+R27 复审又指出 `sceNgsRackInit` 绕过尺寸查询的 `voice_count` 上界问题、若干文档旧口径和
+一条自发自证的阈值断言，这些问题已在本轮修完，等待下一轮复审。上游 PR 未动。
 
 ## 快速开始
 
@@ -62,7 +63,7 @@ cd vita3k && git checkout f58ed333
 git checkout -b pr-a-aac f58ed333
 git am ../patches/commits/a-codec/*.patch
 
-# 应用 PR C（28 个提交，另起分支，同样基于 f58ed333）
+# 应用 PR C（31 个提交，另起分支，同样基于 f58ed333）
 git checkout -b pr-c-ngs f58ed333
 git am ../patches/commits/c-ngs/*.patch
 ```
@@ -74,7 +75,7 @@ git am ../patches/commits/c-ngs/*.patch
 | 文件 | 大小 | SHA-256 |
 |---|---|---|
 | `patches/fix-audio-aac.patch` | 61.9 KB（63,348 B） | `0E19C37E886DBEC114F4313AA52508503FF9DDC55C120FACB8F4225EA383FEBB` |
-| `patches/fix-ngs-state-dsp.patch` | 218.3 KB（223,573 B） | `2A30D6F5F3C7A1D588D0AE544B79611B882A4F60990EC8FD283969FD95A9BB8B` |
+| `patches/fix-ngs-state-dsp.patch` | 222.5 KB（227,800 B） | `63A32E564D725264699CC5D5B8C4A8984E61283A913BEC4EEFE09136903FF97C` |
 
 补丁用 `eol=lf` 固定换行（见 `.gitattributes`），因此这些哈希在任何检出下都一致。
 
@@ -196,7 +197,7 @@ ninja -f build-Release.ninja   [511/512]        199,899 行日志   0 错误
 ```
 
 三个配置的完整凭据（命令、树哈希、清理范围、退出码、target 进度、日志行数与 SHA-256 指纹，以及
-每个数字怎么复算）见 [`docs/build-logs/R21_build_summary.txt`](docs/build-logs/R21_build_summary.txt)；R24 / R25 两组构建见 [`docs/build-logs/R24_R25_build_summary.txt`](docs/build-logs/R24_R25_build_summary.txt)。
+每个数字怎么复算）见 [`docs/build-logs/R21_build_summary.txt`](docs/build-logs/R21_build_summary.txt)；R24 / R25 两组构建见 [`docs/build-logs/R24_R25_build_summary.txt`](docs/build-logs/R24_R25_build_summary.txt)；R26 两组（C 单独 `4580` / A+C `4591`）见 [`docs/build-logs/R26_build_summary.txt`](docs/build-logs/R26_build_summary.txt)。
 原始日志合计约 79 MB，不入库，所以摘要里给了指纹而不是链接。
 
 **这几个版本号不能互推。** 中间那个数字是 `git rev-list --count` 的结果，数的是从仓库根起的总
@@ -300,11 +301,11 @@ R19 日志 `_log_c2.txt` 是 181,628 行。A+C 那一行同样没有留存日志
 ├── docs/
 │   ├── CHANGELOG.md               每轮修订记录
 │   ├── current-task.md            本次任务完整说明（技术细节、逐项修复、证据）
-│   └── build-logs/                全量构建摘要（R17 / R19 / R21 / R24+R25，含日志指纹与复算命令）
+│   └── build-logs/                全量构建摘要（R17 / R19 / R21 / R24+R25 / R26，含日志指纹与复算命令）
 ├── patches/
 │   ├── fix-audio-aac.patch        PR A 合并补丁（61.9 KB）
-│   ├── fix-ngs-state-dsp.patch    PR C 合并补丁（218.3 KB）
-│   └── commits/                   分提交补丁（38 个：A 8 + C 30，供 git am）
+│   ├── fix-ngs-state-dsp.patch    PR C 合并补丁（222.5 KB）
+│   └── commits/                   分提交补丁（39 个：A 8 + C 31，供 git am）
 ├── tests/                         专项测试源码与运行脚本
 │   ├── .gitignore                     忽略 runner 编译产物
 │   ├── README.md                      测试说明与边界声明

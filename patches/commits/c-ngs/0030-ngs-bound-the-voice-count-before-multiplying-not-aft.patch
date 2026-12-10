@@ -1,7 +1,7 @@
 From e399523526c14fe239573acd9f2c59f21c3655db Mon Sep 17 00:00:00 2001
 From: erobug <289409326@qq.com>
 Date: Thu, 10 Dec 2026 13:55:08 +0800
-Subject: [PATCH 30/30] ngs: bound the voice count before multiplying, not
+Subject: [PATCH 30/31] ngs: bound the voice count before multiplying, not
  after accumulating
 
 Both problems the review of R25 named are real, and the second one is worse
@@ -124,6 +124,3 @@ index 3bc11215..e682b45e 100644
  
      // Round the reported size up so a title that places the next rack immediately after this one keeps
      // that rack's header aligned.
--- 
-2.56.0.windows.4.niugit
-

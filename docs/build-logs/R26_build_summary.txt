@@ -13,6 +13,8 @@ Method: .obj/.pdb/.lib deleted under vita3k/** and tools/** before each build.
 C-only  (pr-c-ngs)
   log            _log_r26_c_clean.txt
   lines          199,902
+  log size       24,545,230 B
+  log SHA-256    4093FBD745D85953C7C3F7420563F7B9D35B9C5BDF7BC376B84C4505411A7FC1
   last target    [511/512] Linking CXX executable bin\Release\Vita3K.exe
   errors         0
   BUILD_EXIT     0
@@ -24,6 +26,8 @@ C-only  (pr-c-ngs)
 A+C joint (pr-ac-r24)
   log            _log_r26_ac_clean.txt
   lines          199,900
+  log size       24,545,091 B
+  log SHA-256    75C87AB6447C2308FCD3A659606B67DAA9334EE58A2A2F76D5F399B24C51B846
   last target    [511/512] Linking CXX executable bin\Release\Vita3K.exe
   errors         0
   BUILD_EXIT     0
@@ -32,6 +36,11 @@ A+C joint (pr-ac-r24)
   SHA-256        F35B10748B24B919...
   package        Desktop\Vita3K_R26_AC_F35B1074  139 files  93 M
 
+  The raw logs are 23 MB each and are not committed. Recompute either fingerprint with
+      sha256sum _log_r26_c_clean.txt          (or Get-FileHash on Windows)
+  and compare against the line above; the SHA-256 is of the log exactly as ninja wrote
+  it, after BUILD_EXIT was appended by the wrapper.
+
 Version arithmetic (measured with git rev-list --count, not derived)
   pr-c-ngs   30 commits from f58ed333                 -> 4580
   pr-ac-r24  41 commits from f58ed333, 3 of them merges -> 4591
@@ -39,10 +48,28 @@ Version arithmetic (measured with git rev-list --count, not derived)
 
 In-game verdict
   Both configurations: PASS (user verdict, 2026-12-10).
-  This proves the normal path was not disturbed by the rewrite -- realistic rack
-  budgets are byte-identical (336 / 280 / 880 / 4320 / 6720, pinned in
-  boundary_math_test.c). It does NOT prove the 920,350,135 counterexample: no
-  real title requests 920 million voices. That case rests on simulation only.
+
+  This proves the normal path was not disturbed by the rewrite. It does NOT prove the
+  boundary behaviour: no real title asks for a voice count or a patches_per_output large
+  enough to reach these edges. Those cases rest on simulation only, via
+  tests/boundary_math_test.c, and the distinction is deliberate.
+
+  Correction (R27). An earlier revision of this file listed the realistic budgets as
+  336 / 280 / 880 / 4320 / 6720 and the counterexample as 920,350,135 voices. Both were
+  computed from stale struct sizes (Voice 152, Rack 128, Patch 56). Measured at the
+  RelWithDebInfo configuration these builds actually use, the sizes are
+
+      sizeof(Rack) = 112    sizeof(Voice) = 120    sizeof(Patch) = 36
+      (Debug differs: 136 / 128, because _ITERATOR_DEBUG_LEVEL changes the containers)
+
+  so the no-parameter budgets are 272 / 232 / 640 / 2896 / 4528 / 3184, and the smallest
+  voice count whose 64-bit product wraps to a value the old code accepted is 59,653,067
+  with patches_per_output = 2,147,456,884 (residue 4,293,121,256, true requirement 1.84e19
+  bytes). The 920,350,135 figure is not a counterexample at these sizes: its product is
+  2.85e20, which exceeds UINT32_MAX after truncation, so the old code refused it correctly.
+
+  The R26 binaries above predate that correction and are unaffected by it -- it is a
+  documentation and test-baseline error, not a defect in the shipped arithmetic.
 
 Note on upstream
   upstream/master moved from f58ed333 to 03f2ee95 during this round (one IO fix

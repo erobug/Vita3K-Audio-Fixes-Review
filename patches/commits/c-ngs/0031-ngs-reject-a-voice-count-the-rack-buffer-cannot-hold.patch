@@ -1,0 +1,106 @@
+From 8b47e5e6f8c580b3d1b020a7c9a6a6c9fb8999e9 Mon Sep 17 00:00:00 2001
+From: erobug <289409326@qq.com>
+Date: Thu, 10 Dec 2026 15:10:57 +0800
+Subject: [PATCH 31/31] ngs: reject a voice count the rack buffer cannot hold
+
+sceNgsRackInit() validates its pointers and then hands description->voice_count
+straight to init_rack(), which does:
+
+    rack->voices.resize(description->voice_count);
+
+sceNgsRackGetRequiredMemorySize() bounds the size *query*, but nothing obliges a
+title to call it first, and the RackInit export performs no check of its own. A
+count of INT32_MAX therefore reaches the resize unfiltered and commits 8.59 GB of
+host memory before the per-Voice guest allocations get a chance to fail; a
+negative count converts to ~1.8e19 elements and throws std::length_error out of
+the export. Both were measured on this toolchain.
+
+Bound the count with the one quantity already trustworthy at this point: the
+caller's own buffer. The mempool gives init_rack a single block of exactly
+init_info->size, and every Voice is a separate alloc of align(sizeof(Voice), 4)
+bytes out of it, so a count above size / align(sizeof(Voice), 4) cannot be
+satisfied no matter what else the rack asks for. Counting only the Voice term --
+no header, no parameter buffers, no patches -- keeps that a strict lower bound,
+so the check can never refuse a rack the allocator would have accepted, and a
+buffer obtained from the size query always passes because that size already
+includes 120 bytes per voice plus a header.
+
+The check is arithmetic rather than semantic: it deliberately does not compare
+against system->max_voices, which is guest-supplied and unclamped, and about
+which this code has no evidence. Host memory stays proportional to guest memory
+the caller actually owns -- at most 4 bytes of vector per 120 bytes of buffer.
+
+Also correct the sizeof figures the surrounding comments cite. They were written
+against an earlier layout: sizeof(Voice) is 120 (not 152), sizeof(Rack) 112 (not
+128) and sizeof(Patch) 36 (not 56) at the configuration the shipped builds use,
+so the saturated patch term is ~309 GB and the 64-bit wrap point ~59.6 million
+voices rather than ~481 GB and ~38 million.
+---
+ vita3k/ngs/src/ngs.cpp | 36 +++++++++++++++++++++++++++++++++---
+ 1 file changed, 33 insertions(+), 3 deletions(-)
+
+diff --git a/vita3k/ngs/src/ngs.cpp b/vita3k/ngs/src/ngs.cpp
+index e682b45e..0aee2742 100644
+--- a/vita3k/ngs/src/ngs.cpp
++++ b/vita3k/ngs/src/ngs.cpp
+@@ -915,7 +915,7 @@ uint32_t Rack::get_required_memspace_size(MemState &mem, SceNgsRackDescription *
+     //
+     // Narrowing the saturated value to uint32_t and handing it to align3 was the earlier shape, and
+     // it put the wrap straight back: align3(UINT32_MAX, 4) evaluates UINT32_MAX + 3 in 32 bits, which
+-    // is 2 modulo 2^32, and masks it to 0. A patch term of ~480 GB (INT32_MAX x 4 outputs x 56 bytes,
++    // is 2 modulo 2^32, and masks it to 0. A patch term of ~309 GB (INT32_MAX x 4 outputs x 36 bytes,
+     // all of it accepted by the parameter check) therefore contributed *nothing* to the budget the
+     // size query reports, while init_rack still allocates one Patch per slot. The rack was then
+     // budgeted far too small -- exactly the overrun the saturation was added to prevent, reintroduced
+@@ -944,12 +944,12 @@ uint32_t Rack::get_required_memspace_size(MemState &mem, SceNgsRackDescription *
+     // of iterations before it could discover that the answer does not fit -- a size query that wedges
+     // the emulator thread instead of failing. And because the fit check sat after the loops, the
+     // 64-bit accumulator itself could wrap first: with a large patches_per_output the per-voice term
+-    // reaches ~481 GB, so about 38 million voices overflow uint64_t, which is well inside int32_t.
++    // reaches ~309 GB, so about 59.6 million voices overflow uint64_t, which is well inside int32_t.
+     // Wrapping in 64 bits and then comparing against UINT32_MAX - 8 answers "it fits" for a value
+     // that is many times too large.
+     //
+     // Computing one voice's cost and multiplying keeps the arithmetic exact and lets the bounds check
+-    // happen before any large quantity is formed. 481 GB per voice times voice_count stays far below
++    // happen before any large quantity is formed. 309 GB per voice times voice_count stays far below
+     // UINT64_MAX as long as the check runs first, which is what makes the multiply itself safe.
+     uint64_t per_voice = align3(static_cast<uint32_t>(sizeof(ngs::Voice)), 4);
+     for (const uint32_t parameter_size : parameter_sizes)
+@@ -1120,6 +1120,36 @@ bool init_rack(State &ngs, const MemState &mem, System *system, SceNgsBufferInfo
+     if (host->scheduler.closing)
+         return false;
+ 
++    // Refuse a voice count this buffer could not possibly hold, before the count sizes any host-side
++    // container.
++    //
++    // get_required_memspace_size() bounds the *size query*, but nothing forces a title to call it:
++    // sceNgsRackInit() checks only the pointers, so a description whose voice_count was never
++    // validated arrives here, and the resize below runs on the guest's number directly. Measured on
++    // this toolchain: resize(INT32_MAX) really does commit 8.59 GB of host memory, and a negative
++    // count converts to ~1.8e19 elements and throws std::length_error out of the export.
++    //
++    // The bound used is the one quantity already trustworthy here -- init_info->size, the buffer the
++    // caller owns and init_rack allocates out of. Each Voice is its own allocation of at least
++    // align(sizeof(Voice), 4) bytes drawn from a pool of exactly that many, so a count above
++    // size / align(sizeof(Voice), 4) cannot be satisfied whatever else the rack asks for. Counting
++    // only the Voice term -- no header, no parameter buffers, no patches -- keeps this a lower bound,
++    // so it can never refuse a rack the allocator would have accepted; a correctly sized buffer
++    // always satisfies it, because the size it was derived from already includes 120 bytes per voice
++    // plus a header. It also keeps host memory proportional to guest memory the guest actually has:
++    // at most 4 bytes of vector per 120 bytes of its own buffer.
++    //
++    // Deliberately not a check against system->max_voices. That would cap what a title may ask for on
++    // semantic grounds, and there is no evidence here about whether a rack larger than the system's
++    // declared voice budget is legal. This check is arithmetic and provable instead.
++    const uint32_t voice_min_cost = align3(static_cast<uint32_t>(sizeof(Voice)), 4);
++    const uint64_t voices_that_could_fit = voice_min_cost != 0 ? init_info->size / voice_min_cost : 0;
++    if (static_cast<uint64_t>(static_cast<int64_t>(description->voice_count)) > voices_that_could_fit) {
++        LOG_ERROR("[ngs-rack] voice_count {} cannot fit a {} byte rack buffer (at most {} voices)",
++            description->voice_count, init_info->size, voices_that_could_fit);
++        return false;
++    }
++
+     // Check the caller's buffer before constructing anything in it.
+     //
+     // get_required_memspace_size() rounds its result up to alignof(Voice) so that the Voices laid out

@@ -156,14 +156,29 @@ static uint64_t align3_wide(uint64_t value, uint64_t alignment) {
     return (value + alignment - 1) & ~(alignment - 1);
 }
 
+// Struct sizes measured from this tree at the configuration the builds actually use
+// (RelWithDebInfo, /O2 /MD), by compiling a probe against ngs/system.h with the same flags
+// compile_commands.json records for ngs.cpp:
+//
+//     sizeof(Rack) = 112   sizeof(Voice) = 120   alignof(Voice) = 8   sizeof(Patch) = 36
+//
+// These are Debug-sensitive: under /Od /MDd sizeof(Voice) is 128 and sizeof(Rack) 136, because
+// _ITERATOR_DEBUG_LEVEL changes the host-side containers. The earlier revision of this file
+// carried 152 / 128 / 56, which match neither configuration, so every "realistic budget" figure
+// below was self-consistent with the helpers and simultaneously unlike what production returns.
+// Keep them named so a layout change fails loudly here instead of silently re-baselining.
+static const uint32_t SIZE_OF_RACK = 112;
+static const uint32_t SIZE_OF_VOICE = 120;
+static const uint32_t SIZE_OF_PATCH = 36;
+
 // Enough of Rack::get_required_memspace_size to show the term reaching the total.
 // voice_count 1, no parameter buffers: two terms, the Rack header and the patch buffer.
 static uint32_t rack_budget_old(int32_t patches_per_output, uint32_t output_count, uint32_t patch_size) {
     const uint64_t exact = (uint64_t)patch_bytes_64bit(patches_per_output, output_count, (int64_t)patch_size);
     const uint64_t saturated = exact > (uint64_t)UINT32_MAX ? (uint64_t)UINT32_MAX : exact;
     const uint32_t narrowed = (uint32_t)saturated;
-    uint64_t total = align3_32bit(128, 4);
-    total += align3_32bit(152, 4);
+    uint64_t total = align3_32bit(SIZE_OF_RACK, 4);
+    total += align3_32bit(SIZE_OF_VOICE, 4);
     total += align3_32bit(narrowed, 4);
     if (total > (uint64_t)UINT32_MAX - 8)
         return UINT32_MAX;
@@ -173,8 +188,8 @@ static uint32_t rack_budget_old(int32_t patches_per_output, uint32_t output_coun
 static uint32_t rack_budget_new(int32_t patches_per_output, uint32_t output_count, uint32_t patch_size) {
     const uint64_t exact = (uint64_t)patch_bytes_64bit(patches_per_output, output_count, (int64_t)patch_size);
     const uint64_t patch_bytes = align3_wide(exact, 4);
-    uint64_t total = align3_32bit(128, 4);
-    total += align3_32bit(152, 4);
+    uint64_t total = align3_32bit(SIZE_OF_RACK, 4);
+    total += align3_32bit(SIZE_OF_VOICE, 4);
     total += patch_bytes;
     if (total > (uint64_t)UINT32_MAX - 8)
         return UINT32_MAX;
@@ -183,15 +198,15 @@ static uint32_t rack_budget_new(int32_t patches_per_output, uint32_t output_coun
 
 // R26: the per-voice cost is formed once and multiplied, with the voice count bounded before the
 // multiply so the product cannot wrap. This models Rack::get_required_memspace_size as it now stands,
-// for the one-parameter-buffer-free shape the other helpers use (Voice 152, Rack 128, Patch 56).
+// for the one-parameter-buffer-free shape the other helpers use (Voice 120, Rack 112, Patch 36).
 static uint64_t per_voice_cost(int32_t patches_per_output, uint32_t output_count, uint32_t patch_size) {
     const uint64_t exact = (uint64_t)patch_bytes_64bit(patches_per_output, output_count, (int64_t)patch_size);
-    return align3_32bit(152, 4) + align3_wide(exact, 4);
+    return align3_32bit(SIZE_OF_VOICE, 4) + align3_wide(exact, 4);
 }
 
 static uint32_t rack_budget_voices_bounded(int32_t voice_count, int32_t patches_per_output, uint32_t output_count, uint32_t patch_size) {
     const uint64_t per_voice = per_voice_cost(patches_per_output, output_count, patch_size);
-    uint64_t total = align3_32bit(128, 4);
+    uint64_t total = align3_32bit(SIZE_OF_RACK, 4);
     const uint64_t count = (uint64_t)(int64_t)voice_count;
     if (per_voice != 0 && count > ((uint64_t)UINT32_MAX - 8) / per_voice)
         return UINT32_MAX;
@@ -204,8 +219,8 @@ static uint32_t rack_budget_voices_bounded(int32_t voice_count, int32_t patches_
 static void test_patch_bytes_alignment(void) {
     printf("\npatched bytes: saturation then alignment\n");
 
-    // sizeof(ngs::Patch) measured from the real struct layout is 56; it does not affect the wrap.
-    const uint32_t patch_size = 56;
+    // sizeof(ngs::Patch) measured from the real struct layout is 36; it does not affect the wrap.
+    const uint32_t patch_size = SIZE_OF_PATCH;
 
     // The alignment itself. Any value within 3 of UINT32_MAX wraps to 0 in 32 bits.
     checkCase("align3(UINT32_MAX, 4) wraps to 0", align3_32bit(UINT32_MAX, 4) == 0);
@@ -220,26 +235,28 @@ static void test_patch_bytes_alignment(void) {
     // INT32_MAX is accepted by the parameter check (it only rejects negatives), output_count is 4 for
     // the multi-output definitions, so this is reachable through the size query.
     const int64_t exact = patch_bytes_64bit(INT32_MAX, 4, (int64_t)patch_size);
-    checkCase("INT32_MAX x 4 x 56 exceeds UINT32_MAX", (uint64_t)exact > (uint64_t)UINT32_MAX);
-    checkCase("the exact product is ~481 GB", exact == 481036336928LL);
+    checkCase("INT32_MAX x 4 x 36 exceeds UINT32_MAX", (uint64_t)exact > (uint64_t)UINT32_MAX);
+    checkCase("the exact product is ~309 GB", exact == 309237645168LL);
 
     // The defect: the old chain reports a tiny budget because the patch term vanished.
     const uint32_t old_budget = rack_budget_old(INT32_MAX, 4, patch_size);
     const uint32_t new_budget = rack_budget_new(INT32_MAX, 4, patch_size);
-    checkCase("the old chain budgets the rack as if it held no patches", old_budget == 280);
-    // 280 is the Rack header (128) plus one Voice (152). The patch term contributed exactly nothing,
+    checkCase("the old chain budgets the rack as if it held no patches", old_budget == 232);
+    // 232 is the Rack header (112) plus one Voice (120). The patch term contributed exactly nothing,
     // which is the defect: the budget is byte-for-byte what a rack with zero patch slots would get.
-    checkCase("the old budget equals header plus voice, with no patch term at all", old_budget == 128 + 152);
+    checkCase("the old budget equals header plus voice, with no patch term at all",
+        old_budget == SIZE_OF_RACK + SIZE_OF_VOICE);
     checkCase("the patch term itself aligned to zero", align3_32bit(UINT32_MAX, 4) == 0);
     checkCase("the new chain refuses instead of under-reporting", new_budget == UINT32_MAX);
     checkCase("the new budget is not zero", new_budget != 0);
 
-    // Just below and just above the saturation point. 76,733,033 x 4 x 56 = 17,188,199,392, already
-    // past UINT32_MAX; anything above roughly 19 million patches saturates.
-    checkCase("a product just under UINT32_MAX still fits",
-        rack_budget_new(7673300, 4, patch_size) < UINT32_MAX);
-    checkCase("a product just over UINT32_MAX is refused",
-        rack_budget_new(20000000, 4, patch_size) == UINT32_MAX);
+    // Just below and just above the point where the patch term alone exceeds the limit. With
+    // Patch 36 and 4 outputs the term is patches_per_output * 144, so the last count that still
+    // fits the whole rack in UINT32_MAX - 8 is 29,826,160; the next one must saturate.
+    checkCase("a product just under the limit still fits",
+        rack_budget_new(29826160, 4, patch_size) == 4294967272u);
+    checkCase("a product just over the limit is refused",
+        rack_budget_new(29826161, 4, patch_size) == UINT32_MAX);
 
     // Realistic counts must be untouched by either form -- this is why no title ever hit it.
     checkCase("a single patch budgets identically in both forms",
@@ -252,37 +269,63 @@ static void test_patch_bytes_alignment(void) {
 static void test_voice_count_bound(void) {
     printf("\nvoice count: bound before multiply, not after accumulate\n");
 
-    const uint32_t patch_size = 56;
+    const uint32_t patch_size = SIZE_OF_PATCH;
 
-    // The per-voice cost with patches_per_output = INT32_MAX is 481 GB, so the 64-bit accumulator
-    // wraps after about 38.3 million voices -- far inside the int32 range the argument allows.
+    // The per-voice cost with patches_per_output = INT32_MAX is 309 GB, so the 64-bit accumulator
+    // wraps after about 59.65 million voices -- far inside the int32 range the argument allows.
     const uint64_t per_voice = per_voice_cost(INT32_MAX, 4, patch_size);
-    checkCase("the saturated per-voice cost is ~481 GB", per_voice == 481036337080ULL);
-    checkCase("the 64-bit wrap point is ~38.3 million voices",
-        (18446744073709551615ULL / per_voice) < 40000000ULL);
+    checkCase("the saturated per-voice cost is ~309 GB", per_voice == 309237645288ULL);
+    checkCase("the 64-bit wrap point is ~59.65 million voices",
+        18446744073709551615ULL / per_voice == 59652323ULL);
 
-    // The concrete case the sweep produced: a voice count whose product wraps to a small value that
-    // the post-loop fit test then accepts. 920,350,135 voices need 4.4e20 bytes; the shipped code
-    // reports 2.29 GB.
-    const int32_t wrap_case = 920350135;
-    // 920,350,135 x 481 GB is 4.4e20, which does not fit in uint64_t at all -- the overflow is
-    // exactly what makes the case interesting, so the expected figure is checked in scaled units.
-    checkCase("the wrap case needs more than 4e20 bytes",
-        (double)wrap_case * (double)per_voice > 4.0e20);
-    checkCase("the unbounded arithmetic wraps below UINT32_MAX for that count",
-        (uint64_t)wrap_case * per_voice < (uint64_t)UINT32_MAX);
-    checkCase("the bounded form refuses the wrap case instead of returning a small size",
-        rack_budget_voices_bounded(wrap_case, INT32_MAX, 4, patch_size) == UINT32_MAX);
+    // The concrete case a full sweep produced: a voice count whose 64-bit product wraps to a value
+    // small enough that the post-loop fit test then ACCEPTS it. Sweeping every reachable
+    // per-voice cost, the smallest such count is 59,653,067 with patches_per_output = 2,147,456,884:
+    // the true requirement is 1.84e19 bytes, and the unbounded form returns 4,293,121,256 -- under
+    // the limit, so it reports success for a rack 4 billion times too large.
+    const int32_t wrap_count = 59653067;
+    const int32_t wrap_ppo = 2147456884;
+    const uint64_t wrap_per_voice = per_voice_cost(wrap_ppo, 4, patch_size);
+    checkCase("the wrap case's per-voice cost is ~309 GB", wrap_per_voice == 309233791416ULL);
+    checkCase("its true requirement exceeds 2^64, so the product wraps",
+        (long double)wrap_count * (long double)wrap_per_voice > 18446744073709551616.0L);
+    checkCase("the wrapped residue lands under the limit, which is why it was a false accept",
+        (uint64_t)wrap_count * wrap_per_voice == 4293121256ULL);
+    checkCase("the bounded form refuses that count instead of returning a small size",
+        rack_budget_voices_bounded(wrap_count, wrap_ppo, 4, patch_size) == UINT32_MAX);
 
     // The bound is a division, so it must answer correctly right at the threshold: the largest voice
     // count that still fits, and the first one that does not.
+    //
+    // The Rack header is added AFTER the multiply, so the division bound limit/per_voice is one too
+    // generous: the true largest count is (limit - header) / per_voice. Taking `fits` from the bare
+    // division would make the "accepted" assertion test a count production refuses. Use the smallest
+    // real per-voice cost (no patches) so the threshold is a usable positive number rather than the
+    // zero that the 309 GB cost yields.
     const uint64_t limit = (uint64_t)UINT32_MAX - 8;
-    const int32_t fits = (int32_t)(limit / per_voice);
-    checkCase("the largest fitting count is accepted",
-        rack_budget_voices_bounded(fits, INT32_MAX, 4, patch_size) == UINT32_MAX
-        || rack_budget_voices_bounded(fits, INT32_MAX, 4, patch_size) <= UINT32_MAX - 8);
+    const uint64_t header = align3_32bit(SIZE_OF_RACK, 4);
+    const uint64_t no_patch_per_voice = per_voice_cost(0, 1, patch_size);
+    checkCase("the no-patch per-voice cost is the Voice header", no_patch_per_voice == SIZE_OF_VOICE);
+
+    const uint64_t bare_division = limit / no_patch_per_voice;
+    const int64_t fits = (int64_t)((limit - header) / no_patch_per_voice);
+    checkCase("the naive division bound overshoots by exactly one here",
+        bare_division == (uint64_t)fits + 1);
+
+    // The largest count that fits must be ACCEPTED and return its exact size -- not merely be
+    // "either refused or in range", which would pass for a broken bound too.
+    const uint32_t largest = rack_budget_voices_bounded((int32_t)fits, 0, 1, patch_size);
+    checkCase("the largest fitting count is accepted, with its exact size",
+        largest == 4294967272u);
+    checkCase("that size is inside the limit", (uint64_t)largest <= limit);
+    checkCase("header plus voices accounts for the size exactly",
+        header + (uint64_t)fits * no_patch_per_voice <= limit);
+
+    // One beyond must be REFUSED, and it is the count whose total first exceeds the limit.
     checkCase("one beyond the largest fitting count is refused",
-        rack_budget_voices_bounded(fits + 1, INT32_MAX, 4, patch_size) == UINT32_MAX);
+        rack_budget_voices_bounded((int32_t)fits + 1, 0, 1, patch_size) == UINT32_MAX);
+    checkCase("that one really would have exceeded the limit",
+        header + (uint64_t)(fits + 1) * no_patch_per_voice > limit);
 
     // A voice count at the top of the argument's range must be refused without walking it. The
     // helper returns immediately, which is the whole point: the old code looped 2 x INT32_MAX times.
@@ -291,20 +334,26 @@ static void test_voice_count_bound(void) {
     checkCase("INT32_MAX voices with a single patch is refused too",
         rack_budget_voices_bounded(INT32_MAX, 1, 1, patch_size) == UINT32_MAX);
 
+    // A negative count converts to a huge unsigned value and must be refused, not multiplied.
+    checkCase("a negative count is refused",
+        rack_budget_voices_bounded(-1, 0, 1, patch_size) == UINT32_MAX);
+    checkCase("INT32_MIN is refused",
+        rack_budget_voices_bounded(INT32_MIN, 0, 1, patch_size) == UINT32_MAX);
+
     // Multiplication must not disturb the realistic shapes the loop produced. These helpers model a
     // rack with no module parameter buffers, so the figures below are the no-parameter ones -- they
     // differ from the buffer-bearing 1192 / 5920 / 9920 seen in the full layout, which is why the
-    // probe figures are not reused here blindly.
-    checkCase("1 voice, 1 patch: 336", rack_budget_voices_bounded(1, 1, 1, patch_size) == 336);
-    checkCase("1 voice, 0 patches: 280", rack_budget_voices_bounded(1, 0, 1, patch_size) == 280);
-    checkCase("2 voices, 2 patches: 880", rack_budget_voices_bounded(2, 2, 2, patch_size) == 880);
-    checkCase("4 voices, 4 patches: 4320", rack_budget_voices_bounded(4, 4, 4, patch_size) == 4320);
-    checkCase("8 voices, 3 patches: 6720", rack_budget_voices_bounded(8, 3, 4, patch_size) == 6720);
-    checkCase("16 voices, 1 patch: 4352", rack_budget_voices_bounded(16, 1, 2, patch_size) == 4352);
+    // probe figures are not reused here blindly. They are recomputed against the measured sizes.
+    checkCase("1 voice, 1 patch: 272", rack_budget_voices_bounded(1, 1, 1, patch_size) == 272);
+    checkCase("1 voice, 0 patches: 232", rack_budget_voices_bounded(1, 0, 1, patch_size) == 232);
+    checkCase("2 voices, 2 patches: 640", rack_budget_voices_bounded(2, 2, 2, patch_size) == 640);
+    checkCase("4 voices, 4 patches: 2896", rack_budget_voices_bounded(4, 4, 4, patch_size) == 2896);
+    checkCase("8 voices, 3 patches: 4528", rack_budget_voices_bounded(8, 3, 4, patch_size) == 4528);
+    checkCase("16 voices, 1 patch: 3184", rack_budget_voices_bounded(16, 1, 2, patch_size) == 3184);
 
-    // A zero per-voice cost must not divide by zero; only a rack with no Voice and no parameters
-    // reaches it, and then the total is just the header.
-    checkCase("a zero per-voice cost does not divide by zero", per_voice_cost(0, 0, 0) == 152);
+    // The per-voice cost is never zero: it always carries the Voice header, whatever the patch term
+    // is. The guard against dividing by zero still has to exist, but this is what it guards.
+    checkCase("the per-voice cost is the Voice header, not zero", per_voice_cost(0, 0, 0) == SIZE_OF_VOICE);
 }
 
 static void test_bandpass_zero(void) {

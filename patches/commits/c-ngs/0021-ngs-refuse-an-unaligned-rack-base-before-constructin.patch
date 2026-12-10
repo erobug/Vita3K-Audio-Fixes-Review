@@ -1,7 +1,7 @@
 From 9e14df59e32f5d39769b1fbcd6c0b239dc1c840b Mon Sep 17 00:00:00 2001
 From: erobug <289409326@qq.com>
 Date: Thu, 10 Dec 2026 06:52:16 +0800
-Subject: [PATCH 21/30] ngs: refuse an unaligned rack base before constructing
+Subject: [PATCH 21/31] ngs: refuse an unaligned rack base before constructing
  into it
 
 init_rack() placement-newed a Rack at whatever address the guest handed it. A
@@ -104,6 +104,3 @@ index 6e635a9b..001a987a 100644
          // A recycled guest address can still hold the previous voice's routing here, and resize()
          // keeps existing elements when the size is unchanged -- stale Patch handles would then
          // survive and this voice would mix into the old destinations. Clear before provisioning.
--- 
-2.56.0.windows.4.niugit
-

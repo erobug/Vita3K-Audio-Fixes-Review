@@ -4,7 +4,9 @@ Standalone checks for behaviour that cannot be reached from a running game. Seve
 that assert, and three probes. No dependency on the emulator build (only `ffmpeg_probe.c` and
 `mp3_frame_size_test.cpp` link FFmpeg).
 
-**328 assertions in total, all passing as of the R26 round.** The three probes -- `ffmpeg_probe.c`,
+**336 assertions in total, all passing as of the R27 round** across 18 suites. Every suite has a
+`run-*.bat`; `run-boundary-math-test.bat` was added in R27 because `boundary_math_test.c` had no
+runner and its 76 assertions were therefore not part of any suite count. The three probes -- `ffmpeg_probe.c`,
 `probe_tail_energy.c`, `probe_pole_corner.c` -- print measurements and assert nothing, so they are
 excluded from that count. The number is the measured `[PASS]` line count from running the binaries,
 not a count of call sites in the source.
@@ -28,7 +30,7 @@ not a count of call sites in the source.
 | `codec_partly_decode_test.cpp` | The four findings of the A-8 review, which no existing test covered: PartlyDecode rejecting a non-ATRAC9 handle (and the scratch-span overrun that the missing check allowed), a broken resampler no longer claiming drainable output, the ATRAC9 size query not counting as progress, and `DecodeNFrames` continuing to the next slot when the backlog fills one. Also pins the ordering inside `has_drainable_output()` -- `frame_feedable` returns before `resampler_broken` is consulted | 40 |
 | `probe_tail_energy.c` | Measurement: comb tail energy over 2 s at each candidate damping ceiling. A probe -- explains why 0.95 and not "just below 1" | -- |
 | `probe_pole_corner.c` | Measurement: the one-pole corner each candidate coefficient produces. A probe -- shows "just below 1" sits at 0 Hz | -- |
-| `boundary_math_test.c` | The numeric and boundary findings of the second and third review rounds: the rack size wrap and its saturation guard, the `patch_bytes` multiply that wraps before the wide accumulator sees it, the bandpass-zero DC leak, `std::clamp` passing NaN through in four reverb fields, and an envelope release whose float32 step falls below the ulp | 60 |
+| `boundary_math_test.c` | The numeric and boundary findings of the second through fourth review rounds: the rack size wrap and its saturation guard, the `patch_bytes` multiply that wraps before the wide accumulator sees it, the bandpass-zero DC leak, `std::clamp` passing NaN through in four reverb fields, an envelope release whose float32 step falls below the ulp, and the voice-count bound that stops `init_rack` sizing a host container from an unvalidated guest count | 84 |
 
 Run with the matching `.bat`, from a Developer Command Prompt.
 

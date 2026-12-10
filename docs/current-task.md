@@ -7,7 +7,7 @@
 | | 上游 PR 当前 head | 本地预审候选 head |
 |---|---|---|
 | PR A | A7 `30056a51`（#4577） | **A8 `854a38a6`** |
-| PR C | C26 `d524d5c2`（#4576） | **C30 `e3995235`**（R26 新增） |
+| PR C | C26 `d524d5c2`（#4576） | **C31 `8b47e5e6`**（R27 新增） |
 
 两个分支均基于 `f58ed333`。本地候选只同步到本预审仓库，**尚未推送上游** —— 按流程，
 预审通过后才推。
@@ -18,9 +18,12 @@ CodeRabbit 提意见 → 回到修改。**预审未通过不碰 PR**，包括不
 
 **R26 已修完 R25 复审的 Major（`voice_count` 无界循环 + 64 位累加回绕），两个配置的干净全量构建均完成，**两组实机均通过**。**
 
-复审给的 Major 成立。我用闭式公式遍历全部 21.47 亿个正 `int32`，**扫出 1 个确切反例**：
-`voice_count = 920,350,135` 时旧代码返回 `2,454,267,144 B`（2.29 GB），实际需要 `4.4e20 B`，
-**少报约 2.9e11 倍**。这正是前两轮在消灭的「少报」，从第三条路径漏了进来。
+复审给的 Major 成立：回绕路径本身是真的。
+
+> **R27 更正：**本节原来写的反例 `920,350,135`（当时说「扫出 1 个确切反例」）在真实尺寸下
+> **不成立** —— 它是用 `Voice=152 / Patch=56` 算的，而 RelWithDebInfo 实测是 `120 / 36`。
+> 真正的最小反例是 `voice_count = 59,653,067` 配 `patches_per_output = 2,147,456,884`
+>（余数 `4,293,121,256`，实际需要 `1.8447e19 B`）。详见 `docs/CHANGELOG.md` 的 R27 第 3 节。
 
 | 配置 | head | 版本 | SHA-256 | 构建 | 实机 |
 |---|---|---|---:|---|---|
@@ -65,7 +68,7 @@ R21（`78349ACD`），不含第三轮的 `patch_bytes`/reverb 修复，也不含
 
 **A8 测试缺口（复审此前的最后一条反对意见）已关闭。** 新增 `tests/codec_partly_decode_test.cpp`，
 40 个断言，覆盖 codec 类型拒绝 / broken resampler / size query 不计进展 / `DecodeNFrames` 跨 slot
-继续 / capacity span。测试总数 **328 PASS，0 FAIL**（15 个测试全部重跑，不是把新数加到旧数上）。
+继续 / capacity span。测试总数 **336 PASS，0 FAIL**（18 个测试全部重跑，不是把新数加到旧数上）。
 
 其中一次 FAIL 是我自己写错预期：`has_drainable_output()` 里 `frame_feedable` 的早返回在
 `resampler_broken` 之前，所以「feedable + broken」仍报 true。代码是对的，模型顺序反了。
@@ -260,8 +263,8 @@ rack = new (rack) Rack(system, init_info->data, init_info->size);
 **修复：** 宿主状态迁到按对象主机地址索引的旁路表。
 
 ```
-Voice 大小：248 → 152 字节
-32-voice rack：32,880 → 23,280 字节
+Voice 大小：248 → 120 字节（RelWithDebInfo 实测；Debug 下为 128）
+32-voice rack：112（header）+ 32 × 120 = 3,952 字节
 ```
 
 **这也修正了 `RackGetRequiredMemorySize` 报给 guest 的大小。**

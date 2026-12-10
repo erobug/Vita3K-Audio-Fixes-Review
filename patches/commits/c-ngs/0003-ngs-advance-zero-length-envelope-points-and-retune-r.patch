@@ -1,7 +1,7 @@
 From 864918786625d9e26b535cd2fe2ecafecad1d2f1 Mon Sep 17 00:00:00 2001
 From: vita3k-fix <fix@local>
 Date: Wed, 9 Dec 2026 08:23:43 +0800
-Subject: [PATCH 03/30] ngs: advance zero-length envelope points and retune
+Subject: [PATCH 03/31] ngs: advance zero-length envelope points and retune
  reverb on change
 
 Two DSP edge cases had no defined behaviour:
@@ -180,6 +180,3 @@ index b2efe940..682f9628 100644
  
          for (int c = 0; c < kCombCount; ++c) {
              for (int ch = 0; ch < 2; ++ch) {
--- 
-2.56.0.windows.4.niugit
-
