@@ -145,6 +145,17 @@ wrong by 9,216 bytes. The SHA-256 prefixes and version strings for A and C were
 taken from the executables while they were current and are reliable; only the
 byte counts are missing.
 
+CI status at the time of the push (2026-12-10 08:35)
+----------------------------------------------------------------------
+  #4577  labeler: success        build / format / codeql: not started
+  #4576  labeler: success        build / format / codeql: not started
+
+mergeable_state is "unstable" on both. That reflects CI not having run, not CI
+failing. The restricted workflows need maintainer approval before they will start
+for a first-time contributor, so `unstable` here is a placeholder and must not be
+read as either pass or fail; the local Release builds above are the only
+compilation evidence for R21.
+
 Caveat on what this proves
 ----------------------------------------------------------------------
 These three builds show the code compiles and links cleanly in Release on this
