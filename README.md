@@ -17,8 +17,8 @@
 
 | PR | 主题 | 文件 | 改动 | 解决 |
 |---|---|---|---|---|
-| **A** | Codec 输出容量与帧长 | 6 | +841 / −49 | 语音半速、卡顿、句尾截断 |
-| **C** | NGS 状态生命周期 + DSP | 23 | +3122 / −224 | NGS 启动崩溃、DSP 模块空实现 |
+| **A** | Codec 输出容量与帧长 | 6 | +888 / −50 | 语音半速、卡顿、句尾截断 |
+| **C** | NGS 状态生命周期 + DSP | 23 | +3276 / −228 | NGS 启动崩溃、DSP 模块空实现 |
 
 两者**文件零交集、符号零互引**，可独立 apply、独立编译、独立审阅。
 
@@ -34,11 +34,11 @@ cd Vita3K-Audio-Fixes-Review
 git clone https://github.com/Vita3K/Vita3K.git vita3k
 cd vita3k && git checkout f58ed333
 
-# 应用 PR A（7 个提交）
+# 应用 PR A（8 个提交）
 git checkout -b pr-a-aac f58ed333
 git am ../patches/commits/a-codec/*.patch
 
-# 应用 PR C（26 个提交，另起分支，同样基于 f58ed333）
+# 应用 PR C（27 个提交，另起分支，同样基于 f58ed333）
 git checkout -b pr-c-ngs f58ed333
 git am ../patches/commits/c-ngs/*.patch
 ```
@@ -49,8 +49,8 @@ git am ../patches/commits/c-ngs/*.patch
 
 | 文件 | 大小 | SHA-256 |
 |---|---|---|
-| `patches/fix-audio-aac.patch` | 57.5 KB（58,841 B） | `AC8A776070C5BC2A5C10E73C27012AA4958E60FD95D76E0943B9487E98B13DCC` |
-| `patches/fix-ngs-state-dsp.patch` | 204.7 KB（209,569 B） | `9B34FAF17A4BAFD6D03A8F3B767591882A5D670F8AADA9C7D0C967B52889593C` |
+| `patches/fix-audio-aac.patch` | 61.9 KB（63,348 B） | `0E19C37E886DBEC114F4313AA52508503FF9DDC55C120FACB8F4225EA383FEBB` |
+| `patches/fix-ngs-state-dsp.patch` | 216.0 KB（221,106 B） | `E12F55E915178D91ED68B0C2F645966409B78C3B8855707976D57B51A45C7FB1` |
 
 补丁用 `eol=lf` 固定换行（见 `.gitattributes`），因此这些哈希在任何检出下都一致。
 
@@ -91,11 +91,28 @@ A 单独**永远无法实机验证**（上游缺测试依赖，见上文），�
 
 ### 构建证据（按轮次，只有干净全量构建才算）
 
-| 组合 | R17 | R19 | R20 | R21 |
-|---|---|---|---|---|
-| PR A 单独 | ✅ `BUILD=0`（512 targets，`5BF0DCDF`）| — | — | ✅ `BUILD=0`（1166 targets，`FA1C6CF9`）|
-| PR C 单独 | — | ✅ `BUILD=0`（442 targets） | ✅ `BUILD=0`（512 targets，`9014606C`） | ✅ `BUILD=0`（512 targets，`A26C3A96`）|
-| A+C 联合 | — | ✅ `BUILD=0`（无日志留存） | — | ✅ `BUILD=0`（512 targets，`78349ACD`）|
+| 组合 | R17 | R19 | R20 | R21 | R23 |
+|---|---|---|---|---|---|
+| PR A 单独 | ✅ `BUILD=0`（512 targets，`5BF0DCDF`）| — | — | ✅ `BUILD=0`（1166 targets，`FA1C6CF9`）| — |
+| PR C 单独 | — | ✅ `BUILD=0`（442 targets） | ✅ `BUILD=0`（512 targets，`9014606C`） | ✅ `BUILD=0`（512 targets，`A26C3A96`）| ✅ `BUILD=0`（512 targets，`C3A8B602`）|
+| A+C 联合 | — | ✅ `BUILD=0`（无日志留存） | — | ✅ `BUILD=0`（512 targets，`78349ACD`）| — |
+
+C 单独的 R23 重建（第二轮审阅的九处修复落成 `bc3dcce4` 之后）：
+
+```
+Vita3K v0.2.1 4577-bc3dcce4-erobug/pr-c-ngs     SHA-256 C3A8B602
+ninja -f build-Release.ninja   [511/512]        130,450 行日志   0 错误   BUILD_EXIT=0
+```
+
+这一轮**没有跑增量**：R21 的 `A26C3A96` 之后我在同一棵树里做过一次增量，结果 `ninja -n` 的预演输出被我
+误读成「无待办」（它实际报的是 `[1/2] Re-running CMake...`，也就是**有**工作），并且在没加载 vcvars 的
+环境里跑过一次、以 `fatal error C1083: 无法打开包括文件: "cstdint"` 失败。这类「环境没配好」的失败不会
+在树里留下可辨识的痕迹，所以 R23 直接删掉 `vita3k/**` 与 `tools/**` 下的 `.obj`/`.pdb`/`.lib` 做了全量
+重建，`BUILD_EXIT=0` 与 `[511/512]` 都来自那次日志。
+
+**顺带修掉了一个一直在丢证据的脚本缺陷：** 旧的 `_fullbuild.bat` 先 `cd /d` 进仓库、再用相对路径写
+`%LOG%`，日志因此落到**工作树里**而不是脚本所在目录，并且 `del /s /q` 的逐文件回显把日志前段填满。
+R23 的日志改用绝对路径，退出码单独一行 `BUILD_EXIT=` 追加，字段不再依赖重定向的完整性。
 
 A 单独的 R21 重建（**R17 之后第一次重新独立验证这个分支** —— 中间几轮只建了 C 和 A+C）：
 
@@ -150,6 +167,7 @@ ninja -f build-Release.ninja   [511/512]        199,899 行日志   0 错误
 | PR C 单独 | ✅ 可运行；10 分钟长测（R19，`AEFEE434`），声音正常、语音半速、效果尾音自然衰减 |
 | A+C 联合 | ✅ 语音与 BGM 均正常（R19，`9D820F59`，15 分钟高频音效） |
 | **R21 A+C 联合** | ✅ **已实机运行（`78349ACD`，2026-12-10 08:32–08:39）**。两个目标游戏均正常：`PCSG01124` 金色のコルダ２ff 59 秒、`PCSG00992` 遙かなる時空の中で３ 5 分 27 秒。全程无崩溃，日志仅 1 条 `[E]`（Discord RPC 未启动，与音频无关） |
+| **R23 C 单独** | ✅ **已实机运行（`C3A8B602`，2026-12-10 09:36 交付）**，用户判定「通过」。这是 C 单独第一次覆盖第二轮九处修复；语音半速在此前的 R19 冷测（`AEFEE434`）里已确认改善，本轮未见退化 |
 | **R20 C 单独** | ⚠️ 尚未回测（`9014606C`，包已交用户）|
 
 ### 功能验证

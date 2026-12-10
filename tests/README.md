@@ -1,10 +1,10 @@
 # Tests
 
-Standalone checks for behaviour that cannot be reached from a running game. Sixteen sources: thirteen
+Standalone checks for behaviour that cannot be reached from a running game. Seventeen sources: fourteen
 that assert, and three probes. No dependency on the emulator build (only `ffmpeg_probe.c` and
 `mp3_frame_size_test.cpp` link FFmpeg).
 
-**212 assertions in total, all passing as of the R21 round.** The three probes -- `ffmpeg_probe.c`,
+**242 assertions in total, all passing as of the R23 round.** The three probes -- `ffmpeg_probe.c`,
 `probe_tail_energy.c`, `probe_pole_corner.c` -- print measurements and assert nothing, so they are
 excluded from that count. The number is the measured `[PASS]` line count from running the binaries,
 not a count of call sites in the source.
@@ -27,6 +27,7 @@ not a count of call sites in the source.
 | `decoder_lock_drain_test.cpp` | The decoder lock being recursive so ClearContext from decode cannot deadlock; a failing flush propagated; the pre-send drain and its capacity guard; `sceAudiodecPartlyDecode` taking the same lock as the other two entry points | 24 |
 | `probe_tail_energy.c` | Measurement: comb tail energy over 2 s at each candidate damping ceiling. A probe -- explains why 0.95 and not "just below 1" | -- |
 | `probe_pole_corner.c` | Measurement: the one-pole corner each candidate coefficient produces. A probe -- shows "just below 1" sits at 0 Hz | -- |
+| `boundary_math_test.c` | The numeric and boundary findings of the second review round: the rack size wrap and its saturation guard, the bandpass-zero DC leak, `std::clamp` passing NaN through in the reverb, and an envelope release whose float32 step falls below the ulp | 30 |
 
 Run with the matching `.bat`, from a Developer Command Prompt.
 

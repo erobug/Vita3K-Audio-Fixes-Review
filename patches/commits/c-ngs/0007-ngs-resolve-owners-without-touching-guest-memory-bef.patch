@@ -1,7 +1,7 @@
 From c734ff03bde3b7faaaa31d93937dbcc68fa699be Mon Sep 17 00:00:00 2001
 From: vita3k-fix <fix@local>
 Date: Wed, 9 Dec 2026 12:42:06 +0800
-Subject: [PATCH 07/26] ngs: resolve owners without touching guest memory
+Subject: [PATCH 07/27] ngs: resolve owners without touching guest memory
  before the gate
 
 R5 review found the flaw in R5's own fix: the registry validated a guest pointer, and the next

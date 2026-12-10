@@ -1,7 +1,7 @@
 From 85f919be9d44888ade4732747cf66101e20ff5e4 Mon Sep 17 00:00:00 2001
 From: vita3k-fix <fix@local>
 Date: Wed, 9 Dec 2026 15:57:41 +0800
-Subject: [PATCH 5/7] codec: treat pcm_size_max as a per-frame bound, not a
+Subject: [PATCH 5/8] codec: treat pcm_size_max as a per-frame bound, not a
  per-call budget
 
 Review found that the capacity check introduced earlier in this series broke

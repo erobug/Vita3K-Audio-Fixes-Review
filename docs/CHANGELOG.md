@@ -6,6 +6,77 @@
 
 ---
 
+## R23 —— 第二轮审阅的九条 finding（2026-12-10）
+
+**触发：** #4576 收到第二轮 CodeRabbit 复审，九条 finding（3 Major + 6 Minor）。用户要求与 #4577 的四条一并处理，
+并指出「总有一些共性」。
+
+### 共性
+
+两轮 finding 的形状高度一致，可以归成四类：
+
+| 类别 | A 侧表现 | C 侧表现 |
+|---|---|---|
+| **成功但什么也没做** | `PartlyDecode` 返回 OK 而输出为空 | 第二次 `RackRelease` 返回 OK 而回调永不触发；暂停语音 key-off 后重新发声 |
+| **状态没按契约更新** | 容量查询顺手 `progress_count++` | patch 退役时清掉两端记录，导致后续 volume 设置一律失败 |
+| **缺少边界/容量校验** | `fits = frame + pending + 0x100` 溢出 | rack 尺寸 32 位累加回绕 |
+| **生命周期竞态** | resampler 失败后仍报有可排空输出 | rack 注册与 teardown 无锁并发；队列重复插入 |
+
+### 逐项修复
+
+| 编号 | 修复 |
+|---|---|
+| **Major1** | `sceNgsRackRelease` 对已排队释放的 rack 改报 `SCE_NGS_ERROR_INVALID_HANDLE`，不再回 `SCE_NGS_OK` —— 调度器只从首个条目的回调释放一次，回 OK 等于告诉调用方「已受理」，而它等不到通知 |
+| **Major2** | `deque_insert` 拒绝重复入队。`VoiceInit` 复位语音但不收回队列条目，随后的 `Play` 再插一次，`release_rack` 只删第一条就销毁语音，下一次 `update` 走进残留条目 |
+| **Major3** | `init_rack` 全程持 `scheduler.mutex`，并把注册改为写入 `host->racks`。此前 `push_back()` 无锁，与 `release_system()` 竞争 |
+| **Minor1** | 退役时保留两端记录，新增 `PatchAccess::Require::SourceOnly`：只读 patch 自身存储的 volume setter 用 SourceOnly，读目标端路由的仍要求 `BothEnds` |
+| **Minor2** | 暂停语音**照常跑完整条链、只跳过投递**。跳过整链不可行 —— 包络模块在 `products[0].data` 为空时直接返回，release 永远不前进 |
+| **Minor3** | reverb 的 wet/dry 用显式 `isfinite` 判断后再 `clamp`。`std::clamp` 会让 NaN 原样通过（它等价于 `max(min(v,hi),lo)`，与 NaN 比较全为 false） |
+| **Minor4** | rack 尺寸改用 64 位累加，超过 `UINT32_MAX - 8` 饱和为 `UINT32_MAX`，给最后的 `align3` 留出可表示空间 |
+| **Minor5** | 包络 release 改为**计数样本**而非在 float32 上递减。1.0 附近的 ulp 约 5.96e-8，长释放的单步低于它就会停滞 |
+| **Minor6** | `BANDPASS_ZERO` 分子由 `(0,1,0)` 改为 `(alpha*q, 0, -alpha*q)` |
+
+### 数值验证（新增 `tests/boundary_math_test.c`，30 个断言）
+
+九条里有四条是纯数值/边界条件，原有测试（只覆盖状态迁移）碰不到，因此新增一个数值测试把公式钉住。
+
+| 项 | 实测 |
+|---|---|
+| rack 尺寸回绕 | `30000 × 200000` 精确值 6,004,560,008；旧式 32 位回绕为 **1,709,592,712**；新式饱和 `UINT32_MAX` |
+| `align3` 自身回绕 | `align3(0xFFFFFFFD, 8) = 0` —— 这正是需要饱和守卫的原因 |
+| bandpass 旧式 | DC 增益 **58.4444**，中心 1 kHz 增益 **315.2509**，DC 占中心 **18.54%** |
+| bandpass 新式 | DC 增益 **0.000000**，中心增益 **0.707100**（= Q） |
+| `BANDPASS_PEAK` | 中心增益 **1.0000**，ZERO/PEAK 比恒为 Q |
+| reverb `std::clamp` | NaN 原样通过（实测） |
+| 包络 100 ms | float32 在样本 **4801** 归零（漂移一个样本），计数法在 **4800** 精确归零 |
+| 包络 1e6 ms | float32 单步 2.08e-8 < ulp 5.96e-8 → **第 6 个样本起停滞**；计数法 48,000,000 样本后正常归零 |
+
+**一处需要更正的旧说法：** 我此前口头报告过「旧 bandpass 的 DC 增益 58.44 比中心 41.50 更响」。**这是错的** ——
+41.50 不是旧式的中心增益。实测旧式中心增益是 **315.25**，DC 58.44 只占其 18.5%。旧式的真正问题是
+**DC 绝对泄漏**（一个带通在直流有 58 倍增益），而不是「DC 比中心响」。这个数字没有被写进过 README 或
+CHANGELOG，只在测试里以正确形式固定下来。
+
+### 构建与实机
+
+```
+Vita3K v0.2.1 4577-bc3dcce4-erobug/pr-c-ngs     SHA-256 C3A8B602
+ninja -f build-Release.ninja   [511/512]        130,450 行日志   0 错误   BUILD_EXIT=0
+```
+
+干净全量重建（先删 `vita3k/**`、`tools/**` 下全部 `.obj`/`.pdb`/`.lib`）。**这轮特意不用增量** ——
+R21 之后的一次增量里，我把 `ninja -n` 的预演输出误读成「无待办」（它实际报 `[1/2] Re-running CMake...`），
+且曾在未加载 vcvars 的环境下跑过一次并以 `fatal error C1083: "cstdint"` 失败；这类失败不留可辨识痕迹。
+
+实机：用户 2026-12-10 09:36 收到包后判定「通过」。
+
+### 遗留
+
+- R23 的两个 head 尚未推送上游（用户要求先推预审）
+- #4577 / #4576 的 PR 描述仍停在 R21
+- 三个 CI 检查仍 `not started`（需维护者批准）
+
+---
+
 ## 补充：MP3 真实码流测试（2026-12-09）
 
 **触发：** PR A 侧唯一遗留的缺口 —— R4 复审要求「不能只用 MPEG-1 样本证明」，此前只有容量算式的边界验证。

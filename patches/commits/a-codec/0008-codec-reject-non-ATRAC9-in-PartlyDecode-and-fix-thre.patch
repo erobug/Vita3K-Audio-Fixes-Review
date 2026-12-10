@@ -1,0 +1,172 @@
+From 854a38a6e3340219fd35f394d8336ced67911290 Mon Sep 17 00:00:00 2001
+From: erobug <289409326@qq.com>
+Date: Thu, 10 Dec 2026 08:54:06 +0800
+Subject: [PATCH 8/8] codec: reject non-ATRAC9 in PartlyDecode, and fix three
+ accounting slips
+
+Four findings from the review of 30056a51, all of them real once checked
+against the code:
+
+PartlyDecode accepted a non-ATRAC9 handle. The codec check was a STUBBED,
+which is an immediately-invoked lambda -- its return leaves the lambda, not
+the function. Everything after it assumes ATRAC9: the scratch vector is sized
+from a size query that reports only the upcoming frame, and the receive that
+follows was given unlimited capacity. ATRAC9 cannot hold part of a frame back
+so those two agree. AAC can, so its write could include PCM queued by an
+earlier bounded decode and run past a vector sized for just the new frame.
+Rejecting the handle keeps the entry point's contract instead of relying on
+every decoder happening to match ATRAC9's no-backlog behaviour. The receive is
+also now bounded by the span actually allocated, which costs nothing on the
+ATRAC9 path because its size query is its whole frame.
+
+has_drainable_output() reported true while resampler_broken. A failed rebuild
+keeps the old context in place, so swr stays non-null and the delay check
+still ran. receive() then returns zero samples without touching
+progress_count, so the caller saw success with no output and returned without
+ever reaching send(), which is where the broken state is surfaced. Reporting
+no drainable output sends the next call through send() instead.
+
+ATRAC9's receive counted a size query as progress. The query consumes no
+input and copies no PCM, so it must not bump progress_count -- state.h says
+the counter changes only when a receive consumed input or delivered output.
+It was sharing a branch with the copy case. PartlyDecode's sizing call could
+therefore satisfy the drain loop's progress test on its own.
+
+The backlog drain in sceAudiodecDecodeNFrames broke out of the whole call
+when the drained backlog exactly filled the current slot. nb_frames slots each
+get their own budget, so this returned success having written one slot and
+consumed no ES, a short decode the guest could not tell from a complete one.
+It now continues to the next slot. A drain that made no progress at all still
+ends the call, because there the decoder has nothing left to place anywhere.
+---
+ vita3k/codec/src/aac.cpp                      |  9 ++++
+ vita3k/codec/src/atrac9.cpp                   | 13 ++++--
+ .../modules/SceAudiodec/SceAudiodecUser.cpp   | 42 ++++++++++++++++---
+ 3 files changed, 55 insertions(+), 9 deletions(-)
+
+diff --git a/vita3k/codec/src/aac.cpp b/vita3k/codec/src/aac.cpp
+index 37d105cc..beb185cc 100644
+--- a/vita3k/codec/src/aac.cpp
++++ b/vita3k/codec/src/aac.cpp
+@@ -233,6 +233,15 @@ bool AacDecoderState::has_drainable_output() const {
+         return true;
+     if (!swr)
+         return false;
++    // A broken resampler cannot emit anything: receive() returns zero samples and leaves
++    // progress_count alone. Letting this query stay true would hand the caller "success with
++    // nothing produced", which its drain loop reads as "come back later" -- and it never reaches
++    // send(), so the failure that caused the break is never reported. Reporting no drainable
++    // output instead makes the next call fall through to send(), which is where the broken state
++    // is surfaced. A successful clear rebuilds the resampler and clears the flag, so normal
++    // draining comes back with it.
++    if (resampler_broken)
++        return false;
+     // swr_get_delay() expresses the delay in units of the given base, so the base has to be a rate
+     // the resampler actually converts between. configure_resampler() builds every context with
+     // out_sample_rate on both sides, so that is the right base; using context->sample_rate would
+diff --git a/vita3k/codec/src/atrac9.cpp b/vita3k/codec/src/atrac9.cpp
+index b9b62c48..c2c28adf 100644
+--- a/vita3k/codec/src/atrac9.cpp
++++ b/vita3k/codec/src/atrac9.cpp
+@@ -133,10 +133,17 @@ bool Atrac9DecoderState::receive(uint8_t *data, DecoderSize *size) {
+     // cursor by the sample count it is given, so it would step over bytes that were never written and
+     // hand the guest uninitialised audio. Zero samples is the honest answer, and it also stops the
+     // caller's drain loop, because progress_count is left alone.
++    //
++    // The size query is a separate case and deliberately not folded into either branch above. It has
++    // to report the frame length, because that is what lets a caller size a buffer before asking for
++    // the frame; but it consumes no input and hands out no PCM, so it must not count as progress. It
++    // used to bump progress_count through the shared condition, which let PartlyDecode's sizing call
++    // satisfy the drain loop's "did anything happen" test on its own.
+     uint32_t samples = 0;
+-    if (!data || fits_output_capacity(produced)) {
+-        if (data)
+-            memcpy(data, result.data(), produced);
++    if (!data) {
++        samples = static_cast<uint32_t>(info->frameSamples);
++    } else if (fits_output_capacity(produced)) {
++        memcpy(data, result.data(), produced);
+         samples = static_cast<uint32_t>(info->frameSamples);
+         progress_count++;
+     }
+diff --git a/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp b/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
+index d9b20907..e4dc90fe 100644
+--- a/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
++++ b/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
+@@ -436,8 +436,18 @@ static int decode_audio_frames(EmuEnvState &emuenv, const char *export_name, Sce
+             // whose output has nowhere to go, which is precisely how the backlog was created; for a
+             // decoder that reports frame_samples == 0 the whole-frame guard below cannot catch this on
+             // its own.
++            //
++            // Continue rather than break: filling this frame's budget is not a reason to abandon the
++            // rest of the call. sceAudiodecDecodeNFrames(nb_frames) has nb_frames separate slots, and a
++            // backlog that exactly fills one of them leaves the others untouched. Breaking here returned
++            // success having written one slot and consumed no ES, so the guest saw a short decode that
++            // it had no way to tell from a complete one. Advancing to the next slot lets that one be
++            // filled instead, and the frame bound of the loop ends the call once they run out.
++            //
++            // This is not the same as a drain that made no progress, which still ends the call: there
++            // the decoder has nothing further to place in any slot, so continuing would only spin.
+             if (ctrl->pcm_size_given - frame_start >= ctrl->pcm_size_max)
+-                break;
++                continue;
+         }
+ 
+         // Stop unless the room left can hold one whole frame of this decoder.
+@@ -632,8 +642,18 @@ EXPORT(int, sceAudiodecPartlyDecode, SceAudiodecCtrl *ctrl, SceUInt32 samples_of
+ 
+     // this function is only called by libatrac
+     const auto state = emuenv.kernel.obj_store.get<AudiodecState>();
++    //
++    // This used to be a STUBBED, which is an immediately-invoked lambda whose return only leaves
++    // the lambda -- the function carried on with a handle that is not ATRAC9. That is not merely a
++    // logging inaccuracy here. Everything below assumes an ATRAC9 decoder: the scratch buffer is
++    // sized from a size query that reports just the upcoming frame, and the receive that follows is
++    // given unlimited capacity. ATRAC9 cannot hold part of a frame back, so those two agree. The AAC
++    // decoder can, so its write may also include PCM queued by an earlier bounded decode and run
++    // past a vector sized only for the new frame. Rejecting the handle outright keeps the entry
++    // point's contract instead of relying on every decoder matching ATRAC9's no-backlog behaviour.
+     if (!state->codecs[SCE_AUDIODEC_TYPE_AT9].contains(ctrl->handle)) {
+-        STUBBED("Call to sceAudiodecPartlyDecode with a codec other than Atrac9, report it to the devs");
++        LOG_ERROR("sceAudiodecPartlyDecode called with a codec other than Atrac9, report it to the devs");
++        return SCE_AUDIODEC_ERROR_INVALID_TYPE;
+     }
+ 
+     const std::shared_ptr<DecoderState> &decoder = lock_and_find(ctrl->handle, state->decoders, state->mutex);
+@@ -663,15 +683,22 @@ EXPORT(int, sceAudiodecPartlyDecode, SceAudiodecCtrl *ctrl, SceUInt32 samples_of
+     // block, so the guest budget does not apply. Clear any limit left behind by
+     // decode_audio_frames, otherwise the loop below could be handed less than it asked for.
+     //
+-    // Restored on the way out, not left at UINT32_MAX: decode_audio_frames() sets this per call and
+-    // expects to own it for the duration of its own borrow. A sibling guard keeps that honest even
+-    // if this function returns early.
++    // Cleared to a concrete span rather than to UINT32_MAX. "Unlimited" was wrong for a decoder that
++    // can hold part of a frame back: the size query reports only the upcoming frame, the vector is
++    // resized to exactly that, and an unlimited receive is then free to add PCM still queued from an
++    // earlier call on top of it. Each round now sets the limit to the span it just allocated, which
++    // is what the decoder must not write past. For ATRAC9 the two agree -- its size query is its whole
++    // frame -- so this costs nothing on the path this entry point actually serves.
++    //
++    // Restored on the way out, not left behind: decode_audio_frames() sets this per call and expects
++    // to own it for the duration of its own borrow. A sibling guard keeps that honest even if this
++    // function returns early.
+     class CapacityRestore {
+     public:
+         explicit CapacityRestore(DecoderState &decoder)
+             : decoder(decoder)
+             , saved(decoder.output_capacity) {
+-            decoder.output_capacity = UINT32_MAX;
++            decoder.output_capacity = 0;
+         }
+         ~CapacityRestore() { decoder.output_capacity = saved; }
+         CapacityRestore(const CapacityRestore &) = delete;
+@@ -700,6 +727,9 @@ EXPORT(int, sceAudiodecPartlyDecode, SceAudiodecCtrl *ctrl, SceUInt32 samples_of
+         ctrl->pcm_size_given += pcm_size_given;
+         const uint32_t old_size = temp_storage.size();
+         temp_storage.resize(old_size + pcm_size_given);
++        // Bound the write to the span just allocated above. The size query is what temp_storage was
++        // grown by, so anything the decoder writes beyond it would leave the vector.
++        decoder->output_capacity = pcm_size_given;
+         decoder->receive(temp_storage.data() + old_size, &size);
+     }
+ 

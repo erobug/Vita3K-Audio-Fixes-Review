@@ -1,7 +1,7 @@
 From a8f7b97257f4723319ba308197f7f2ec206108c1 Mon Sep 17 00:00:00 2001
 From: vita3k-fix <fix@local>
 Date: Wed, 9 Dec 2026 16:07:37 +0800
-Subject: [PATCH 11/26] ngs: close the eight lifecycle gaps found in review
+Subject: [PATCH 11/27] ngs: close the eight lifecycle gaps found in review
 
 Review on the upstream PR found eight issues in the NGS work. All eight held up when
 checked against the code; four of them were introduced by earlier rounds of this same
