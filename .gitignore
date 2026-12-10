@@ -10,7 +10,8 @@
 tests/av*.dll
 
 # Local compiler wrapper and its log, not part of the suite.
-tests/_bld.*
-tests/_runall.*
-tests/_b3.*
-tests/_b2.*
+# Throwaway probe scripts and their logs are named with a leading underscore.
+# One wildcard, so a newly invented probe name cannot slip into a commit again --
+# that has happened three times now (probe .bat/.log pairs committed by accident).
+tests/_*
+!tests/_*_test*

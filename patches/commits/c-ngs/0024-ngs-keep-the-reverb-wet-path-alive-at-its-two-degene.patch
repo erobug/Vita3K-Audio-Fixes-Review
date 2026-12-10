@@ -1,7 +1,7 @@
 From 791e7a6e73987529e9c2b174792e64fba81c7ba1 Mon Sep 17 00:00:00 2001
 From: erobug <289409326@qq.com>
 Date: Thu, 10 Dec 2026 06:52:53 +0800
-Subject: [PATCH 24/29] ngs: keep the reverb wet path alive at its two
+Subject: [PATCH 24/30] ngs: keep the reverb wet path alive at its two
  degenerate endpoints
 
 Two endpoints of the reverb produced broken output.

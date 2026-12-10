@@ -4,7 +4,7 @@ Standalone checks for behaviour that cannot be reached from a running game. Seve
 that assert, and three probes. No dependency on the emulator build (only `ffmpeg_probe.c` and
 `mp3_frame_size_test.cpp` link FFmpeg).
 
-**312 assertions in total, all passing as of the R24 round.** The three probes -- `ffmpeg_probe.c`,
+**328 assertions in total, all passing as of the R26 round.** The three probes -- `ffmpeg_probe.c`,
 `probe_tail_energy.c`, `probe_pole_corner.c` -- print measurements and assert nothing, so they are
 excluded from that count. The number is the measured `[PASS]` line count from running the binaries,
 not a count of call sites in the source.

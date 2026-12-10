@@ -1,7 +1,7 @@
 From b412afb1cdfd31fbe09c9298f105dc711208bb8e Mon Sep 17 00:00:00 2001
 From: erobug <289409326@qq.com>
 Date: Thu, 10 Dec 2026 12:21:47 +0800
-Subject: [PATCH 28/29] ngs: compute the rack patch term in 64 bits and guard
+Subject: [PATCH 28/30] ngs: compute the rack patch term in 64 bits and guard
  two more reverb fields
 
 A review of the round-two fixes found two things the nine findings missed.

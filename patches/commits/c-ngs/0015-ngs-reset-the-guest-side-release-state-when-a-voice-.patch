@@ -1,7 +1,7 @@
 From 419e91c68801c5cb6c1ca5de54c3f55816912920 Mon Sep 17 00:00:00 2001
 From: vita3k-fix <fix@local>
 Date: Thu, 10 Dec 2026 00:22:53 +0800
-Subject: [PATCH 15/29] ngs: reset the guest-side release state when a voice
+Subject: [PATCH 15/30] ngs: reset the guest-side release state when a voice
  starts playing again
 
 A voice keyed off and then stopped before its release ramp finished left nReleasing at 1 in
