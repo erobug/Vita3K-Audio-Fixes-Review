@@ -1,0 +1,119 @@
+R29 构建汇总 —— 第八轮 CodeRabbit 意见（#4576 六条 / #4577 五条）
+========================================================================
+
+本轮两条线的意见都来自**首次落在真实 head 上**的复审：
+  #4576 commit_id = d0be3775 = C 线当时 head
+  #4577 commit_id = 854a38a6 = A 线当时 head
+此前每一轮的目标 head 都已过时，所以这十一处都是真问题，不是回声。
+
+----------------------------------------------------------------------
+一、构建
+
+三次全量 clean Release，全部 BUILD_EXIT=0，零编译错误。
+
+  pr-a-aac  4559-0d885b0e-erobug/pr-a-aac   SHA8 4F641B54
+  pr-c-ngs  4586-417aeb6d-erobug/pr-c-ngs   SHA8 F0E27B42
+  r29ac     4596-9537181d-erobug/r29ac      SHA8 9B5E9615   (A+C merge)
+
+成功标志：512 targets，无 error C####，BUILD_EXIT=0。
+
+计数关系自检：
+  4596 (A+C) - 4586 (C) = 10 = 9 (A 提交) + 1 (merge commit)
+  4586 (C)  - 4559 (A) 由各自父提交决定，不作为交叉验证
+
+----------------------------------------------------------------------
+二、交付包
+
+三个都是首次全新目录，从 build\ci-windows-msvc\bin\Release 直接打包，
+不基于任何旧包。138 文件 / 96 MB 是全量包的不变量。
+
+  Vita3K_R29_A_4F641B54    138 文件   96,570,301 B
+  Vita3K_R29_C_F0E27B42    138 文件   96,636,861 B
+  Vita3K_R29_AC_9B5E9615   138 文件   96,647,101 B
+
+config.yml / gui-configs / cache / shaderlog / texturelog / vita3k.log
+均由程序首次启动时生成，不属于发布产物，打包脚本会显式剔除。
+
+----------------------------------------------------------------------
+三、A 线（#4577）五条意见及处置
+
+1) aac.cpp:58 —— 初始 swr 建失败只 LOG_WARN，创建仍返回成功
+   处置：基类加 virtual bool is_usable()（默认 true），AAC 覆写为
+   !resampler_broken && swr != nullptr；create_decoder 的 AAC 分支在
+   注册 handle 前检查，失败则 erase 并返回 SCE_AUDIODEC_ERROR_API_FAIL。
+   同时 configure_resampler 成功时清 resampler_broken，否则一次失败会
+   永久拒绝一个本可恢复的 decoder。
+
+2) SceAudiodecUser.cpp:433 —— backlog 排空后槽满即 break，其余槽不填
+   处置：排空成功后不再 break 而是 continue，让下一个槽有机会被填；
+   是否发送由下方统一的帧容量门槛决定。外层循环受 nb_frames 约束，
+   continue 不会空转。
+
+3) SceAudiodecUser.cpp:490 —— 门槛比整槽而非当前帧余量
+   处置：改为
+     (ctrl->pcm_size_max - (ctrl->pcm_size_given - frame_start)) < bytes_per_sample
+   pcm_size_max 是「每帧上限」，所有容量判断都必须以 frame_start 为基准。
+
+4) SceAudiodecUser.cpp:654 —— state->codecs 无锁读，与 DeleteDecoder 竞争
+   处置：改为在 state->mutex 下 lock_and_find 解析 handle，再从 decoder
+   取类型。锁序仍是 map mutex 先、decoder mutex 后，且不嵌套。
+
+5) SceAudiodecUser.cpp:656 —— InitLibrary 清 handle 集合，活 decoder 被误拒
+   处置：把 codec 类型写进 DecoderState::codec_type（创建时一次性赋值，
+   终生不变），PartlyDecode 不再依赖会被复位的集合。
+
+A 线产出：9 个提交，6 文件，1308 行补丁。
+
+----------------------------------------------------------------------
+四、C 线（#4576）六条意见及处置
+
+1) envelope.cpp:321 —— 释放中改 uReleaseMsecs 会让声音变响
+   处置：release_last_total_ms 记录基线，时长变更时把已走样数换算成
+   覆盖比例再按新时长还原，保证换点连续；两处释放起点都重置该基线。
+
+2) ngs.cpp:390 —— deque_insert 拿退役 patch 的残留地址排序
+   处置：patch 遍历加 if (!patch.get(mem)->is_active()) continue;
+   与 resort_to_respect_dependencies 的判据对齐。
+
+3) ngs.cpp:969 —— 尺寸溢出返回 UINT32_MAX 却报成功
+   处置：两处溢出守卫改为返回 0（没有任何 rack 需要 0 字节），
+   导出层把 0 翻译成 SCE_NGS_ERROR_PARAM_OUT_OF_RANGE。
+
+4) scheduler.cpp:308 —— 暂停语音的最后一个释放块仍被送达
+   处置：block_is_muted 在任何会改动 is_paused 的清理之前定下来，
+   送达守卫读它；无释放负责人兜底同样置位。链路照常运行，
+   只丢弃送达。
+
+5) SceNgs.cpp:1226（Outside diff）—— VoiceInit 复位留下残留释放
+   处置：新增 VoiceScheduler::cancel_pending_release，仅在 FINALIZING
+   时生效，清 is_keyed_off / is_releasing、deque_voice、清 is_paused；
+   导出层在写 AVAILABLE 之前调用（需看到 FINALIZING）。
+
+6) scheduler.cpp:277（Unverified）—— key-off 找不到释放负责人时丢弃产物
+   处置：与第 4 条同一处，block_is_muted 已覆盖该兜底路径。
+
+C 线产出：5 个新提交（原 31 → 36），6 文件，4748 行补丁。
+
+----------------------------------------------------------------------
+五、本轮的两条经验
+
+1) 「Actionable comments」计数必须与 inline 评论数核对。
+   #4576 只读 /comments 看到 4 条，实际 6 条：第 5 条在 reviews[].body
+   的 Outside diff 分组里，第 6 条在 Unverified 分组里。
+   内联数 ≠ 意见数时，必须读 reviews[].body。
+
+2) 修复本身引入的新代码会成为下一轮的主要审阅对象。
+   A#4 和 A#5 审的正是上一轮刚加的 PartlyDecode 类型检查。
+   新增任何「读取外部状态」的代码，都要当场问：
+   这个状态归谁、要不要锁、会不会被复位。
+
+----------------------------------------------------------------------
+六、预审结论
+
+两条线均通过：
+  - clang-format 全部 OK（ColumnLimit: 0，逐文件 --dry-run --Werror）
+  - 全量 clean Release 构建 BUILD_EXIT=0
+  - 与已验证工作区逐字节 diff 一致（scheduler.cpp / SceNgs.cpp / ngs.cpp）
+  - A 与 C 文件零重叠，可独立提交
+
+依流程「预审无问题才 PR」，可以推送。

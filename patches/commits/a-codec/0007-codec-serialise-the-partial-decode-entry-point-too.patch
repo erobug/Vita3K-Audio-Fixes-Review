@@ -1,7 +1,7 @@
 From 30056a5199bcdc0b034876aff7fad6bf75df947b Mon Sep 17 00:00:00 2001
 From: erobug <erobug@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 07:15:19 +0800
-Subject: [PATCH 7/8] codec: serialise the partial-decode entry point too
+Subject: [PATCH 7/9] codec: serialise the partial-decode entry point too
 
 sceAudiodecPartlyDecode() was the one path that reached a decoder without
 codec_mutex. The previous commit made the lock cover decode_audio_frames() and
@@ -86,3 +86,6 @@ index a36cb6f3..d9b20907 100644
      std::vector<uint8_t> temp_storage;
      temp_storage.reserve((samples_offset + samples_to_decode) * bytes_per_sample);
  
+-- 
+2.56.0.windows.4.niugit
+

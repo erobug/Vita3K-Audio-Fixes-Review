@@ -1,7 +1,7 @@
 From 854a38a6e3340219fd35f394d8336ced67911290 Mon Sep 17 00:00:00 2001
 From: erobug <289409326@qq.com>
 Date: Thu, 10 Dec 2026 08:54:06 +0800
-Subject: [PATCH 8/8] codec: reject non-ATRAC9 in PartlyDecode, and fix three
+Subject: [PATCH 8/9] codec: reject non-ATRAC9 in PartlyDecode, and fix three
  accounting slips
 
 Four findings from the review of 30056a51, all of them real once checked
@@ -170,3 +170,6 @@ index d9b20907..e4dc90fe 100644
          decoder->receive(temp_storage.data() + old_size, &size);
      }
  
+-- 
+2.56.0.windows.4.niugit
+

@@ -1,7 +1,7 @@
 From d6466962065f7700c32677d16b625a0feb5139cf Mon Sep 17 00:00:00 2001
 From: erobug <289409326@qq.com>
 Date: Thu, 10 Dec 2026 06:52:08 +0800
-Subject: [PATCH 20/31] ngs: wait for the scheduler to go idle before releasing
+Subject: [PATCH 20/36] ngs: wait for the scheduler to go idle before releasing
  a rack
 
 sceNgsRackRelease took the scheduler mutex, saw is_updating, and then did a bare
@@ -94,3 +94,6 @@ index dca2485c..e12f105e 100644
              for (auto &patches : *table) {
                  for (auto &patch : patches) {
                      if (patch) {
+-- 
+2.56.0.windows.4.niugit
+

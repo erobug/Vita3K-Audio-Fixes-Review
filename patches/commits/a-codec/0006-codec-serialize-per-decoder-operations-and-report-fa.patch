@@ -1,7 +1,7 @@
 From 6dc5c896124d75ec14e9fe7827995f5586cb7f86 Mon Sep 17 00:00:00 2001
 From: erobug <289409326@qq.com>
 Date: Thu, 10 Dec 2026 06:15:58 +0800
-Subject: [PATCH 6/8] codec: serialize per-decoder operations and report failed
+Subject: [PATCH 6/9] codec: serialize per-decoder operations and report failed
  clears
 
 The four remaining review points on the audio decoder path.
@@ -432,3 +432,6 @@ index bdf78a9f..a36cb6f3 100644
      }
  
      // output_capacity is restored by capacity_guard, including on the early return above.
+-- 
+2.56.0.windows.4.niugit
+

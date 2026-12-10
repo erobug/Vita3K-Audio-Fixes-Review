@@ -1,7 +1,7 @@
 From 07eb7155c1633f722b9e068744d89787e00cb496 Mon Sep 17 00:00:00 2001
 From: vita3k-fix <fix@local>
 Date: Wed, 9 Dec 2026 23:39:15 +0800
-Subject: [PATCH 14/31] ngs: clamp the envelope point index before use, and
+Subject: [PATCH 14/36] ngs: clamp the envelope point index before use, and
  reset release state per playback
 
 Two findings from the R15 pre-review, both of which could silence a voice.
@@ -120,3 +120,6 @@ index fc7bc7c9..b087315e 100644
      const float ms_per_sample = 1000.0f / static_cast<float>(sample_rate);
  
      bool release_done = false;
+-- 
+2.56.0.windows.4.niugit
+

@@ -129,3 +129,87 @@ Username for 'https://github.com':
 
 **教训**：仓库里出现 `CON`/`PRN`/`AUX`/`NUL`/`COM1`/`LPT1` 这类名字时，不要用 shell 去读它，
 一律用 `\\?\` 扩展路径；排查脚本里也不要对未知文件直接 `cat`/`head`。
+
+---
+
+## 第七轮（#4576 @ `d0be3775`）：第一次「审的就是当前 head」
+
+前面所有轮次审的都是旧 head，这一轮不同。**12-10 19:07 的 review，`commit_id` 正是
+`d0be3775`，即当时的当前 head**（该 head 提交于 18:12）。按本文件第 1 节的判据，
+这是第一次「意见真的落在现有代码上」的轮次，4 条 inline 全部有效。
+
+### 分组陷阱：`Outside diff` 又是一组
+
+`/comments` 接口只返回 inline 评论，共 4 条。但 review 正文里还有一个
+**`Outside diff` 分组**，装了第 5 条（`VoiceInit` 复位未清 release），以及 1 条
+标了 **Unverified** 的附加意见。**按 `pull_request_review_id` 过滤 `/comments` 会漏掉它们。**
+
+判据：`len(/comments 中本轮条数) != review 正文里 `Actionable comments` 的计数` 时，
+说明还有 outside-diff / unverified 分组，必须去读 `reviews[].body`。
+
+### 本轮 6 条与处理
+
+| # | 位置 | 意见 | 判定 | 处理 |
+|---|---|---|---|---|
+| 1 | `envelope.cpp:321` | 时长变更时增益跳变 | **成立** | 记录 `release_last_total_ms`，按**已覆盖比例**重设基线；两处 release 起点复位该字段 |
+| 2 | `ngs.cpp:390` | `deque_insert` 用已退役 patch 的残留地址排序 | **成立** | 与 `resort_to_respect_dependencies` 对齐，加 `is_active()` 跳过 |
+| 3 | `ngs.cpp:969` | 尺寸溢出返回 `UINT32_MAX` 且 `return 0` 成功 | **成立** | 改返回 `0` 作哨兵，导出层转 `SCE_NGS_ERROR_PARAM_OUT_OF_RANGE` |
+| 4 | `scheduler.cpp:308` | `stop()` 清 `is_paused` 后仍投递最后一格 | **成立** | 在清理**之前**快照 `block_is_muted` |
+| 5 | `SceNgs.cpp:1226`（outside diff） | `VoiceInit(BASE)` 复位未清 release 与队列 | **成立** | 新增 `VoiceScheduler::cancel_pending_release()`，导出层在写 AVAILABLE **之前**调用 |
+| 6 | `scheduler.cpp:277`（Unverified） | 无 release owner 兜底仍投递 PCM | **成立** | 兜底里把 `block_is_muted` 置真；与第 4 条合并为一次决定 |
+
+### 教训
+
+- **「残余文件」不一定是多余的文件**，也可能是一个不在 inline 列表里的**分组**。
+  这一轮 PR 的 23 个文件全是 `ngs/` + `SceNgsUser/`，没有任何杂物；所谓「残余」
+  指的是 review 正文的 `Outside diff` 段。
+- 第 3 条值得单独记：原实现「饱和到 `UINT32_MAX` 并返回成功」比直接失败更糟 ——
+  调用方拿到一个永远分配不出来的尺寸，却无法与真实尺寸区分。**哨兵 0 + 显式错误码**
+  是唯一诚实的形式。
+- 第 5 条暴露出一个模式：**复位 API 只改 state 字段，却让调度器持有的 flag 和队列项活着**。
+  修法不是散在导出层逐字段清，而是把「谁拥有这三样东西」交回调度器 ——
+  与前面几轮反复出现的「状态按契约更新」是同一个根因。
+
+---
+
+## 第八轮（#4577 @ `854a38a6`）：A 线的同代意见
+
+`commit_id == 854a38a6 == A 线当前 head`，5 条全部落在现有代码上，全部成立。
+
+| # | 位置 | 意见 | 根因族 |
+|---|---|---|---|
+| 1 | `aac.cpp:58` | 初始 swr 建失败只 `LOG_WARN`，创建仍返回成功 | **(a) 说成功却没做** |
+| 2 | `SceAudiodecUser.cpp:433` | 排空后槽满就 `break`，剩余槽不填 | **(a)** |
+| 3 | `SceAudiodecUser.cpp:490` | 门槛比整槽而非**当前帧余量**，包被消费掉 | **(c) 用错量纲** |
+| 4 | `SceAudiodecUser.cpp:654` | `state->codecs` 无锁读，与 `DeleteDecoder` 竞争 | **(d) 生命周期竞态** |
+| 5 | `SceAudiodecUser.cpp:656` | `InitLibrary` 清 handle 集合，活 decoder 被误拒 | **(b) 状态不属于该所有权层** |
+
+### 与 C 线 6 条是同一组根因
+
+把两轮 11 条并起来看，只有 4 个根因，没有第 5 个：
+
+| 根因 | C 线（#4576） | A 线（#4577） |
+|---|---|---|
+| **(a) 返回成功但什么也没做** | #3 溢出返回 `UINT32_MAX` 还 `return 0` | #1 建失败仍注册；#2 空槽就退出 |
+| **(b) 状态没有按契约归属到正确的所有者** | #1 增益分母可被中途改写；#5 复位只改 state 字段 | #5 类型存在会被清空的集合里 |
+| **(c) 边界/量纲校验用错参照** | #2 用退役 patch 的残留地址排序 | #3 比整个槽而非当前帧余量 |
+| **(d) 生命周期竞态** | #4 `stop()` 清了标志之后才读 | #4 无锁读 handle 集合 |
+
+### 两条特别值得记的
+
+**A#3 与 A#2 是同一个量纲错误的两个面。** `pcm_size_max` 是**每帧**上限，
+但代码里同时存在三个可比的量：整槽 `pcm_size_max`、当前帧已用 `pcm_size_given - frame_start`、
+以及单样本 `bytes_per_sample`。A#3 拿第一个和第三个比，A#2 的 `continue` 条件拿第二个和第一个比。
+**只要出现「上限」和「计数」两个变量，就必须明确写清谁相对谁**，否则下一个人一定会再次搞混。
+
+**A#5 是「把身份信息存在会被清理的容器里」的典型。** `state->codecs` 是
+`InitLibrary` 的复位对象，`state->decoders` 才是 decoder 的生命周期容器。
+把 `codec_type` 存进前者，等于让一个「初始化」操作杀掉所有活 decoder 的类型身份。
+修法是把类型写进 decoder 自身 —— 与 C#5「把 flag/队列交回调度器」是同一种做法：
+**元数据跟着它的主体走，不跟着可被重置的索引走。**
+
+### 一条方法论
+
+A#4 和 A#5 是 CodeRabbit 在审**我上一轮加的那段代码**（`PartlyDecode` 的硬类型检查）。
+这说明：**修复引入的新代码会成为下一轮的主要审阅对象**，所以新增的每个「读取外部状态」
+都必须当场问一遍「这个状态归谁、要不要锁、会不会被复位」。

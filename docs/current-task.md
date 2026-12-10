@@ -1,5 +1,51 @@
 # 本次任务说明
 
+
+## R29（当前）——第八轮意见已修完，待推送
+
+本轮两条线的 CodeRabbit 意见都是**第一次真正落在当前 head 上**：
+
+| PR | 复审 commit_id | 当时 head | 判定 | 意见数 |
+|---|---|---|---|---|
+| #4576 (C) | `d0be3775` | `d0be3775` | **新鲜** | 6 |
+| #4577 (A) | `854a38a6` | `854a38a6` | **新鲜** | 5 |
+
+此前每一轮的目标 head（`001452b4`、`02b4ce00`、`85f919be`、`30056a51`、
+`72bd557a`、`419e91c6`、`d524d5c2`）都已过时，所以那些是回声；这十一处不是。
+
+### 修完后的状态
+
+| | 分支 | 新 head | 提交数 | 版本串 | SHA8 | 构建 |
+|---|---|---|---|---|---|---|
+| A | `pr-a-aac` | `0d885b0e` | 9 | `4559-0d885b0e` | `4F641B54` | `BUILD_EXIT=0` |
+| C | `pr-c-ngs` | `417aeb6d` | 36 | `4586-417aeb6d` | `F0E27B42` | `BUILD_EXIT=0` |
+| A+C | `r29ac` | `9537181d` | merge | `4596-9537181d` | `9B5E9615` | `BUILD_EXIT=0` |
+
+计数自检：`4596 - 4586 = 10 = 9 (A) + 1 (merge)`，与 `git rev-list --count pr-c-ngs..r29ac` 一致。
+
+### 三个测试包（桌面）
+
+| 目录 | 文件数 | 字节 |
+|---|---:|---:|
+| `Vita3K_R29_A_4F641B54` | 138 | 96,570,301 |
+| `Vita3K_R29_C_F0E27B42` | 138 | 96,636,861 |
+| `Vita3K_R29_AC_9B5E9615` | 138 | 96,647,101 |
+
+138 文件是全量包的不变量；`config.yml` / `gui-configs` / `cache` / `shaderlog` /
+`texturelog` / `vita3k.log` 都由程序首次启动生成，打包脚本显式剔除。
+
+### 本轮重点
+
+- **#4576 的第 5 条在 `reviews[].body` 的 `Outside diff` 分组里**，第 6 条在 Unverified 分组。
+  只读 `/comments` 会漏掉两条 —— 内联数与该复审 body 的 Actionable 计数不一致时，必须读 body。
+- **修复引入的新代码会成为下一轮的主要审阅对象**：A#4 和 A#5 审的正是上一轮刚加的
+  `PartlyDecode` 类型检查。
+- 两条线文件零重叠（A 在 `codec/` + `SceAudiodec/`，C 在 `ngs/` + `SceNgsUser/`），可独立提交。
+
+详见 `docs/build-logs/R29_build_summary.txt` 与 `docs/coderabbit-timeline.md` 第八轮。
+
+---
+
 **任务：** 向 Vita3K 提交两个独立 PR，修复 NGS 音频启动崩溃与 AAC 语音半速问题
 **基线：** `upstream/master` @ `f58ed333`（两个分支都基于它，已于 2026-12-09 15:17 rebase 对齐）
 **状态：** **已推送上游，等新一轮 CodeRabbit 意见。**

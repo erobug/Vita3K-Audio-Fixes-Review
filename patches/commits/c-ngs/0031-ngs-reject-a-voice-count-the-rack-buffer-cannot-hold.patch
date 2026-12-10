@@ -1,7 +1,7 @@
 From d0be37750827412dd9b01994c092f0538a200073 Mon Sep 17 00:00:00 2001
 From: erobug <289409326@qq.com>
 Date: Thu, 10 Dec 2026 15:10:57 +0800
-Subject: [PATCH 31/31] ngs: reject a voice count the rack buffer cannot hold
+Subject: [PATCH 31/36] ngs: reject a voice count the rack buffer cannot hold
 
 sceNgsRackInit() validates its pointers and then hands description->voice_count
 straight to init_rack(), which does:
@@ -121,3 +121,6 @@ index e682b45e..c95bee0a 100644
      //
      // Grouping the Voices together fixes it without touching the allocator: sizeof(T) is always a
      // multiple of alignof(T), and both Rack and Voice have alignof == 8, so consecutive Voice offsets
+-- 
+2.56.0.windows.4.niugit
+
