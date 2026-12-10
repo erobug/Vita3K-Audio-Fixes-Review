@@ -1,7 +1,7 @@
 From e7a24d696b158491afe4d746fd1e6bb91d397cb9 Mon Sep 17 00:00:00 2001
 From: vita3k-fix <fix@local>
 Date: Thu, 10 Dec 2026 02:13:06 +0800
-Subject: [PATCH 17/36] ngs: validate rack and system state across every wait
+Subject: [PATCH 17/37] ngs: validate rack and system state across every wait
  and deferred release
 
 Four places where a wait or a queued operation outlived the check that preceded it.

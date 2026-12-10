@@ -1001,7 +1001,7 @@ index de115924..84c16267 100644
  
      if (!data) {
 diff --git a/vita3k/ngs/include/ngs/modules/envelope.h b/vita3k/ngs/include/ngs/modules/envelope.h
-index b78e5fd7..d7843ffe 100644
+index b78e5fd7..3a6e454e 100644
 --- a/vita3k/ngs/include/ngs/modules/envelope.h
 +++ b/vita3k/ngs/include/ngs/modules/envelope.h
 @@ -53,11 +53,88 @@ struct SceNgsEnvelopeStates {
@@ -1054,7 +1054,7 @@ index b78e5fd7..d7843ffe 100644
 +    /// Holding the denominator fixed for the stretch the ramp is already crossing keeps the gain
 +    /// monotonic. A negative sentinel means "no duration recorded yet"; the first released sample
 +    /// always stores whatever the guest last wrote, so a ramp begins against the right total.
-+    int32_t release_last_total_ms = -1;
++    int64_t release_last_total_ms = -1;
 +};
 +
  struct EnvelopeModule : public Module {
@@ -1799,7 +1799,7 @@ index 6dbde123..d42f9b3b 100644
              LOG_WARN_ONCE("Game is using unimplemented distortion audio module");
          }
 diff --git a/vita3k/ngs/src/modules/envelope.cpp b/vita3k/ngs/src/modules/envelope.cpp
-index 2a3bd20e..6b952d48 100644
+index 2a3bd20e..28f1a3ec 100644
 --- a/vita3k/ngs/src/modules/envelope.cpp
 +++ b/vita3k/ngs/src/modules/envelope.cpp
 @@ -1,4 +1,3 @@
@@ -2134,9 +2134,9 @@ index 2a3bd20e..6b952d48 100644
 +                // was on the changeover sample and lets it keep falling at the new rate. Fraction
 +                // covered is the thing to preserve rather than elapsed samples, because the duration
 +                // is what defines how many samples the ramp is long.
-+                const int32_t total_ms = params->uReleaseMsecs;
++                const int64_t total_ms = static_cast<int64_t>(params->uReleaseMsecs);
 +                if (logical->release_last_total_ms != total_ms) {
-+                    const int32_t previous_ms = logical->release_last_total_ms;
++                    const int64_t previous_ms = logical->release_last_total_ms;
 +                    if (previous_ms > 0 && total_ms > 0) {
 +                        const double previous_total = static_cast<double>(previous_ms) * sample_rate / 1000.0;
 +                        const double covered = (previous_total > 0.0)
@@ -4345,7 +4345,7 @@ index fff20070..3b2d3517 100644
      }
  
 diff --git a/vita3k/ngs/src/scheduler.cpp b/vita3k/ngs/src/scheduler.cpp
-index 499fb81f..f589c680 100644
+index 499fb81f..ed355215 100644
 --- a/vita3k/ngs/src/scheduler.cpp
 +++ b/vita3k/ngs/src/scheduler.cpp
 @@ -22,6 +22,8 @@
@@ -4536,7 +4536,7 @@ index 499fb81f..f589c680 100644
      is_updating = true;
  
      // make a copy of the queue, this way we have no issue if it is modified in a callback
-@@ -144,21 +244,95 @@ void VoiceScheduler::update(KernelState &kern, const MemState &mem, const SceUID
+@@ -144,21 +244,115 @@ void VoiceScheduler::update(KernelState &kern, const MemState &mem, const SceUID
  
      for (ngs::Voice *voice : queue_copy) {
          // Modify the state, in peace....
@@ -4551,6 +4551,18 @@ index 499fb81f..f589c680 100644
 +        // process() signature for no behavioural gain.
 +        const std::shared_ptr<std::mutex> voice_mutex_owner = voice->mutex();
 +        std::unique_lock<std::mutex> voice_lock(*voice_mutex_owner);
++
++        // A callback in an earlier iteration can release this voice before this iteration reaches it.
++        // sceNgsVoiceInit takes it out of the queue and clears is_paused, but queue_copy still holds
++        // the pointer, so the loop used to go on and deliver a block for a voice the guest had already
++        // handed back -- on whatever samples the reset left behind.
++        //
++        // Asked under the voice lock because the release happened there. A voice that a later Play
++        // restarted is ACTIVE again and must still run, so only the states that cannot produce output
++        // any more are skipped.
++        if (voice->state != VOICE_STATE_ACTIVE && voice->state != VOICE_STATE_FINALIZING)
++            continue;
++
          memset(voice->products, 0, sizeof(voice->products));
  
 -        const bool keyed_off = voice->state == VOICE_STATE_FINALIZING;
@@ -4630,8 +4642,16 @@ index 499fb81f..f589c680 100644
 +        //
 +        // The chain itself must still run in both cases: the envelope needs products[0].data to advance
 +        // the ramp, and the finished callback has to fire. Only delivery is suppressed.
++        //
++        // The third is an abandoned release, and it is decided without asking whether the chain
++        // already reported completion. A player can publish its last partial block and report
++        // completion on the same call, so `finished` being true says nothing about whether anything
++        // advanced the ramp. Gating the mute on it let an unpaused voice with a bypassed envelope
++        // deliver ordinary PCM after key-off. What separates this case from normal playback is
++        // `release_owned`, not `finished`: a voice still ACTIVE when its player completes is not in
++        // FINALIZING at all, and a release an envelope can advance leaves release_owned true.
 +        bool block_is_muted = voice->is_paused;
-+        if (voice->state == VOICE_STATE_FINALIZING && voice->is_releasing && !finished && !release_owned) {
++        if (voice->state == VOICE_STATE_FINALIZING && voice->is_releasing && !release_owned) {
 +            voice->is_releasing = false;
 +            finished = true;
 +            // Nothing advanced the release, so anything this pass published is unrelated to it.
@@ -4641,7 +4661,7 @@ index 499fb81f..f589c680 100644
          if (finished) {
              voice->is_keyed_off = true;
              voice->transition(mem, VOICE_STATE_FINALIZING);
-@@ -174,9 +348,19 @@ void VoiceScheduler::update(KernelState &kern, const MemState &mem, const SceUID
+@@ -174,9 +368,19 @@ void VoiceScheduler::update(KernelState &kern, const MemState &mem, const SceUID
              stop(mem, voice);
          }
  
@@ -4664,7 +4684,7 @@ index 499fb81f..f589c680 100644
          }
  
          voice->frame_count++;
-@@ -186,18 +370,27 @@ void VoiceScheduler::update(KernelState &kern, const MemState &mem, const SceUID
+@@ -186,18 +390,27 @@ void VoiceScheduler::update(KernelState &kern, const MemState &mem, const SceUID
          OperationPending &op = operations_pending.front();
  
          switch (op.type) {
@@ -4695,7 +4715,7 @@ index 499fb81f..f589c680 100644
  }
  
  int32_t VoiceScheduler::get_position(Voice *v) {
-@@ -216,28 +409,31 @@ bool VoiceScheduler::resort_to_respect_dependencies(const MemState &mem, Voice *
+@@ -216,28 +429,31 @@ bool VoiceScheduler::resort_to_respect_dependencies(const MemState &mem, Voice *
      }
  
      // Check all dependencies, could be optimized- @sunho suggested dfs topological sort

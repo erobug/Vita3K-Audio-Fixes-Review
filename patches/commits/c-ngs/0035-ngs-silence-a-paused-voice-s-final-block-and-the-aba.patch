@@ -1,7 +1,7 @@
 From dbb7236ce51ed7cc5fdcd0f7e78b03561bbf787f Mon Sep 17 00:00:00 2001
 From: erobug <erobug@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 19:59:15 +0800
-Subject: [PATCH 35/36] ngs: silence a paused voice's final block and the
+Subject: [PATCH 35/37] ngs: silence a paused voice's final block and the
  abandoned-release fallback
 
 Delivery used to read voice->is_paused at the point of mixing, which is
