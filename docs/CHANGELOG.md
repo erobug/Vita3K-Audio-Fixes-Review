@@ -6,6 +6,84 @@
 
 ---
 
+## R30 —— 第九轮：三处都是前一轮新写的代码（已构建，已实机通过）
+
+R30 预审阅（`Vita3K_Audio_Fixes_R30_PreReview.md`）给了三条，三条全部落在**上一轮（R29）自己引入的代码**上。这是这个项目里反复出现的规律：修复本身是下一轮的靶子。
+
+实机结果：C 单线 `4587-106d3624` 在《遥かなる時空の中で3 Ultimate》下语音与 BGM 正常。
+
+### 1. `int32_t` 截断把释放时长算成负数（确认）
+
+`envelope.cpp:339` 里我写的 `const int32_t total_ms = params->uReleaseMsecs;`。`uReleaseMsecs` 是 `SceUInt32`，任何大于 `INT32_MAX` 的时长都会截断成负数，除数变负，斜坡方向整个反过来。
+
+改成 `int64_t`，`envelope.h:102` 的 `release_last_total_ms` 同步放宽。新增的边界用例覆盖 `0x7FFFFFFF`、`0x80000000`、`0x80000001`、`0xFFFFFFFF` 四个值，各自验证分母为正、不会在第一个样本就结束、起点接近满增益、以及最终能到静音。
+
+### 2. `cancel_pending_release` 没有复查快照安全性（确认）
+
+`scheduler.cpp` 在 `voice_lock` 之后加上了状态复查：不在 `ACTIVE` 或 `FINALIZING` 的 voice 直接跳过，不再往下 `memset(voice->products, …)`。
+
+原因是更新循环走的是队列快照。`sceNgsVoiceInit` 会把 voice 从真实队列里摘掉、清掉暂停标志，但快照里那个指针还在，于是后面的迭代仍然会跑模块链、给一个 guest 已经交还的 voice 投递音频块。
+
+### 3. `!finished` 那道门是 R29 自己加的（确认）
+
+`scheduler.cpp:349` 从 `!finished && !release_owned` 收紧成只要 `!release_owned`。
+
+旧条件把「player 报告完成」当成了释放已经处理过的证据。可是 player 发布最后一块并返回 true 的那一次调用，恰好是普通 PCM 在 key-off 之后漏出去的最短路径——没有释放所有者推进斜坡，那块就该被扣住，与 player 报没报完成无关。
+
+### 验证
+
+- 构建：`R30c_build.log`，`BUILD_EXIT=0`
+- 测试：18 个套件、392 条断言，全过；`run-negative-control.bat` 在回退三处修复的副本上失败 16 条，确认新用例真的锁住了这三处
+- 打包：138 个文件、96,636,861 字节，exe `4587-106d3624`，SHA-256 `d00cb74e6c8a5cee`
+- 实机：通过
+
+### 遗留
+
+第九轮的教训是「新代码即下一轮靶子」。读每一处新写的外部状态时，三个问题：谁拥有它、要不要锁、能不能被重置。R30 这三条恰好各占一个：我引入的窄化、我加的没有复查快照的能力、我上一轮加的门。
+
+---
+
+## R29 —— 第八轮：语音卡顿的根因不在 NGS 层（已实机通过，已推送）
+
+这一轮最重要的一条与代码无关：**《Kiniro no Corda》的语音半速和卡顿，走的是
+`sceAudiodecDecode` → 游戏混音 → `sceAudioOutput` → SDL 这条路，根本不经过 NGS 的 player buffer。**
+在此之前我一直按 NGS 方向查，方向就是错的。BGM 正常而语音不正常，也正是因为两条路不同。
+
+### 1. AAC/HE-AAC 的 SBR 输出容量（确认）
+
+HE-AAC 的 SBR 把频带上翻一倍，解码出来的样本数是标称的两倍。按 AAC-LC 的容量分配，后半段会被截掉或写越界。容量按实际输出算。
+
+### 2. PCM 的 `swr_convert()` 返回长度（确认）
+
+`swr_convert()` 返回的是**每个通道**写入的样本数，不是总样本数。当成总数用，缓冲区只写一半——听感上就是音量减半、断续。
+
+### 3. MP3 帧长要按版本区分（确认）
+
+MPEG-1 Layer III 每帧 1152 个样本，MPEG-2/2.5 是 576。写死 1152 会让 MPEG-2 流每帧多算一倍。
+
+### 验证
+
+- 构建：`docs/build-logs/R29_build_summary.txt`
+- 测试：18 个套件、328 条断言
+- 打包：138 个文件
+- 实机：A+C 合并 `4596-9537181d` 语音与 BGM 正常
+
+### 遗留
+
+OGG/Vorbis 的问题记为「不是我们的 bug」——Vita3K 的 OGG 解码器是独立实现，不在这次范围内。
+
+---
+
+
+
+R28 到 R29 这一段时间里，`tests/README.md` 一直写着 336 条断言（R27 的数字），`docs/CHANGELOG.md` 的顶部停在 R28，`docs/build-logs/` 缺 `R30_build_summary.txt`，README 徽章停在「R28 verified / R29 pending」。这些是 R30 预审阅点出来的，本轮一并补齐。
+
+## 说明：R30 补齐了 R28 之前遗留的文档缺口
+
+R28 到 R29 这一段时间里，`tests/README.md` 一直写着 336 条断言（R27 的数字），`docs/CHANGELOG.md` 的顶部停在 R28，`docs/build-logs/` 缺 `R30_build_summary.txt`，README 徽章停在「R28 verified / R29 pending」。这些是 R30 预审阅点出来的，本轮一并补齐。
+
+---
+
 ## R28 —— 预审三条，以及打包一直在携带生成文件（自己发现）
 
 `Vita3K_Audio_Fixes_R27_PreReview.md`给了三条。两条是文档与实物不符，一条是我写的注释把证据说得比实际强。

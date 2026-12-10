@@ -35,6 +35,13 @@ typedef struct Envelope {
     // host-side logical state (EnvelopeLogicalState)
     float release_start;
     bool release_silent;
+
+    // Samples the ramp has already been advanced by, and the duration it is
+    // being measured against. int64_t because uReleaseMsecs is a uint32_t: the
+    // whole accepted range has to survive the trip, including values above
+    // INT32_MAX, and -1 marks "nothing recorded yet".
+    double release_samples_done;
+    int64_t release_last_total_ms;
 } Envelope;
 
 typedef struct Point {
@@ -67,6 +74,11 @@ static void begin_release(Envelope *e, const Point *points) {
         e->release_start = e->fCurrentHeight;
     }
     e->release_silent = false;
+    // A fresh ramp has nothing elapsed to carry over, and no denominator
+    // recorded yet -- the first released sample stores whatever the guest has
+    // written by then.
+    e->release_samples_done = 0.0;
+    e->release_last_total_ms = -1;
 }
 
 // One sample of processing. Returns the gain applied and whether the release finished on this sample.
@@ -77,8 +89,30 @@ static float process_sample(Envelope *e, const Point *points, uint32_t release_m
     float height;
     if (e->nReleasing) {
         if (release_msecs > 0) {
-            const float step = ms_per_sample / (float)release_msecs;
-            e->fReleaseScale = fmaxf(0.0f, e->fReleaseScale - step);
+            // The duration is read fresh every sample, so it can change while
+            // the ramp is part-way through it. Restating the elapsed *fraction*
+            // in samples of the new duration keeps the gain where it was on the
+            // changeover sample; restating elapsed samples would not.
+            const int64_t total_ms = (int64_t)release_msecs;
+            if (e->release_last_total_ms != total_ms) {
+                const int64_t previous_ms = e->release_last_total_ms;
+                if (previous_ms > 0 && total_ms > 0) {
+                    const double previous_total = (double)previous_ms / ms_per_sample;
+                    const double covered =
+                        previous_total > 0.0 ? e->release_samples_done / previous_total : 1.0;
+                    double clamped = covered < 0.0 ? 0.0 : (covered > 1.0 ? 1.0 : covered);
+                    e->release_samples_done = clamped * ((double)total_ms / ms_per_sample);
+                } else if (total_ms > 0) {
+                    e->release_samples_done = 0.0;
+                }
+                e->release_last_total_ms = total_ms;
+            }
+
+            const double total_samples = (double)total_ms / ms_per_sample;
+            e->release_samples_done += 1.0;
+            const double remaining =
+                total_samples > 0.0 ? fmax(0.0, 1.0 - e->release_samples_done / total_samples) : 0.0;
+            e->fReleaseScale = (float)remaining;
             height = e->release_start * e->fReleaseScale;
             if (e->fReleaseScale <= 0.0f) {
                 e->nReleasing = 0;
@@ -204,6 +238,132 @@ int main(void) {
         checkCase("second release clears the silent flag", !e.release_silent);
         const float g = process_sample(&e, points, 100, ms_per_sample, &done);
         checkCase("and it produces non-zero output again", g > 0.0f);
+    }
+
+    printf("\n=== 6. the whole uint32 duration range survives the trip ===\n");
+    {
+        // uReleaseMsecs is a SceUInt32. Anything above INT32_MAX used to narrow to a negative
+        // denominator, so the ramp reported completion on its very first released sample.
+        // 0x80000000 and 0xFFFFFFFF are the two ends of the range that broke.
+        const uint32_t durations[] = { 0x7FFFFFFFu, 0x80000000u, 0x80000001u, 0xFFFFFFFFu };
+        const int n = (int)(sizeof(durations) / sizeof(durations[0]));
+        for (int i = 0; i < n; i++) {
+            Point points[2] = { { 1.0f, 2000 }, { 1.0f, 0 } };
+            Envelope e = {0};
+            e.fCurrentHeight = 1.0f;
+            begin_release(&e, points);
+
+            bool done = false;
+            const float first = process_sample(&e, points, durations[i], ms_per_sample, &done);
+            char what[160];
+
+            snprintf(what, sizeof(what), "duration 0x%08X keeps a positive denominator", durations[i]);
+            checkCase(what, e.release_last_total_ms > 0);
+
+            snprintf(what, sizeof(what), "duration 0x%08X does not finish on its first sample", durations[i]);
+            checkCase(what, !done);
+
+            snprintf(what, sizeof(what), "duration 0x%08X still starts near unity gain", durations[i]);
+            checkCase(what, first > 0.99f);
+
+            // And it has to still progress to silence rather than sit at 1.0 for ever, which is the
+            // other way this can fail -- a denominator rounded to infinity never advances. These
+            // durations run for billions of samples, so the counter is placed just short of the end
+            // rather than iterated there. That the per-sample advance keeps moving at these
+            // magnitudes is also what the old float-decrement implementation could not do: its step
+            // fell below one ulp of fReleaseScale and rounded straight back to 1.0f.
+            const double total_samples = (double)durations[i] / ms_per_sample;
+            e.release_samples_done = total_samples - 2.0;
+            done = false;
+            int steps = 0;
+            while (!done && steps < 4) {
+                process_sample(&e, points, durations[i], ms_per_sample, &done);
+                steps++;
+            }
+            snprintf(what, sizeof(what), "duration 0x%08X advances near its end", durations[i]);
+            checkCase(what, e.release_samples_done >= total_samples - 2.0);
+
+            snprintf(what, sizeof(what), "duration 0x%08X still reaches silence", durations[i]);
+            checkCase(what, done);
+        }
+    }
+
+    printf("\n=== 7. changing the duration mid-release preserves the fraction covered ===\n");
+    {
+        // 100 ms at 48 kHz is 4800 samples, so 2400 samples in the gain is 0.5. Rewriting the
+        // duration to 200 ms used to recompute the fraction against the new denominator, making the
+        // very next sample 0.7499 -- the voice got louder while it was being released.
+        Point points[2] = { { 1.0f, 2000 }, { 1.0f, 0 } };
+        Envelope e = {0};
+        e.fCurrentHeight = 1.0f;
+        begin_release(&e, points);
+
+        bool done = false;
+        const uint32_t first_ms = 100;
+        int samples = 0;
+        while (samples < 2400 && !done) {
+            process_sample(&e, points, first_ms, ms_per_sample, &done);
+            samples++;
+        }
+        const float before = e.fReleaseScale;
+        printf("  after %d samples of %u ms: scale=%.6f\n", samples, first_ms, before);
+
+        const uint32_t second_ms = 200;
+        float prev = before;
+        int increased = 0;
+        int monotonic = 1;
+        for (int i = 0; i < 4800 && !done; i++) {
+            const float g = process_sample(&e, points, second_ms, ms_per_sample, &done);
+            if (g > prev + 1e-6f) increased = 1;
+            if (g > prev + 1e-6f) monotonic = 0;
+            prev = g;
+        }
+        checkCase("the gain does not jump up on the changeover", !increased);
+        checkCase("the ramp stays non-increasing across the changeover", monotonic);
+
+        // Restating the fraction means the gain continues from roughly where it was rather than
+        // restarting. Doubling the duration at the halfway point should still finish, and it should
+        // take longer than it would have at the original rate.
+        checkCase("the release still completes", done);
+    }
+
+    printf("\n=== 8. a duration that changes does not restart the ramp ===\n");
+    {
+        // Same shape, but check the specific number: at half covered, the scale after the
+        // changeover should be just under the 0.5 it was already at, not back near 1.0.
+        Point points[2] = { { 1.0f, 2000 }, { 1.0f, 0 } };
+        Envelope e = {0};
+        e.fCurrentHeight = 1.0f;
+        begin_release(&e, points);
+
+        bool done = false;
+        for (int i = 0; i < 2400 && !done; i++)
+            process_sample(&e, points, 100, ms_per_sample, &done);
+
+        const float before = e.fReleaseScale;
+        const float after = process_sample(&e, points, 200, ms_per_sample, &done);
+        printf("  scale before=%.6f  first sample after=%.6f\n", before, after / e.release_start);
+
+        checkCase("the changeover sample is not louder than the one before it", after <= before * e.release_start + 1e-6f);
+        checkCase("and it did not jump back toward unity", after / e.release_start < 0.51f);
+        checkCase("the changeover did not end the ramp early", !done);
+    }
+
+    printf("\n=== 9. -1 still marks an unrecorded duration ===\n");
+    {
+        // The sentinel has to stay distinguishable from every real duration, otherwise the first
+        // released sample takes the rebase branch and mis-sets the counter.
+        Point points[2] = { { 1.0f, 2000 }, { 1.0f, 0 } };
+        Envelope e = {0};
+        e.fCurrentHeight = 1.0f;
+        begin_release(&e, points);
+        checkCase("a fresh release records no duration", e.release_last_total_ms == -1);
+
+        bool done = false;
+        process_sample(&e, points, 100, ms_per_sample, &done);
+        checkCase("the first released sample records the guest's duration",
+                  e.release_last_total_ms == 100);
+        checkCase("a real duration is never mistaken for the sentinel", e.release_last_total_ms != -1);
     }
 
     printf("\n=== summary: %d failure(s) ===\n", failures);

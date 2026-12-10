@@ -4,12 +4,36 @@ Standalone checks for behaviour that cannot be reached from a running game. Eigh
 that assert, and three probes. No dependency on the emulator build (only `ffmpeg_probe.c` and
 `mp3_frame_size_test.cpp` link FFmpeg).
 
-**336 assertions in total, all passing as of the R27 round** across 18 suites. Every suite has a
-`run-*.bat`; `run-boundary-math-test.bat` was added in R27 because `boundary_math_test.c` had no
-runner and its 76 assertions were therefore not part of any suite count. The three probes -- `ffmpeg_probe.c`,
-`probe_tail_energy.c`, `probe_pole_corner.c` -- print measurements and assert nothing, so they are
-excluded from that count. The number is the measured `[PASS]` line count from running the binaries,
-not a count of call sites in the source.
+**392 assertions in total, all passing as of the R30 round** across 18 suites. Every suite
+has a `run-*.bat`. The count grew in R30 because the R30 review found that the suites added
+in earlier rounds did not actually cover the behaviours those rounds had changed:
+
+- `envelope_release_test.cpp` 12 -> 41. The model still used the per-sample `fReleaseScale`
+  decrement that production had replaced with counter-plus-fraction rebasing, and it had no
+  coverage for release durations above `INT32_MAX` ms, which is where the R30 narrowing bug
+  lived.
+- `scheduler_release_test.c` 24 -> 51. Three new cases pin the mute gate (a bypassed envelope
+  with a player that reports completion must still withhold the block), the snapshot recheck
+  (a voice released by an earlier callback is skipped, while one a later Play restarted is
+  not), and that `FINALIZING` keeps running.
+
+**Every suite here is an independent model of the production logic, not code linked against
+Vita3K.** That is the structural weakness the R30 review identified: a model can drift and
+still print PASS, and both files above had in fact drifted. Realigning them was a
+prerequisite for the new assertions to mean anything.
+
+Because of that, `run-negative-control.bat` exists. It reverts the three R30 behaviours in a
+scratch copy of the models, rebuilds them, and expects the suites to go red:
+
+```text
+envelope   3 durations x 4 assertions   the int32 narrowing
+scheduler  1 assertion                  the !finished mute gate
+scheduler  3 assertions                 the missing snapshot recheck
+```
+
+16 assertions fail against the reverted models. Anything that passes in both directions is
+not testing what it claims to test. The runner is excluded from `_all_suites.bat`, since its
+failures are the expected outcome rather than a regression.
 
 Two runners were repaired in R27 as well. `run-codec-partly-decode-test.bat` and
 `run-lifecycle-test.bat` had neither `setlocal` nor a captured exit code: the batch returned

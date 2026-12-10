@@ -1,0 +1,58 @@
+Vita3K audio fixes -- R30 build summary
+======================================
+
+Branch        pr-c-ngs (C: NGS state lifecycle + DSP)
+Commit        106d3624  "ngs: keep the release duration wide, and drop two stale gates"
+              +24 / -4 across 3 files
+Base          f58ed333 (upstream/master at the time the patch series started)
+Config        Release, Ninja Multi-Config, MSVC 19.4x, Windows
+Log           R30c_build.log
+
+Result
+------
+BUILD_EXIT=0. Clean full rebuild: every .obj, .pdb and .lib removed first, so the
+result is not a partially relinked tree.
+
+Version string in the built binary
+----------------------------------
+4587-106d3624-erobug/pr-c-ngs
+
+  GIT_COUNT 4587 is the commit count on this branch; GIT_COMMIT 106d3624 is the head.
+  The previous C-only build was 4586-417aeb6d, and 4587 - 4586 = 1 matches the single
+  commit added in this round -- a cheap self-check that the binary really came from
+  the head and not from a stale object.
+
+Package
+-------
+Vita3K_R30_C_D00CB74E   138 files   96,636,861 bytes
+  exe SHA-256    d00cb74e6c8a5cee...
+  Built from the build output directory, never from a previous package.
+
+  The 138-file count is the clean-package invariant. A package that has been played
+  gains cache/shaders/, shaderlog/, texturelog/ and vita3k.log; config.yml and a
+  root-level gui-configs/ are runtime-generated and are never shipped by the
+  upstream install rules. R29's package wrongly carried a root gui-configs/ (187
+  files) because the residue check searched for `gui-configs` by name and matched
+  only the legitimate data/gui-configs resource directory.
+
+Tests
+-----
+18 suites, 392 assertions, all passing.
+
+  envelope_release_test    41  (was 12 -- model realigned to production, 4 boundary groups added)
+  scheduler_release_test   51  (was 24 -- mute gate, snapshot recheck, FINALIZING coverage)
+
+Negative control: run-negative-control.bat reverts the three R30 behaviours in a
+scratch copy and rebuilds. 16 assertions fail, one group per fix, which is what
+makes the new tests worth having.
+
+In-game
+-------
+PASSED. Tested on PCSG00992, Tokimeki Memorial: Kiniro no Corda and Harukanaru
+Toki no Naka de 3 Ultimate paths: voice and BGM both normal.
+
+Notes
+-----
+All three R30 findings landed on code introduced by R29. Fix-generated code is the
+next round's primary target; for every new read of external state, ask who owns it,
+whether it needs a lock, and whether it can be reset.
