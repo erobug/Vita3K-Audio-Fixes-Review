@@ -50,21 +50,48 @@ R23 给 `fReverb` / `fDryMB` 加了 `std::isfinite` 判断，但往下六行的 
 
 **两处都改为先判有限性、再 `clamp`，回退值取各自区间下界**（0.1 s、0.0）。
 
-### 测试
+### 测试（第一批）
 
 `tests/boundary_math_test.c` 加了 13 个断言钉住这两处（乘法回绕 ×7、reverb 守卫 ×6），
 其中包含「NaN 会让 feedback 变 NaN」这一因果链的实测，以及「NaN ≠ NaN 导致每帧重调」的直接断言。
-总数 242 → **255**，43 PASS / 0 FAIL。
+总数 242 → **255**。
+
+### 测试（第二批：A8 的四个缺口）
+
+复审点名的 A8 测试缺口是真的：那四个修复都在 `SceAudiodecUser.cpp` / `codec/src/aac.cpp` 的
+生产路径上，而 `decoder_lock_drain_test.cpp` 只对锁与排空决策建模，覆盖不到。新增
+`tests/codec_partly_decode_test.cpp`（**40 个断言**）：
+
+| 用例组 | 钉住什么 |
+|---|---|
+| codec 拒绝 | `STUBBED` 是立即调用 lambda，`return` 只离开 lambda；模型并排跑旧/新两种形状，并实测「AAC 有 backlog 时写入 = size_query + backlog，超出只按 size_query 分配的 span」 |
+| broken resampler | 全 backlog 时报 false；**同时钉住 `frame_feedable` 在 `resampler_broken` 之前返回**，守卫只收窄 backlog 那一半 |
+| size query | 仍上报帧长，但不再计进展；容量拒绝的复制也不算进展 |
+| DecodeNFrames | 旧形状在第一格填满时 `break`（写 1 格、ES 消耗 0）；新形状 `continue` 填满后续格 |
+| capacity span | `CapacityRestore` 保存/恢复，每轮限制 = 刚分配的 span，不再是 `UINT32_MAX` |
+
+**总计 295 PASS / 0 FAIL。** 其中一次 FAIL 是我自己的预期写错：`has_drainable_output()` 里
+`frame_feedable` 的早返回在 `resampler_broken` 之前，所以「feedable + broken」仍然报 true —— 代码是
+对的，是我的模型把顺序写反了。已改为按真实分支顺序建模，并把这条顺序本身加成了断言。
 
 ### 构建与交付
 
-```
-Vita3K v0.2.1 4578-b412afb1-erobug/pr-c-ngs     SHA-256 B06B6DBE
-ninja -f build-Release.ninja   [511/512]        199,902 行日志   0 错误   BUILD_EXIT=0
-```
+两份产物，都是先删 `.obj`/`.pdb`/`.lib` 的干净全量重建：
 
-干净全量重建（先删 `.obj`/`.pdb`/`.lib`），工作树干净，版本计数 `4577 → 4578` 对上新增的一个提交。
-桌面交付目录 `Vita3K_R24_C_B06B6DBE`，SHA 与构建树一致，无 Low 完整性标签。
+| 配置 | 分支 / head | 版本 | SHA-256 | 日志 | 结果 |
+|---|---|---|---|---:|---|
+| C 单独 | `pr-c-ngs` / `b412afb1` | `4578` | `B06B6DBE` | 199,902 行 | `BUILD_EXIT=0`，`[511/512]` |
+| A+C 联合 | `pr-ac-r24` / `32e76225` | `4587` | `F7CAE969` | 199,900 行 | `BUILD_EXIT=0`，`[511/512]` |
+
+联合分支由 A 的 8 个提交合入 C 的 28 个提交，**文件零重叠**（A 在 `codec/` + `SceAudiodec/`，C 在
+`ngs/`），合并无冲突。版本计数 `4578 → 4587` 正好是 8 + 28 + 1 个合并提交。
+
+**实机结果：**
+- C 单独 `B06B6DBE` —— 用户判定「通过」。
+- A+C 联合 `F7CAE969` —— 已交付测试，这是 R22–R24 的全部改动第一次同时进入二进制。
+  上一份 A+C 证据是 R21（`78349ACD`），**不能拿它代表联合配置的当前状态**。
+
+桌面交付目录 `Vita3K_R24_C_B06B6DBE` 与 `Vita3K_R24_AC_F7CAE969`，两者 SHA 均与构建树一致，无 Low 完整性标签。
 
 ### 复审中未采纳 / 未完成的部分
 
@@ -72,9 +99,9 @@ ninja -f build-Release.ninja   [511/512]        199,902 行日志   0 错误   B
 
 | 建议 | 处理 |
 |---|---|
-| A8 补四类回归测试（codec 类型拒绝、scratch 容量、size query progress、跨 slot 继续） | **待办**，见下文 |
+| A8 补四类回归测试（codec 类型拒绝、scratch 容量、size query progress、跨 slot 继续） | ✅ 已完成，见上文「第二批」40 个断言 |
 | C27 补生产路径验证（并发、重复入队、重复 release 等） | 部分已有覆盖（`rack_release_wait_test`、`scheduler_release_test`、`patch_lifecycle_test`），其余待评估 |
-| 跑 R23 A 单独和 A+C 干净全量构建 | **A+C 无 R24 证据**：本轮只改了 C 的 2 个文件，但按既定纪律不能把单分支结果外推到联合配置 |
+| 跑 R23 A 单独和 A+C 干净全量构建 | ✅ A+C 已完成（`F7CAE969`）。A 单独未重跑：A 在 R24 没有新增提交（仍是 `854a38a6`），R21 已有 A 单独全量构建 `FA1C6CF9` |
 | 修 README 数字 + 加 `R23_build_summary.txt` | 数字已更新；summary 文件待补 |
 
 **A8 的测试缺口是真的。** 那四个修复都在 `SceAudiodecUser.cpp` / `codec/src/*.cpp` 的生产路径上，
