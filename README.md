@@ -97,7 +97,7 @@ PR A 单独   → 无法运行                 ← 上游已崩溃（测试依�
 | **PR C 单独** | ✅ | ✅ 正常启动，语音半速（R19 exe `AEFEE434`）|
 | **PR A + C** | ✅ | ✅ **语音、BGM、音效全部正常**（R19 `9D820F59`；**R21 `78349ACD` 复测仍正常**）|
 
-**目前实机验证到的最新版本是 R25**（A+C 联合 `3EEC1126` 与 C 单独 `A1EA5211` 均通过，2026-12-10）：`PCSG01124` 与
+**目前实机验证到的最新版本是 R26**（A+C 联合 `F35B1074` 与 C 单独 `B112385A` 均通过，2026-12-10）：`PCSG01124` 与
 `PCSG00992` 两个目标游戏均运行正常。此前 R19（PR #4576 第二轮复审 13 条修复后）做过 C 单独 10 分钟、
 A+C 15 分钟高频触发音效无掉音；R17 的对应结果是 C 单独 `CF38D3F1`、A+C `1149E7FE`。
 
@@ -115,11 +115,11 @@ A 单独**永远无法实机验证**（上游缺测试依赖，见上文），�
 
 ### 构建证据（按轮次，只有干净全量构建才算）
 
-| 组合 | R17 | R19 | R20 | R21 | R23 | R24 |
-|---|---|---|---|---|---|---|
-| PR A 单独 | ✅ `BUILD=0`（512 targets，`5BF0DCDF`）| — | — | ✅ `BUILD=0`（1166 targets，`FA1C6CF9`）| — | — |
-| PR C 单独 | — | ✅ `BUILD=0`（442 targets） | ✅ `BUILD=0`（512 targets，`9014606C`） | ✅ `BUILD=0`（512 targets，`A26C3A96`）| ✅ `BUILD=0`（512 targets，`C3A8B602`）| ✅ `BUILD=0`（512 targets，`B06B6DBE`）|
-| A+C 联合 | — | ✅ `BUILD=0`（无日志留存） | — | ✅ `BUILD=0`（512 targets，`78349ACD`）| — | ✅ `BUILD=0`（512 targets，`F7CAE969`）|
+| 组合 | R17 | R19 | R20 | R21 | R23 | R24 | R25 | R26 |
+|---|---|---|---|---|---|---|---|---|
+| PR A 单独 | ✅ `BUILD=0`（512 targets，`5BF0DCDF`）| — | — | ✅ `BUILD=0`（1166 targets，`FA1C6CF9`）| — | — | — | — |
+| PR C 单独 | — | ✅ `BUILD=0`（442 targets） | ✅ `BUILD=0`（512 targets，`9014606C`） | ✅ `BUILD=0`（512 targets，`A26C3A96`）| ✅ `BUILD=0`（512 targets，`C3A8B602`）| ✅ `BUILD=0`（512 targets，`B06B6DBE`）| ✅ `BUILD=0`（`A1EA5211`）| ✅ `BUILD=0`（`B112385A`）|
+| A+C 联合 | — | ✅ `BUILD=0`（无日志留存） | — | ✅ `BUILD=0`（512 targets，`78349ACD`）| — | ✅ `BUILD=0`（512 targets，`F7CAE969`）| ✅ `BUILD=0`（`3EEC1126`）| ✅ `BUILD=0`（`F35B1074`）|
 
 C 单独的 R24 重建（第三轮审阅的 `patch_bytes` 溢出 + reverb 两处守卫落成 `b412afb1` 之后）：
 
@@ -140,6 +140,20 @@ ninja -f build-Release.ninja   [511/512]        199,900 行日志   0 错误   B
 
 同样干净全量重建。版本计数 `4578 → 4587` = 28 个 C 提交 + 8 个 A 提交 + 1 个合并提交，对得上。
 两份产物分别在桌面的 `Vita3K_R24_C_B06B6DBE`（C 单独）与 `Vita3K_R24_AC_F7CAE969`（A+C 联合）。
+
+R26 的两个重建（`voice_count` 乘法改写落成 C30 `e3995235` 之后，联合树 `7ae58f6f`）：
+
+```
+Vita3K v0.2.1 4580-e3995235-erobug/pr-c-ngs     SHA-256 B112385A
+ninja -f build-Release.ninja   [511/512]        199,902 行日志   0 错误   BUILD_EXIT=0
+
+Vita3K v0.2.1 4591-7ae58f6f-erobug/pr-ac-r24    SHA-256 F35B1074
+ninja -f build-Release.ninja   [511/512]        199,900 行日志   0 错误   BUILD_EXIT=0
+```
+
+均为干净全量重建。版本计数实测 `pr-c-ngs` 30 提交 → `4580`，`pr-ac-r24` 41 提交（含 3 个 merge）
+→ `4591`，差额 `11 = 8（A）+ 3（merge）`。产物在桌面的 `Vita3K_R26_C_B112385A` 与
+`Vita3K_R26_AC_F35B1074`，**两组实机均通过**。
 
 C 单独的 R23 重建（第二轮审阅的九处修复落成 `bc3dcce4` 之后）：
 

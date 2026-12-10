@@ -1,0 +1,51 @@
+R26 clean full rebuild summary
+==============================
+Date: 2026-12-10
+Base: f58ed333 (upstream master at the time of the branch cut)
+Head C-only:   e3995235  "ngs: bound the voice count before multiplying, not after accumulating" (C30)
+Head A+C joint: 7ae58f6f "Merge C30 into the R26 joint tree"
+
+Method: .obj/.pdb/.lib deleted under vita3k/** and tools/** before each build.
+        ninja -f build-Release.ninja in build/ci-windows-msvc (Ninja Multi-Config,
+        CMAKE_BUILD_TYPE=RelWithDebInfo), invoked through vcvars64.bat.
+        Two separate trees were never used concurrently.
+
+C-only  (pr-c-ngs)
+  log            _log_r26_c_clean.txt
+  lines          199,902
+  last target    [511/512] Linking CXX executable bin\Release\Vita3K.exe
+  errors         0
+  BUILD_EXIT     0
+  version        Vita3K v0.2.1 4580-e3995235-erobug/pr-c-ngs
+  exe size       33,348,608 B
+  SHA-256        B112385A0EEF1692...
+  package        Desktop\Vita3K_R26_C_B112385A  139 files  93 M
+
+A+C joint (pr-ac-r24)
+  log            _log_r26_ac_clean.txt
+  lines          199,900
+  last target    [511/512] Linking CXX executable bin\Release\Vita3K.exe
+  errors         0
+  BUILD_EXIT     0
+  version        Vita3K v0.2.1 4591-7ae58f6f-erobug/pr-ac-r24
+  exe size       33,358,336 B
+  SHA-256        F35B10748B24B919...
+  package        Desktop\Vita3K_R26_AC_F35B1074  139 files  93 M
+
+Version arithmetic (measured with git rev-list --count, not derived)
+  pr-c-ngs   30 commits from f58ed333                 -> 4580
+  pr-ac-r24  41 commits from f58ed333, 3 of them merges -> 4591
+  difference 11 = 8 (A commits) + 3 (merge commits)
+
+In-game verdict
+  Both configurations: PASS (user verdict, 2026-12-10).
+  This proves the normal path was not disturbed by the rewrite -- realistic rack
+  budgets are byte-identical (336 / 280 / 880 / 4320 / 6720, pinned in
+  boundary_math_test.c). It does NOT prove the 920,350,135 counterexample: no
+  real title requests 920 million voices. That case rests on simulation only.
+
+Note on upstream
+  upstream/master moved from f58ed333 to 03f2ee95 during this round (one IO fix
+  touching none of our files). Not rebased: rebasing changes the commit count and
+  therefore the version string, so it is deliberately deferred until after
+  pre-review passes.
