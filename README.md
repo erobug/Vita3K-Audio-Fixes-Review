@@ -238,8 +238,8 @@ R19 日志 `_log_c2.txt` 是 181,628 行。A+C 那一行同样没有留存日志
 │   ├── current-task.md            本次任务完整说明（技术细节、逐项修复、证据）
 │   └── build-logs/                全量构建摘要（R17 / R19 / R21，含日志指纹与复算命令）
 ├── patches/
-│   ├── fix-audio-aac.patch        PR A 合并补丁（57.5 KB）
-│   ├── fix-ngs-state-dsp.patch    PR C 合并补丁（204.7 KB）
+│   ├── fix-audio-aac.patch        PR A 合并补丁（61.9 KB）
+│   ├── fix-ngs-state-dsp.patch    PR C 合并补丁（216.0 KB）
 │   └── commits/                   分提交补丁（33 个：A 7 + C 26，供 git am）
 ├── tests/                         专项测试源码与运行脚本
 │   ├── .gitignore                     忽略 runner 编译产物
