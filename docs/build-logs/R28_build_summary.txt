@@ -91,9 +91,14 @@ So an exe SHA-256 cannot be used to compare two builds for equivalence. Byte siz
 plus the version string can. Earlier rounds' "same size" observations still hold;
 "same bytes" does not follow from them.
 
-In-game verification: PENDING for these two binaries.
-R27 and R27b both passed in-game. Nothing compiled changed in this round, but these
-are new binaries and this record does not claim a verdict for them.
+In-game verification: PASSED for both binaries.
+C    only  -> Vita3K_R28_C_D59D6218  (exe D59D6218...)  verdict: passed
+A + C      -> Vita3K_R28_AC_4E1B0658 (exe 4E1B0658...)  verdict: passed
+Both packages were tested in-game by the user and reported as passing. The verdict
+covers the two titles this work targets, which is what these binaries exist to test.
+R27 and R27b had also passed. Nothing compiled changed in this round relative to the
+R28 pre-review fixes, but these are distinct binaries and the verdict above is
+recorded for these, not inherited from the earlier round.
 
 What these builds do and do not prove
 -------------------------------------
