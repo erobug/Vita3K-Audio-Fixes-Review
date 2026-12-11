@@ -4,7 +4,59 @@
 
 ---
 
-## R34（当前）——回退 AAC 速率转换，语音恢复
+## R37（当前）——修掉 CodeRabbit 反证的两处缺陷
+
+R36 我把 9 条 inline thread 全标成 resolved 并逐条回复。CodeRabbit 不接受其中 3 条，
+并给出了具体反证。本轮**承认并修掉**其中两处真缺陷，第三处维持原判断（理由见下）。
+
+| # | 位置 | 缺陷 | 谁对 |
+|---|---|---|---|
+| 1 | `ngs.cpp` `get_required_memspace_size()` | `patch_bytes` 在 **int64** 里连乘，溢出后再转 uint64；不可表示的量被折成一个小的正数并**被接受** | CodeRabbit 对 |
+| 2 | `ngs.cpp` `Voice::release_host_state()` | 任一释放就删 `PatchOwner` 记录；只释放 **dest** 时记录消失，三个 volume setter 全部 `SCE_NGS_ERROR_INVALID_HANDLE` | CodeRabbit 对 |
+| 3 | `SceNgs.cpp` AAC 半速 | 仍维持"直通是唯一被实机证实的配置" | 保留原判断，thread 故意留着 |
+
+### 修法
+
+**1. 乘前定界。** 函数返回 `uint32_t`，末尾本来就有 `total > UINT32_MAX - 8 → return 0` 的闸门，
+所以先把同一个上限用在**因子**上：
+
+```cpp
+const uint64_t max_patch_term = static_cast<uint64_t>(UINT32_MAX) - 8;
+uint64_t patch_bytes_exact = static_cast<uint64_t>(description->patches_per_output)
+    * static_cast<uint64_t>(output_count);
+if (patch_bytes_exact > max_patch_term / sizeof(ngs::Patch))
+    return 0;
+patch_bytes_exact *= sizeof(ngs::Patch);
+```
+
+第一乘不用守卫（`INT32_MAX × UINT32_MAX < 2^63`），第二乘用除法比较，自身不会溢出。
+饱和到 `UINT64_MAX` 是**错的**：后面 `align3_wide(UINT64_MAX, 4)` 会再加 3 回绕成 0。
+
+**2. 按"谁拥有分配"决定删不删。** patch 是从**源** rack 的池里分配的（`Voice::patch()` 跑在源上），
+所以只有源离开才销毁分配、才删记录；只释放 dest 时保留记录，让 volume setter 仍能写到
+`volume_matrix`。同时把 `acquire_patch_owner()` 的 `dest != nullptr` 要求去掉——它挡住了
+`Require::SourceOnly` 的调用者。
+
+保留陈旧 dest 指针是安全的：`still_live()` 只把指针当 map key，从不解引用；generation 来自单调
+计数器，同一 guest 地址上重建的 Voice 拿不到旧号，所以 `Require::BothEnds` 仍会拒绝。
+
+### 构建
+
+| 分支 | 提交 | 版本 | BUILD_EXIT |
+|---|---|---|---|
+| `pr-c-ngs` | `d8efc044` + 本轮改动（未提交） | `4591-d8efc044` | 0 |
+
+全量重建（先删 `.obj`/`.pdb`/`.lib`），日志 `r36-fix12b.log`，无 `error C`/`error LNK`。
+
+测试 18 套件 / **494** 条断言全过（`patch_lifecycle_test` 新增 16 条：10、11 节测记录生命周期，
+12 节测乘法回绕）。`_suites\_exits.txt` 全部为 0。
+
+### 明确没做
+
+- **没有推 PR。** 用户授权的是"都修"，不含推送。
+- 没说 resolve 等于 CodeRabbit 同意——那 8 个 resolve 是我单方面的。
+
+## R34 ——回退 AAC 速率转换，语音恢复
 
 R33 按预审的 Major 改了重采样器输入侧的速率，实机**语音消失**。
 

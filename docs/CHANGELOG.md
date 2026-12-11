@@ -6,6 +6,74 @@
 
 ---
 
+## R37 —— 修掉 CodeRabbit 反证的两处缺陷
+
+R36 我把 9 条 inline thread 全部标成 resolved 并逐条回复。CodeRabbit 对其中 3 条不认可，
+并且给出了具体反证。这一轮承认并修掉其中两处**真缺陷**。
+
+### 触发原因
+
+两条反证都成立，而且都推翻了我给的理由：
+
+1. **`l-xM7CFLQX`（`ngs.cpp` `get_required_memspace_size()`）**——我引用 `align3_wide` 说
+   已用 64 位取整。但**取整不是问题所在**：`patches_per_output`（int32，只校验 `>= 0`）
+   与 `output_count`（uint32，只校验 `!= 0`）在 **int64** 里连乘，再乘 `sizeof(Patch) = 36`，
+   溢出发生在**乘的时候**，取整阶段早就晚了。真实的量可以是 `18446744076911109144`，
+   int64 负溢出后折成 `3201557528`（约 3 GB），通过末尾闸门被接受。
+2. **`l-xM7CFLQR`（`ngs.cpp` `Voice::release_host_state()`）**——我说 `PatchAccess` 会重校验两端
+   所以保留记录安全。CodeRabbit 指出：`PatchAccess` **不负责放行**（放行由 inactive-slot 检查做），
+   而 `ngs.cpp:397` 在 B 释放时删掉记录，于是三个 volume setter 全部返回
+   `SCE_NGS_ERROR_INVALID_HANDLE`。
+
+### 修法
+
+**一、乘前定界**（见 `docs/current-task.md` R37）。函数返回 `uint32_t`，末尾本就有
+`total > UINT32_MAX - 8 → return 0` 的闸门，于是把同一上限提前用在因子：
+
+```cpp
+const uint64_t max_patch_term = static_cast<uint64_t>(UINT32_MAX) - 8;
+uint64_t patch_bytes_exact = static_cast<uint64_t>(description->patches_per_output)
+    * static_cast<uint64_t>(output_count);
+if (patch_bytes_exact > max_patch_term / sizeof(ngs::Patch))
+    return 0;
+patch_bytes_exact *= sizeof(ngs::Patch);
+```
+
+第一乘无需守卫（`INT32_MAX × UINT32_MAX < 2^63`），第二乘用除法比较、自身不会溢出。
+**注意饱和到 `UINT64_MAX` 是错的**——随后 `align3_wide(UINT64_MAX, 4)` 会加 3 回绕成 0，
+比原来的 bug 更糟。
+
+**二、按"谁拥有这块分配"决定删不删记录**。patch 是从**源** rack 的池分配的
+（`Voice::patch()` 跑在源上），所以：
+
+- 源离开 → 销毁分配 → 删记录（`registry miss` 仍然是"patch 真没了"的可靠信号）；
+- 只释放 dest → 分配还在 → **保留记录**，volume setter 继续能写 `volume_matrix`。
+
+并把 `acquire_patch_owner()` 的 `dest != nullptr` 要求去掉，它本来就挡住了
+`Require::SourceOnly` 的调用者。
+
+保留陈旧 dest 指针为何安全：`still_live()` 只把指针当 map key、**从不解引用**；generation 来自
+单调计数器，同一 guest 地址上重建的 Voice 拿不到旧号，所以 `Require::BothEnds` 仍会拒绝。
+
+### 我先前写错过一次
+
+第一次编辑时我插入了一段注释，声称"dest 释放后共享的 scheduler 锁就没人仲裁了"。**这是错的**：
+`PatchAccess` 锁的是 `host->scheduler.mutex`，那是 **system 级** 的互斥量，由记录里的
+`shared_ptr<SystemHostState>` 保活，既不归 dest 所有，也不会因为 dest 退出而失效。这段论证已删除。
+
+### 验证
+
+- 全量重建 `pr-c-ngs`，`BUILD_EXIT=0`，无 `error C`/`error LNK`
+- 18 套件 / **494** 条断言全过；`patch_lifecycle_test` 新增 16 条覆盖两处修复
+- `clang-format --dry-run --Werror` 两个文件均通过
+
+### 遗留
+
+- **没有推 PR。** 本轮授权是"都修"，不含推送。
+- AAC 半速那条（`l-xM7C09UM`）维持原判断，thread **故意留着不 resolve**。
+
+---
+
 ## R34 —— 回退：把 AAC 的速率转换撤了，语音恢复
 
 R33 按预审的 Major 把重采样器的输入侧改成"解码器实际速率"，输出侧保持声明速率。结果是

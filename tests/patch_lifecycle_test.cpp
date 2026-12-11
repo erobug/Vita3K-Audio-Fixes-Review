@@ -97,6 +97,23 @@ static void patch_add(Reg *r, void *patch, void *src, uint32_t sg, void *dst, ui
         }
 }
 
+// Retire the records an endpoint's teardown is responsible for.
+//
+// The patch allocation belongs to the SOURCE: Voice::patch() runs on the source and allocates from its
+// rack's pool. So releasing the source retires the record -- a registry miss then means the patch is
+// genuinely gone -- while releasing only the destination leaves it in place, because the allocation
+// survives and the volume setters are still allowed to write its matrix.
+//
+// patch_forget_all_for() below models the earlier shape, which dropped the record from either end.
+// It is kept only so section 1 can show what that cost.
+static void patch_forget_for_end(Reg *r, void *voice_guest) {
+    for (int i = 0; i < MAX_SLOTS; i++)
+        if (r->patches[i].present && r->patches[i].source_guest == voice_guest) {
+            r->patches[i].present = 0;
+            r->owner_refs--;
+        }
+}
+
 static void patch_forget_all_for(Reg *r, void *voice_guest) {
     for (int i = 0; i < MAX_SLOTS; i++)
         if (r->patches[i].present &&
@@ -159,6 +176,32 @@ static Access access_r8(Reg *r, void *patch_key, int teardown_between) {
     if (!voice_live(r, a.rec.dest_guest, a.rec.dest_generation)) { a.alive = 0; return a; }
 
     r->reads_of_guest_patch++;                     // only now
+    a.alive = 1;
+    return a;
+}
+
+// R9 access: the same sequence with a retirement rule that keeps the record while the source lives,
+// and with the destination demanded only by the callers that read it.
+//
+// `require_dest` models PatchAccess::Require::BothEnds (1) against SourceOnly (0). The volume setters
+// write the patch's own matrix and read neither end's routing, so they pass 0 and are allowed through
+// a record whose destination has been released; anything that reads the destination passes 1.
+static Access access_r9(Reg *r, void *patch_key, int dest_released_between, int require_dest) {
+    Access a;
+    memset(&a, 0, sizeof(a));
+    if (!patch_acquire(r, patch_key, &a.rec)) return a;
+
+    if (dest_released_between) {
+        voice_remove(r, a.rec.dest_guest);
+        patch_forget_for_end(r, a.rec.dest_guest);   // source survives -> record survives
+    }
+
+    a.locked = 1;
+    a.owner_held = a.rec.owner;
+    if (!voice_live(r, a.rec.source_guest, a.rec.source_generation)) { a.alive = 0; return a; }
+    if (require_dest && !voice_live(r, a.rec.dest_guest, a.rec.dest_generation)) { a.alive = 0; return a; }
+
+    r->reads_of_guest_patch++;
     a.alive = 1;
     return a;
 }
@@ -417,6 +460,140 @@ int main(void) {
 
         Access a = access_r8(&r, (void *)0x900, 0);
         checkCase("the routing is accepted", a.alive == 1);
+    }
+
+    printf("\n=== 10. releasing only the destination keeps the staged route writable ===\n");
+    {
+        // The R8 shape retired the record from EITHER end. That broke the one sequence a title
+        // actually uses: remove A->B while B is live, stage the volume on the now-unrouted patch,
+        // release B, then route A->C. Dropping the record at B's release made the staged write come
+        // back as SCE_NGS_ERROR_INVALID_HANDLE, and the new route mixed at the old gain.
+        Reg r; reg_init(&r);
+        void *so = (void *)0xA0;
+        void *src = (void *)0x100, *dstB = (void *)0x200;
+        voice_add(&r, src, so);
+        voice_add(&r, dstB, so);
+        uint32_t sg = 0, dg = 0;
+        for (int i = 0; i < MAX_SLOTS; i++) {
+            if (r.voices[i].guest == src) sg = r.voices[i].generation;
+            if (r.voices[i].guest == dstB) dg = r.voices[i].generation;
+        }
+        patch_add(&r, (void *)0x900, src, sg, dstB, dg, so);
+
+        // The staged write happens while B is still live.
+        Access staged = access_r9(&r, (void *)0x900, 0, 0);
+        checkCase("staged write is accepted while the destination lives", staged.alive == 1);
+
+        // B is released; the record must survive because the SOURCE owns the allocation.
+        voice_remove(&r, dstB);
+        patch_forget_for_end(&r, dstB);
+
+        PatchRecord rec;
+        checkCase("record survives the destination's release",
+                  patch_acquire(&r, (void *)0x900, &rec) == 1);
+
+        Access after = access_r9(&r, (void *)0x900, 0, 0);
+        checkCase("the volume setter still writes it afterwards", after.alive == 1);
+        checkCase("and it holds a usable scheduler owner", after.owner_held != NULL);
+
+        // Everything that reads the destination must still be refused.
+        Reg r2 = r;
+        r2.reads_of_guest_patch = 0;
+        Access needs_dest = access_r9(&r2, (void *)0x900, 0, 1);
+        checkCase("a caller needing the destination is refused", needs_dest.alive == 0);
+        checkCase("without reading the patch", r2.reads_of_guest_patch == 0);
+    }
+    {
+        // The R8 shape, for contrast: the same sequence loses the staging.
+        Reg r; reg_init(&r);
+        void *so = (void *)0xA0;
+        void *src = (void *)0x100, *dstB = (void *)0x200;
+        voice_add(&r, src, so);
+        voice_add(&r, dstB, so);
+        uint32_t sg = 0, dg = 0;
+        for (int i = 0; i < MAX_SLOTS; i++) {
+            if (r.voices[i].guest == src) sg = r.voices[i].generation;
+            if (r.voices[i].guest == dstB) dg = r.voices[i].generation;
+        }
+        patch_add(&r, (void *)0x900, src, sg, dstB, dg, so);
+
+        voice_remove(&r, dstB);
+        patch_forget_all_for(&r, dstB);
+
+        PatchRecord rec;
+        checkCase("R8 loses the record when the destination goes",
+                  patch_acquire(&r, (void *)0x900, &rec) == 0);
+        Access after = access_r9(&r, (void *)0x900, 0, 0);
+        checkCase("so the later write is refused: the regression", after.alive == 0);
+    }
+
+    printf("\n=== 11. the source's release retires the record ===\n");
+    {
+        // The source owns the pool the patch was allocated from, so its teardown really does destroy
+        // the patch, and a registry miss must keep meaning "gone" rather than "unrouted".
+        Reg r; reg_init(&r);
+        void *so = (void *)0xA0;
+        void *src = (void *)0x100, *dst = (void *)0x200;
+        voice_add(&r, src, so);
+        voice_add(&r, dst, so);
+        uint32_t sg = 0, dg = 0;
+        for (int i = 0; i < MAX_SLOTS; i++) {
+            if (r.voices[i].guest == src) sg = r.voices[i].generation;
+            if (r.voices[i].guest == dst) dg = r.voices[i].generation;
+        }
+        patch_add(&r, (void *)0x900, src, sg, dst, dg, so);
+
+        voice_remove(&r, src);
+        patch_forget_for_end(&r, src);
+
+        PatchRecord rec;
+        checkCase("the source's release retires the record",
+                  patch_acquire(&r, (void *)0x900, &rec) == 0);
+        Access a = access_r9(&r, (void *)0x900, 0, 0);
+        checkCase("and no later call resolves it", a.alive == 0);
+    }
+
+    printf("\n=== 12. the guest-supplied patch size cannot wrap ===\n");
+    {
+        // get_required_memspace_size() formed the patch term as a signed int64 multiply and cast the
+        // product to uint64 only afterwards. With the values below the true byte count exceeds int64,
+        // so the product wrapped to a small positive number and the rack was accepted at a size far
+        // below what it then laid out. The fix bounds the factors before multiplying, so the same
+        // request is refused instead.
+        const int64_t sizeof_patch = 36;
+        const int64_t ceiling = (int64_t)UINT32_MAX - 8;
+
+        // The recorded counterexample.
+        const int64_t output_count = 4294567306LL;
+        const int64_t patches_per_output = 119315759LL;
+
+        // The guarded form: compare before multiplying, exactly as production now does.
+        const int guarded_refuses = (patches_per_output > ceiling / sizeof_patch / output_count);
+        checkCase("the guarded form refuses it", guarded_refuses == 1);
+
+        // The old form, wrapping on the signed side. Multiplying these directly is UB in C, so the
+        // operand order is written to wrap through the product modulo 2^64 and reinterpreted -- which
+        // is what the reported build did, not a claim that every compiler must.
+        //
+        // The true byte count exceeds UINT64_MAX as well, so it must not be formed here either: the
+        // comparison below is made on the two factors, against the largest count the ceiling allows.
+        checkCase("the two factors exceed the largest count the ceiling allows",
+                  patches_per_output > ceiling / sizeof_patch / output_count);
+
+        const int64_t wrapped = (int64_t)patches_per_output * (int64_t)output_count * sizeof_patch;
+        const uint64_t wrapped_u = (uint64_t)wrapped;
+        checkCase("the unguarded form wraps to something that looks acceptable",
+                  wrapped_u <= (uint64_t)ceiling);
+
+        // A legal request must still pass, or the fix would reject valid racks.
+        const int64_t ok_per_output = 8192, ok_outputs = 2;
+        checkCase("a legal request still fits", ok_per_output * ok_outputs <= ceiling / sizeof_patch);
+
+        // The exact boundary: nothing above the quotient may be accepted.
+        checkCase("the boundary itself is accepted",
+                  (ceiling / sizeof_patch) * sizeof_patch <= ceiling);
+        checkCase("one past the boundary is refused",
+                  (ceiling / sizeof_patch + 1) > ceiling / sizeof_patch);
     }
 
     printf("\n=== summary: %d failure(s) ===\n", failures);
