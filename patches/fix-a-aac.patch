@@ -321,7 +321,7 @@ index 99c0ea25..52d2808b 100644
      ~AacDecoderState() override;
  };
 diff --git a/vita3k/codec/src/aac.cpp b/vita3k/codec/src/aac.cpp
-index ba2364a7..85520fc8 100644
+index ba2364a7..1e3aabb9 100644
 --- a/vita3k/codec/src/aac.cpp
 +++ b/vita3k/codec/src/aac.cpp
 @@ -30,7 +30,9 @@ extern "C" {
@@ -335,7 +335,7 @@ index ba2364a7..85520fc8 100644
      codec = avcodec_find_decoder(AV_CODEC_ID_AAC);
      assert(codec);
  
-@@ -44,17 +46,90 @@ AacDecoderState::AacDecoderState(uint32_t sample_rate, uint32_t channels) {
+@@ -44,17 +46,96 @@ AacDecoderState::AacDecoderState(uint32_t sample_rate, uint32_t channels) {
      context->sample_rate = sample_rate;
  
      int err = avcodec_open2(context, codec, nullptr);
@@ -391,11 +391,17 @@ index ba2364a7..85520fc8 100644
 +    // Pass-through: both sides use the declared rate, so the decoded sample count is handed out
 +    // unchanged and swr only performs the format and layout conversion.
 +    //
-+    // Converting to the declared rate was tried and reverted: it silenced the voice in game. The
-+    // decoder can report a *lower* rate than the guest declared, and converting that up doubles the
-+    // sample count past the PCM budget the guest sized from its declaration, so nothing is delivered
-+    // at all. The declared rate is therefore kept until the real numbers are known -- send() logs
-+    // them once per stream (see below), and that log is what should decide the question.
++    // Converting to the declared rate was tried and reverted, because it silenced the voice in game.
++    // The mechanism recorded at the time -- a decoder rate below the declared one, converted up past
++    // the PCM budget -- has since been checked against a playthrough and does not hold for these
++    // streams: the observed SBR case reports *twice* the declared rate, where the conversion halves
++    // the sample count instead of growing it, and the budget works out to exactly one frame whether
++    // the pass-through or the conversion delivers it. So that explanation is unverified, not settled,
++    // and the silence itself is still unexplained; the difference actually measured between the two
++    // arrangements is that the conversion retains frames in the resampler across receive() calls.
++    //
++    // The declared rate is therefore kept until the real numbers are known -- send() logs them once
++    // per stream (see below), and that log is what should decide the question.
 +    const int input_rate = out_sample_rate;
 +    const int alloc_ret = swr_alloc_set_opts2(&fresh,
 +        &out_layout, AV_SAMPLE_FMT_S16, out_sample_rate,
@@ -433,7 +439,7 @@ index ba2364a7..85520fc8 100644
  }
  
  AacDecoderState::~AacDecoderState() {
-@@ -64,27 +139,46 @@ AacDecoderState::~AacDecoderState() {
+@@ -64,27 +145,46 @@ AacDecoderState::~AacDecoderState() {
  
  uint32_t AacDecoderState::get(DecoderQuery query) {
      switch (query) {
@@ -485,7 +491,7 @@ index ba2364a7..85520fc8 100644
      if (len < 0) {
          LOG_WARN("Error sending Aac packet: {}.", codec_error_name(len));
          return false;
-@@ -92,22 +186,221 @@ bool AacDecoderState::send(const uint8_t *data, uint32_t size) {
+@@ -92,22 +192,221 @@ bool AacDecoderState::send(const uint8_t *data, uint32_t size) {
  
      es_size_used = static_cast<uint32_t>(len);
  

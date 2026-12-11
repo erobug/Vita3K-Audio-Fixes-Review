@@ -1,8 +1,8 @@
 From c501be388d9a7da149705cae117e092e0e336a9b Mon Sep 17 00:00:00 2001
 From: erobug <erobug@users.noreply.github.com>
 Date: Fri, 11 Dec 2026 20:15:57 +0800
-Subject: [PATCH 15/15] codec: scope the AAC stream diagnostic to the decoder,
- not the process
+Subject: [PATCH] codec: scope the AAC stream diagnostic to the decoder, not
+ the process
 
 The one-shot log used a function-local `static std::atomic<bool>`, which is one flag for the
 whole process: the first decoder to reach the line silenced it for every other decoder, every

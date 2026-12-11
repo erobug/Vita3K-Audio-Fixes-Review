@@ -1,0 +1,56 @@
+From 0fa19235a7c9fe2f2efec2efcd1cc5f2889da1d7 Mon Sep 17 00:00:00 2001
+From: erobug <erobug@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 05:17:07 +0800
+Subject: [PATCH] codec: record the AAC revert's reason as unverified, because
+ it is
+
+The comment on the pass-through stated the reason the conversion was reverted as fact: the
+decoder can report a lower rate than the guest declared, converting it up doubles the sample
+count past the PCM budget, so nothing is delivered. That was inference when it was written --
+the commit that introduced it says "The likely mechanism" -- and a playthrough has since
+contradicted it for these streams. The SBR case these games actually produce reports twice the
+declared rate, where the conversion halves the sample count, and the budget comes out at exactly
+one frame either way.
+
+So the comment now says what is true: converting was tried, it silenced the voice, the recorded
+explanation does not hold for the observed streams and the silence is still unexplained. The one
+difference actually measured between the two arrangements is named -- the conversion retains
+frames in the resampler across receive() calls -- because that is the next thing worth checking
+and it should not take another round to rediscover.
+
+Comment only. No behaviour change; the resampler is still configured with the declared rate on
+both sides.
+---
+ vita3k/codec/src/aac.cpp | 16 +++++++++++-----
+ 1 file changed, 11 insertions(+), 5 deletions(-)
+
+diff --git a/vita3k/codec/src/aac.cpp b/vita3k/codec/src/aac.cpp
+index 85520fc8..1e3aabb9 100644
+--- a/vita3k/codec/src/aac.cpp
++++ b/vita3k/codec/src/aac.cpp
+@@ -94,11 +94,17 @@ bool AacDecoderState::configure_resampler(uint32_t in_channels) {
+     // Pass-through: both sides use the declared rate, so the decoded sample count is handed out
+     // unchanged and swr only performs the format and layout conversion.
+     //
+-    // Converting to the declared rate was tried and reverted: it silenced the voice in game. The
+-    // decoder can report a *lower* rate than the guest declared, and converting that up doubles the
+-    // sample count past the PCM budget the guest sized from its declaration, so nothing is delivered
+-    // at all. The declared rate is therefore kept until the real numbers are known -- send() logs
+-    // them once per stream (see below), and that log is what should decide the question.
++    // Converting to the declared rate was tried and reverted, because it silenced the voice in game.
++    // The mechanism recorded at the time -- a decoder rate below the declared one, converted up past
++    // the PCM budget -- has since been checked against a playthrough and does not hold for these
++    // streams: the observed SBR case reports *twice* the declared rate, where the conversion halves
++    // the sample count instead of growing it, and the budget works out to exactly one frame whether
++    // the pass-through or the conversion delivers it. So that explanation is unverified, not settled,
++    // and the silence itself is still unexplained; the difference actually measured between the two
++    // arrangements is that the conversion retains frames in the resampler across receive() calls.
++    //
++    // The declared rate is therefore kept until the real numbers are known -- send() logs them once
++    // per stream (see below), and that log is what should decide the question.
+     const int input_rate = out_sample_rate;
+     const int alloc_ret = swr_alloc_set_opts2(&fresh,
+         &out_layout, AV_SAMPLE_FMT_S16, out_sample_rate,
+-- 
+2.56.0.windows.4.niugit
+
