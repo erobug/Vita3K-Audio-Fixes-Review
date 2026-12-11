@@ -3,7 +3,7 @@
 [![upstream](https://img.shields.io/badge/upstream-f58ed333-blue)]()
 [![pr](https://img.shields.io/badge/PR%20%234577%20%2F%20%234576-staged%20A14%20%2B%20C41-orange)]()
 [![build](https://img.shields.io/badge/build-BUILD%3D0%20(3%2F3%20states)-brightgreen)]()
-[![runtime](https://img.shields.io/badge/runtime-R34%20A%2BC%20voice%20verified%20%2F%20A%20pending-brightgreen)]()
+[![runtime](https://img.shields.io/badge/runtime-R35%20A%2BC%20verified%20%2F%20A%20alone%20not%20built-orange)]()
 
 本仓库是向 [Vita3K](https://github.com/Vita3K/Vita3K) 提交两个独立 PR 的**预审阅分支**。
 
@@ -133,7 +133,7 @@ PR A 单独   → 无法运行                 ← 上游已崩溃（测试依�
 | **PR C 单独** | ✅ | ✅ 正常启动，语音半速（R19 exe `AEFEE434`）|
 | **PR A + C** | ✅ | ✅ **语音、BGM、音效全部正常**（R19 `9D820F59`；**R21 `78349ACD` 复测仍正常**）|
 
-**目前实机验证到的最新版本是 R34**（A+C 联合 `4612-ed130dc0` 语音正常，2026-12-11 用户报告；
+**目前实机验证到的最新版本是 A+C `4614-d72cfe01`**（2026-12-11 实机通过；此前的 `4612-ed130dc0` 同样通过；
 此前的 R31 A+C `4601-80623185`、R26 联合包 `F35B1074`、C 单独包 `B112385A` 也均通过）：`PCSG01124` 与
 `PCSG00992` 两个目标游戏均运行正常。此前 R19（PR #4576 第二轮复审 13 条修复后）做过 C 单独 10 分钟、
 A+C 15 分钟高频触发音效无掉音；R17 的对应结果是 C 单独 `CF38D3F1`、A+C `1149E7FE`。

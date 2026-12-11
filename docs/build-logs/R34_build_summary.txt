@@ -59,8 +59,8 @@ code, so the R34 binary no longer matched the tree. Rebuilt:
   combined A+C   BUILT   commit d72cfe01, version 4614-d72cfe01-erobug/r31ac
                             log R35ac_build.log, BUILD_EXIT=0
 
-  In game: NOT yet played for this build. The R34 build (4612) is the one with the playthrough;
-  its behaviour is unchanged by this fix -- the diagnostic only prints.
+  In game: PASSED (user report, 2026-12-11). Both the R34 build (4612-ed130dc0) and this one
+  (4614-d72cfe01) play with normal voice; this fix only changes what is written to the log.
 
   PR A alone: still not built standalone. Its head is now c501be38.
   PR C alone: unchanged at d8efc044, last standalone build 4591-d8efc044.
