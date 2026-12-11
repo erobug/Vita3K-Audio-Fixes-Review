@@ -34,8 +34,8 @@ Patch set
 ---------
   patches/commits/c-ngs/    44 files, 0001- .. 0044-, four-digit zero padding
   patches/commits/a-codec/  15 files
-  patches/fix-ngs-state-dsp.patch   256,722 bytes
-    SHA-256 f34e531c9fb7b1ccaecb534268478a867c277222663579bfc3aaaa105bb4600f
+  patches/fix-ngs-state-dsp.patch   257,652 bytes
+    SHA-256 5596626692b384f5fc81ffa9f87e35fbc6a417e0f7c33a70b9cee13054508486
   patches/fix-a-aac.patch           82,723 bytes, unchanged
     SHA-256 6CE40D7E55FB1469ECE61D5B1B6E312A8295AB684BB44557DC883A68F004F141
 
@@ -111,7 +111,7 @@ Upstream
 --------
   pr-a-aac   c501be38   pushed, PR #4577
   pr-c-ngs   7a823bea   pushed, PR #4576 (C43)
-  pr-c-ngs   d7803036   pushed to PR #4576
+  pr-c-ngs   3565ddeb   pushed to PR #4576
                         (hardware package was built from 07543b9c; the diff is comments only)
 
   Pushing upstream needs an explicit declaration from the user. Review threads are left open until

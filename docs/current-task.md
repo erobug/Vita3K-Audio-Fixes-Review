@@ -151,11 +151,12 @@ A+C 合并 `4610-be23005e-erobug/r38ac`，33,363,456 B）。
 
 | 项 | 结果 |
 |---|---|
-| 上游 `pr-c-ngs` | `1ded0f91` → `5fc1d202`（快进，44 提交）→ **`d7803036`**（45 提交）|
-| #4576 状态 | `open`，`mergeable: true`，45 提交 / 23 文件 |
+| 上游 `pr-c-ngs` | `1ded0f91` → `5fc1d202`（44 提交）→ `d7803036` → **`3565ddeb`**（46 提交）|
+| #4576 状态 | `open`，`mergeable: true`，46 提交 / 23 文件 |
 | review thread | **41 个，全部 resolved（0 未决）** |
 | 本轮 resolve 的 2 条 | `PRRT_...CFLQX`（`patch_bytes` 溢出）、`PRRT_...C9IWT`（destination generation）|
 | 19:34 新 review 2 点 | 均成立，已在 `d7803036` 修正（仅注释）|
+| 19:59 CodeRabbit 追加 1 点 | **成立且更尖锐**，已在 `3565ddeb` 修正（仅注释）|
 | `action_required` | 0 |
 | `mergeable_state` | `blocked` —— 首次贡献者需维护者批准 CI，非代码问题 |
 | A 线 #4577 | 未动，仍 `c501be38`，21 thread / 20 resolved |
@@ -170,10 +171,34 @@ A+C 合并 `4610-be23005e-erobug/r38ac`，33,363,456 B）。
 
 2. **`next_voice_generation` 是 `uint32_t`，会回绕**，所以「两个 voice 永不共用 generation」这个
    **无条件**断言不成立。已改为有界表述：计数器是 `uint32_t`，2^32 次注册后重复，1000 次/秒约
-   49.7 天，无实机对局能达到；且该检查并不依赖全局唯一——重复值只有在旧记录仍在表内时才要紧，
-   而表内只保存存活登记。**分数不变宽到 `uint64_t`**：那只把界推到 2^64，仍非无条件，且要跨
+   49.7 天，无实机对局能达到。**分数不变宽到 `uint64_t`**：那只把界推到 2^64，仍非无条件，且要跨
    `ngs.cpp`/`system.h`/`SceNgs.cpp` 改一遍类型，为不可达情形改动过大。用户裁定「改表述行了，
    实机不可能触发的」。
+
+**19:59 CodeRabbit 追加的第 3 点（R39 第三轮）——它比前两点更尖锐，而且我错了：**
+
+CodeRabbit 先接受了退休修复、明确放弃 `uint64_t` 要求，但指出我在**刚刚写的**那段注释里留了个洞：
+我用「重复的 generation 只有在旧记录仍在**该表**内时才有影响，而该表只存存活登记」来论证回绕无害。
+这句对 `live_voices` 成立，**对 `patch_owners` 不成立**——退休一个 **destination** 时故意保留记录
+（`is_dest` 只退休 slot，只有 `is_source` 才 erase），所以那条记录及其 generation **故意活得比
+voice 长**。回绕后，复用该地址的新 voice 可能匹配到这条残留 generation。「只存存活登记」这个论证
+从来没覆盖 `patch_owners`，我却把它当成覆盖了两张表。
+
+已在 `3565ddeb` 修正三处（均仅注释）：
+
+- **`:374-375`**「保留记录是安全的」块：改写明该记录**按设计**活得比 destination 的 `live_voices`
+  条目更久，这正是为什么它存的 generation 就是复用地址要比对的东西；并指出这个比对的可信度
+  只取决于计数器不重复。
+- **`:392-395`** 事实 1：分开两张表——`live_voices` 只存存活登记，故界足够；`patch_owners` 保留
+  generation 超过 voice 生命期，故回绕**可能**产生匹配。写明这需要耗尽全部 2^32，是**记录在案的
+  界，不是修复**。
+- **`:452-453`**：「generation necessarily differs」改为「differs **unless the counter has wrapped**」，
+  因为残留的 `patch_owners` generation 正是它唯一可能撞上的东西。
+
+**没有把它变成不可达**：能关闭它的机制要么拓宽计数器（CodeRabbit 已说不需要，且只把界推到 2^64），
+要么放弃保留的 generation 换一种不依赖计数器的方案——但保留记录正是为了让 source 的 slot 能退休，
+我没有能保持该行为的替代方案。故采用「把界写在它真正适用的地方」。这一轮没有对预审仓库之外做
+任何实质代码改动，动作仍限于注释。
 
 `mergeable_state: blocked` 的原因是 `erobug` 为首次贡献者，Build/Format/CodeQL 三个 workflow
 停在 `action_required` 等维护者点批准，不是检查失败。这个状态从第一个 PR 起就一直如此。
