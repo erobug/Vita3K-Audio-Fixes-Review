@@ -1,10 +1,10 @@
 # Tests
 
-Standalone checks for behaviour that cannot be reached from a running game. Twenty-six sources:
+Standalone checks for behaviour that cannot be reached from a running game. Twenty-seven sources:
 eighteen that assert, and three probes. No dependency on the emulator build (only `ffmpeg_probe.c`,
 `mp3_frame_size_test.cpp` and `aac_duration_test.cpp` link FFmpeg).
 
-**597 assertions in total, all passing as of the R39 round** across 26 suites. Every suite
+**626 assertions in total, all passing as of the R40 drain round** across 27 suites. Every suite
 has a `run-*.bat`. The count grew in R30 because the R30 review found that the suites added
 in earlier rounds did not actually cover the behaviours those rounds had changed:
 
@@ -432,3 +432,46 @@ run-aac-drain-stall-sim-test.bat
 Note on scope: this replays the control flow as written, not the shipped binary. It establishes
 that the recorded revert reason was wrong and identifies the actual defect; it does not by itself
 prove the final fix, which still needs the drain contract reworked and hardware verification.
+
+## `aac_drain_semantics_test.cpp` — the drain fix, against the project's own resampler (29 assertions)
+
+The first suite built against the FFmpeg this project actually links rather than the system
+installation. That distinction matters: the system FFmpeg here is 8.x (`swresample-6`,
+`avutil-60`), while Vita3K pins `Vita3K/ffmpeg-core` at `eaf918c`, whose
+`LIBSWRESAMPLE_VERSION_MAJOR` is 5. Every earlier delay measurement in this repository used the
+wrong one. This suite compiles against `external/ffmpeg/include`, links
+`build/ci-windows-msvc/external/ffmpeg/lib/swresample.lib`, runs beside `swresample-5.dll` and
+`avutil-59.dll`, and asserts that the compile-time and runtime versions agree and that the major
+is 5.
+
+It covers the four groups the task order asks for:
+
+- **A, continuous input.** Eight packets through the caller's real control flow. The old
+  `swr_get_delay() > 0` query consumes one packet and then stalls; the fixed query consumes all
+  eight and delivers exactly 8192 samples, which is `8 x 2048 / 2` for a 48 kHz to 24 kHz
+  conversion. A straight-through reference conversion stops at 8176 and reaches the same 8192 once
+  its tail is drained, so the accounting is exact in both directions.
+- **B, limited output capacity.** Four capacities: everything, part, a capacity below one
+  interleaved sample frame, and one needing several `receive()` calls. The one-byte case writes
+  zero samples instead of overrunning, and a small buffer never blocks progress permanently.
+- **C, end of stream.** The tail is delivered once, the drain then settles, and a post-tail drain
+  returns nothing rather than spinning on a residual delay.
+- **D, regression.** The non-converting pass-through delivers every sample, reports no residual
+  delay, and behaves identically under both queries.
+
+### Running
+
+```bat
+build-aac-drain-semantics-test.bat
+run-aac-drain-semantics-test.bat
+```
+
+The binary must sit next to `swresample-5.dll` and `avutil-59.dll`, not the system's 6.x pair,
+or it will either fail to start or silently measure a different resampler.
+
+### What it does not show
+
+The control flow around the resampler is a transcription of `SceAudiodecUser.cpp` as it stands,
+not the shipped function: `drain_pending()` and the pre-send drain need a guest to drive. The
+resampler underneath is real, which is the part the fix is about. Whether the change makes NGS
+voices play at the right speed is a hardware question this cannot answer.

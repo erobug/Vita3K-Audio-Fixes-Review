@@ -8,6 +8,9 @@
 
 # FFmpeg DLLs copied in by run-mp3-frame-size-test.bat, not ours to redistribute.
 tests/av*.dll
+# Same for the 5.x pair the drain suite copies in, and the import libraries a build leaves behind.
+tests/swresample-*.dll
+*.lib
 
 # Local compiler wrapper and its log, not part of the suite.
 # Throwaway probe scripts and their logs are named with a leading underscore.

@@ -1,0 +1,137 @@
+From 98f79f4db9f734e15643a2ab6facbb098b9b7307 Mon Sep 17 00:00:00 2001
+From: erobug <erobug@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 05:49:32 +0800
+Subject: [PATCH] codec: decide AAC drainability from an observed empty drain,
+ not the delay
+
+has_drainable_output() answers "can receive() be called again", and its
+documentation is explicit that this means whether another call is
+meaningful, not whether it will produce anything. The AAC implementation
+answered it with swr_get_delay() > 0, which on a converting context cannot
+mean either: the value settles at a fixed residual and never returns to
+zero, even after every sample it refers to has been handed out. Measured
+against the libswresample this project links (5.3.100), 48 kHz to 24 kHz
+reports delay 16 after the tail has been fully drained, and still reports
+16 after a complete flush.
+
+So the query claimed a backlog that did not exist. The caller uses it to
+decide whether to end a whole Decode call, and it ended the call whenever a
+drain wrote nothing -- before consuming a packet, on every call, so a stream
+fell silent after its first frame.
+
+Record the answer instead of predicting it. A new drain_exhausted flag is set
+only by a receive() that actually called swr_convert() with room to write and
+got zero samples back, and cleared when a frame arrives or when a conversion
+produces output. A call that wrote nothing because the caller's buffer was
+full observes nothing and leaves the flag alone, so a small output buffer
+cannot end a drain that still has audio to hand out.
+
+The tests drive the real resampler through the caller's control flow,
+including the drain loop and the pre-send drain: continuous input now
+consumes every packet and delivers exactly the converted sample count, a
+one-byte capacity writes nothing instead of overrunning, the end-of-stream
+tail is delivered once and then settles, and the non-converting pass-through
+is unchanged.
+---
+ vita3k/codec/include/codec/state.h | 20 +++++++++++++++++++
+ vita3k/codec/src/aac.cpp           | 32 ++++++++++++++++++++++++++++++
+ 2 files changed, 52 insertions(+)
+
+diff --git a/vita3k/codec/include/codec/state.h b/vita3k/codec/include/codec/state.h
+index 52d2808b..3fbbcac0 100644
+--- a/vita3k/codec/include/codec/state.h
++++ b/vita3k/codec/include/codec/state.h
+@@ -436,6 +436,26 @@ struct AacDecoderState : public DecoderState {
+      */
+     bool frame_feedable = false;
+ 
++    /**
++     * @brief Whether the last drain attempt produced nothing, so another one would produce nothing too.
++     *
++     * swr_get_delay() reports a fixed residual on a converting context: for 48 kHz to 24 kHz it settles
++     * at 16 and stays there even after every sample that number refers to has been handed out. The
++     * residual is arithmetic on the input/output ratio, not a count of undelivered audio, so a nonzero
++     * value cannot answer "would receive() deliver more". Only the previous answer to that question can,
++     * which is what this records.
++     *
++     * Distinguishing it from the delay matters because the callers use has_drainable_output() to decide
++     * whether to end a whole Decode call. Reporting a backlog that does not exist made that decision stop
++     * the call before any packet was consumed, on every call, and the stream went silent after its first
++     * frame.
++     *
++     * Only a receive() that actually invoked swr_convert() and got zero samples back may set this. A call
++     * that wrote nothing because the caller's buffer was full observes nothing, and must leave the flag
++     * alone: treating "no room" as "nothing left" would end a drain that still had audio to hand out.
++     */
++    bool drain_exhausted = false;
++
+     /**
+      * @brief Whether the one-shot diagnostic line for this stream has been written.
+      *
+diff --git a/vita3k/codec/src/aac.cpp b/vita3k/codec/src/aac.cpp
+index 0e15df04..aeb4ada1 100644
+--- a/vita3k/codec/src/aac.cpp
++++ b/vita3k/codec/src/aac.cpp
+@@ -209,6 +209,9 @@ bool AacDecoderState::send(const uint8_t *data, uint32_t size) {
+ 
+     // A complete frame is available for the next receive().
+     frame_feedable = true;
++    // A new frame is new work: whatever the last drain concluded about the resampler being spent no
++    // longer applies, so the next has_drainable_output() has to be decided afresh.
++    drain_exhausted = false;
+ 
+     // HE-AAC/SBR makes the decoder report twice the channels and twice the sample rate it started
+     // with. swr must be told both, otherwise it reads only the first plane and quietly discards the
+@@ -278,6 +281,11 @@ bool AacDecoderState::flush() {
+     }
+ 
+     frame_feedable = false;
++    // The resampler was rebuilt (or the decoder was disabled), so nothing is known about its new
++    // backlog and nothing has been observed yet. Starting optimistic is safe: the first drain asks
++    // swr_convert() directly and records the answer, so a stale true here costs one extra call, and
++    // a stale false would cost a stalled stream.
++    drain_exhausted = false;
+     av_frame_unref(frame);
+ 
+     // Propagate the rebuild result. Both branches above have already dropped the backlog (the
+@@ -301,6 +309,20 @@ bool AacDecoderState::has_drainable_output() const {
+     // draining comes back with it.
+     if (resampler_broken)
+         return false;
++
++    // Once a drain has been tried and produced nothing, a nonzero delay no longer means anything is
++    // coming: swr_get_delay() keeps reporting a fixed residual on a converting context even after
++    // every sample it refers to has been delivered (48 kHz to 24 kHz settles at 16 and stays there).
++    // Without this, the answer stays true forever, and a caller that ends its Decode call on
++    // "drainable but nothing was written" stops before consuming a packet -- every time, so the
++    // stream falls silent after its first frame.
++    //
++    // This is an observation, deliberately, not an estimate: receive() sets it only when swr_convert()
++    // actually ran and returned zero samples. Any attempt to predict the remaining deliverable audio
++    // arithmetically would be trading a wrong answer for an unverified one.
++    if (drain_exhausted)
++        return false;
++
+     // swr_get_delay() expresses the delay in units of the given base, and the delay is held on the
+     // output side, so the base is the output rate. configure_resampler() pins that side to
+     // out_sample_rate; context->sample_rate would be the decoder's own rate, which an HE-AAC/SBR
+@@ -399,6 +421,16 @@ bool AacDecoderState::receive(uint8_t *data, DecoderSize *size) {
+                     frame_feedable = false;
+                 produced = static_cast<uint32_t>(converted);
+ 
++                // Record whether the resampler is spent. This is the only place that can know: it
++                // required an actual swr_convert() call with room to write, so reaching here means
++                // the question was really asked rather than guessed at from the delay. Zero output
++                // with room available is the observation has_drainable_output() needs; any output
++                // means there may be more, so the next call has to ask again.
++                if (produced > 0)
++                    drain_exhausted = false;
++                else if (!consumed_input)
++                    drain_exhausted = true;
++
+                 if (consumed_input || produced > 0)
+                     progress_count++;
+             }
+-- 
+2.56.0.windows.4.niugit
+
