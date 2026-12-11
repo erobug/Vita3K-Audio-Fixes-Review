@@ -1,10 +1,10 @@
 # Tests
 
-Standalone checks for behaviour that cannot be reached from a running game. Twenty-one sources:
+Standalone checks for behaviour that cannot be reached from a running game. Twenty-four sources:
 eighteen that assert, and three probes. No dependency on the emulator build (only `ffmpeg_probe.c`,
 `mp3_frame_size_test.cpp` and `aac_duration_test.cpp` link FFmpeg).
 
-**563 assertions in total, all passing as of the R39 round** across 22 suites. Every suite
+**583 assertions in total, all passing as of the R39 round** across 24 suites. Every suite
 has a `run-*.bat`. The count grew in R30 because the R30 review found that the suites added
 in earlier rounds did not actually cover the behaviours those rounds had changed:
 
@@ -346,3 +346,47 @@ run-aac-sbr-observed-test.bat
 ```
 
 Needs only the MSVC toolchain.
+
+## `sbr_semantics_test.cpp` — what the sample count means (9 assertions)
+
+Measures `swr_convert`'s semantics against libswresample rather than arguing about them.
+
+- `out_count` counts **sample frames**, one per channel. 2048 planar frames in produce 2048
+  frames out, and the count does not change when the output goes from 1 to 2 channels.
+- 2048 frames at 48000 Hz is **42.6667 ms**; the same number read at 24000 Hz is 85.3333 ms,
+  ratio exactly 2. So the review's arithmetic is right — the misreading does double the duration.
+- Converting 2048 frames from 48 kHz to 24 kHz emits **1008** frames on the first call, not 1024.
+  The 16-frame shortfall is the polyphase filter's delay and drains on a later `receive()`. The
+  suite asserts 1008 because that is what swr produces; asserting 1024 would encode a number the
+  library never returns.
+
+```
+run-sbr-semantics-test.bat   (needs the FFmpeg headers under FFDIR)
+```
+
+## `sbr_revert_repro_test.cpp` — testing the reason the conversion was reverted (11 assertions)
+
+R33 (`0de85c93`) told the resampler the frame's real rate as input; `aa640f8e` reverted it and
+recorded that "the decoder can report a LOWER rate than the guest declared, and converting that up
+doubles the sample count past the PCM budget". This drives all three configurations through the
+same capacity arithmetic `receive()` uses and checks that claim directly.
+
+| Config | in_rate | out_rate | Frames out (first call) | vs budget 2048 |
+|---|---|---|---|---|
+| A current pass-through | 24000 (wrong) | 24000 | **2048** | exactly full, no headroom |
+| B R33 conversion | 48000 (real) | 24000 | **1008** | half tied up, ample room |
+| C candidate | 48000 | 24000 | 1008 | same as B |
+
+The revert's mechanism needs `decoder_rate < declared_rate`. Constructing that direction in the
+lab **does** reproduce it — 1 ch @24000, 1024 frames → 1 ch @48000 wants 2016 frames and gets
+clipped to the 1024-frame capacity. But the observed SBR streams go the other way (48000 > 24000),
+where the conversion **halves** the frame count and fits comfortably.
+
+So the recorded mechanism is real in a direction these games do not use, and cannot explain the
+silencing. The one difference actually measured between A and B is delivery shape: A retains 0
+frames and delivers in one call; B retains 1040 and needs a drain. Whether that is fatal depends
+on the guest's drain loop, which is the part still open in the review thread.
+
+```
+run-sbr-revert-repro-test.bat   (needs the FFmpeg headers under FFDIR)
+```
