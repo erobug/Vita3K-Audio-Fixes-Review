@@ -44,17 +44,61 @@ patch_bytes_exact *= sizeof(ngs::Patch);
 
 | 分支 | 提交 | 版本 | BUILD_EXIT |
 |---|---|---|---|
-| `pr-c-ngs` | `d8efc044` + 本轮改动（未提交） | `4591-d8efc044` | 0 |
+| `pr-c-ngs` | `1ded0f91`（C42） | 重建后含两处修复 | 0 |
+| `r37ac`（A+C） | `1ded0f91` + `c501be38` 合并 = `0a95306a` | `4608-0a95306a` | 0 |
 
-全量重建（先删 `.obj`/`.pdb`/`.lib`），日志 `r36-fix12b.log`，无 `error C`/`error LNK`。
+全量重建（先删 `.obj`/`.pdb`/`.lib`），日志 `r36-fix12c.log`、`r37ac-build.log`，
+无 `error C`/`error LNK`/`ninja: build stopped`。
 
-测试 18 套件 / **494** 条断言全过（`patch_lifecycle_test` 新增 16 条：10、11 节测记录生命周期，
-12 节测乘法回绕）。`_suites\_exits.txt` 全部为 0。
+**实机：** R37 C 修复包（桌面 `Vita3K_R37_C_FIXES`）用户实测通过。
+R37 A+C 包（`Vita3K_R37_AC_0A95306A`）已构建，待实测。
+
+测试 18 套件全过。`patch_lifecycle_test` 覆盖：
+- 10 节：完整 A→B → 解除路由 → 暂存 volume → 释放 B → 重路由 A→C → C 收到暂存值（17 条）
+- 11 节：源释放才 retire 记录（2 条）
+- 12 节：乘法回绕，用无符号模 2^64 复现旧行为 + 乘前定界助手（11 条）
+
+整个 `patch_lifecycle_test` 现为 **56 条断言**（R36 时 40 条）。
+
+### 补丁导出（复核后补齐，这是本轮最重要的修正）
+
+R37 首次提交只改了文档和测试，**没有把生产代码导出到补丁** —— 复核指出时确实是失误，已补齐：
+
+- 新增 `patches/commits/c-ngs/0042-*.patch`（C42），C 线现为 42 个提交
+- 重新生成 `patches/fix-ngs-state-dsp.patch`（23 文件 / 4894 行）
+- 干净基线 `f58ed333` 独立工作树里**逐条累积应用 42 个补丁 → 42/42 成功**
+- 应用结果与 `pr-c-ngs` 分支覆盖的 23 个文件 **`cmp` 逐字节一致**（0 差异、0 缺文件）
+
+复核前 `fix-ngs-state-dsp.patch` 里仍是旧代码，可复现：
+
+```
+$ grep -n "static_cast<int64_t>(description->patches_per_output)" patches/fix-ngs-state-dsp.patch
+3921:+        static_cast<int64_t>(description->patches_per_output) * static_cast<int64_t>(output_count)
+$ grep -n "owner != nullptr && source != nullptr" patches/fix-ngs-state-dsp.patch
+3349:+    return owner != nullptr && source != nullptr && dest != nullptr;
+```
+
+现在这两处已消失，`max_patch_term` 与 `owner.source == self` 已进入补丁。
+
+### 测试自身的未定义行为（已修）
+
+第 12 节原先写 `(int64_t)a * (int64_t)b * sizeof_patch`，这**本身就是有符号溢出、属 UB** ——
+用一个 UB 表达式去证明另一个 UB 是错的。改为：
+
+- 用 `uint64_t` 乘法显式模拟模 2^64 回绕，并断言结果确为 `3201557528`
+- 抽取 `patch_term_refuses()` 纯助手，模型化生产判定（只建模"是否拒绝"）
+- 断言覆盖：最大合法因子对接受、超一个单位拒绝、大但可表示因子接受、边界值本身可表示、
+  合法请求仍通过
+- 溢出事实用**除法**证明，全程不求值任何溢出表达式
+
+MSVC 不支持 `__int128`（`error C4235`），所以最初那版 128 位精确乘积改成了除法判定。
 
 ### 明确没做
 
-- **没有推 PR。** 用户授权的是"都修"，不含推送。
-- 没说 resolve 等于 CodeRabbit 同意——那 8 个 resolve 是我单方面的。
+- **没有推 PR。** 用户授权的是"都修"，不含推送；远端 PR 仍停在 C41。
+- 没说 resolve 等于 CodeRabbit 同意 —— 那 8 个 resolve 是我单方面的。
+- 第 10 节仍是**独立模型**，证明的是逻辑，不是生产调用它。
+
 
 ## R34 ——回退 AAC 速率转换，语音恢复
 

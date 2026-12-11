@@ -3,7 +3,7 @@
 [![upstream](https://img.shields.io/badge/upstream-f58ed333-blue)]()
 [![pr](https://img.shields.io/badge/PR%20%234577%20%2F%20%234576-pushed%20A15%20%2B%20C41-brightgreen)]()
 [![build](https://img.shields.io/badge/build-BUILD%3D0%20(3%2F3%20states)-brightgreen)]()
-[![runtime](https://img.shields.io/badge/runtime-R35%20A%2BC%20verified%20%2F%20A%20alone%20not%20built-orange)]()
+[![runtime](https://img.shields.io/badge/runtime-R37%20C%20verified%20%2F%20A%2BC%20built%20not%20yet%20tested-orange)]()
 
 本仓库是向 [Vita3K](https://github.com/Vita3K/Vita3K) 提交两个独立 PR 的**预审阅分支**。
 
@@ -61,12 +61,16 @@
 - **每轮都要有实机验证的二进制**，用干净全量构建（不是增量），两个配置分别构建、分别交付。
 - **实机结论只写进本仓库**（README / CHANGELOG / build-logs），不提前写进 PR 描述。
 
-当前所处位置：**预审阶段，R36**。A 15 个提交、C 41 个提交，三个构建都通过：
+当前所处位置：**预审阶段，R37**。A 15 个提交、C 42 个提交（C42 已在本地分支，**尚未推送**），
+三个构建都通过：
 - A 独立：`4565-c501be38`，`BUILD_EXIT=0`
-- C 独立：`4591-d8efc044`（R33），`BUILD_EXIT=0`
-- A+C：`4614-d72cfe01`，`BUILD_EXIT=0`，**实机通过**
+- C 独立：`4591-d8efc044`（R33）与含 R37 两处修复的 `pr-c-ngs`，`BUILD_EXIT=0`
+- A+C：`4614-d72cfe01`（R34）、`4608-0a95306a`（R37 两处修复 + A 线 codec），`BUILD_EXIT=0`
 
-构建通过与实机通过是两件事：只有 A+C 有实机证据，A 与 C 的单独包没有实测。
+构建通过与实机通过是两件事：
+- **已实机验证：** R37 C 修复包（`Vita3K_R37_C_FIXES`）——用户实测通过
+- **构建通过、尚未实测：** R37 A+C 包（`Vita3K_R37_AC_0A95306A`）
+- **只有构建证据：** A 独立包
 
 R27 修完了复审的三条（`init_rack` 的 `voice_count` 上界、文档旧口径、空的阈值断言），
 另自己发现两处它没提的：测试的 `sizeof` 常量全错（因此那些断言是自洽而非生产验证），
@@ -87,6 +91,9 @@ A11 `62267fea` → #4577，C40 `afee8bab` → #4576。
 
 **已推送（2026-12-11 21:0x 本地）：** A15 `c501be38` → #4577，C41 `d8efc044` → #4576。
 两个 PR 仍为 open；`unstable` 是首次贡献者的 CI 需要维护者批准运行，不是合并冲突。
+
+**R37（未推送）：** C42 `1ded0f91` 修掉 CodeRabbit 反证的两处缺陷（`patch_bytes` 有符号溢出、
+PatchOwner 生命周期），已在 `pr-c-ngs` 本地分支与预审仓库补丁中，**远端 PR 仍停在 C41**。
 
 ## 快速开始
 

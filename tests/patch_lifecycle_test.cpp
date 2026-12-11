@@ -39,6 +39,13 @@ typedef struct {
     uint32_t dest_generation;
     void *owner;
     int present;
+    // The patch's own storage. It belongs to the patch, not to either voice, which is exactly why a
+    // volume setter does not need the destination: it writes these two floats and reads no routing.
+    float volume[2];
+    // -1 means the patch is allocated but not currently routed. The volume setter does not consult
+    // it; only delivery does. Modelling it separately is what lets the test tell "unrouted but
+    // writable" apart from "gone".
+    int32_t output_sub_index;
 } PatchRecord;
 
 typedef struct {
@@ -92,9 +99,60 @@ static void patch_add(Reg *r, void *patch, void *src, uint32_t sg, void *dst, ui
             r->patches[i].dest_guest = dst;
             r->patches[i].dest_generation = dg;
             r->patches[i].owner = owner;
+            r->patches[i].present = 1;
+            r->patches[i].volume[0] = 1.0f;
+            r->patches[i].volume[1] = 1.0f;
+            r->patches[i].output_sub_index = 0;   // allocated and routed
             r->owner_refs++;
             return;
         }
+}
+
+// Drop the routing but keep the allocation, as remove_patch does: the patch stays in the source
+// rack's pool and its matrix stays writable, it just no longer feeds an output slot.
+static int patch_acquire(Reg *r, void *patch_key, PatchRecord *out);
+
+static void patch_unroute(Reg *r, void *patch_key) {
+    for (int i = 0; i < MAX_SLOTS; i++)
+        if (r->patches[i].present && r->patches[i].patch_key == patch_key)
+            r->patches[i].output_sub_index = -1;
+}
+
+// Route an already-allocated patch at a new destination. The matrix is untouched -- that is the
+// property under test.
+static void patch_reroute(Reg *r, void *patch_key, void *new_dest, uint32_t new_dg) {
+    for (int i = 0; i < MAX_SLOTS; i++)
+        if (r->patches[i].present && r->patches[i].patch_key == patch_key) {
+            r->patches[i].dest_guest = new_dest;
+            r->patches[i].dest_generation = new_dg;
+            r->patches[i].output_sub_index = 0;
+        }
+}
+
+// The volume setter's actual effect: write the patch's own matrix. Returns 0 when refused, matching
+// the exports' INVALID_HANDLE path, and counts no guest dereference because it reads no routing.
+static int patch_set_volume(Reg *r, void *patch_key, float left, float right, int require_dest) {
+    PatchRecord rec;
+    if (!patch_acquire(r, patch_key, &rec)) return 0;
+    if (require_dest && !voice_live(r, rec.dest_guest, rec.dest_generation)) return 0;
+    for (int i = 0; i < MAX_SLOTS; i++)
+        if (r->patches[i].present && r->patches[i].patch_key == patch_key) {
+            r->patches[i].volume[0] = left;
+            r->patches[i].volume[1] = right;
+            return 1;
+        }
+    return 0;
+}
+
+// What a delivery would read: only a routed patch feeds an output, and it feeds the matrix it holds.
+static int patch_delivers(Reg *r, void *patch_key, float *out) {
+    for (int i = 0; i < MAX_SLOTS; i++)
+        if (r->patches[i].present && r->patches[i].patch_key == patch_key) {
+            if (r->patches[i].output_sub_index < 0) return 0;
+            if (out) *out = r->patches[i].volume[0];
+            return 1;
+        }
+    return 0;
 }
 
 // Retire the records an endpoint's teardown is responsible for.
@@ -183,6 +241,28 @@ static Access access_r8(Reg *r, void *patch_key, int teardown_between) {
 // R9 access: the same sequence with a retirement rule that keeps the record while the source lives,
 // and with the destination demanded only by the callers that read it.
 //
+// Models the patched patch-term check from Rack::get_required_memspace_size():
+//
+//   const uint64_t max_patch_term = (uint64_t)UINT32_MAX - 8;
+//   uint64_t patch_bytes_exact = (uint64_t)patches_per_output * (uint64_t)output_count;
+//   if (patch_bytes_exact > max_patch_term / sizeof(ngs::Patch)) return 0;
+//   patch_bytes_exact *= sizeof(ngs::Patch);
+//
+// Returns nonzero when the request is refused. Only the decision is modelled, not the byte count,
+// because the decision is what the finding is about. Both multiplies here are uint64 and therefore
+// defined to wrap, which is why the bound has to be checked before the second one -- but the caller
+// never reaches that state, which is the point.
+static int patch_term_refuses(uint64_t patches_per_output, uint64_t output_count) {
+    const uint64_t sizeof_patch = 36;
+    const uint64_t max_patch_term = (uint64_t)UINT32_MAX - 8;
+
+    // Production computes these two factors in uint64. They are representable for every value the
+    // export lets through (INT32_MAX * UINT32_MAX < 2^63), so this step cannot wrap.
+    const uint64_t patch_bytes_exact = patches_per_output * output_count;
+    if (patch_bytes_exact > max_patch_term / sizeof_patch) return 1;
+    return 0;
+}
+
 // `require_dest` models PatchAccess::Require::BothEnds (1) against SourceOnly (0). The volume setters
 // write the patch's own matrix and read neither end's routing, so they pass 0 and are allowed through
 // a record whose destination has been released; anything that reads the destination passes 1.
@@ -462,7 +542,7 @@ int main(void) {
         checkCase("the routing is accepted", a.alive == 1);
     }
 
-    printf("\n=== 10. releasing only the destination keeps the staged route writable ===\n");
+    printf("\n=== 10. a patch staged while unrouted survives the destination's release ===\n");
     {
         // The R8 shape retired the record from EITHER end. That broke the one sequence a title
         // actually uses: remove A->B while B is live, stage the volume on the now-unrouted patch,
@@ -470,21 +550,33 @@ int main(void) {
         // back as SCE_NGS_ERROR_INVALID_HANDLE, and the new route mixed at the old gain.
         Reg r; reg_init(&r);
         void *so = (void *)0xA0;
-        void *src = (void *)0x100, *dstB = (void *)0x200;
+        void *src = (void *)0x100, *dstB = (void *)0x200, *dstC = (void *)0x300;
         voice_add(&r, src, so);
         voice_add(&r, dstB, so);
-        uint32_t sg = 0, dg = 0;
+        voice_add(&r, dstC, so);
+        uint32_t sg = 0, dg = 0, cg = 0;
         for (int i = 0; i < MAX_SLOTS; i++) {
             if (r.voices[i].guest == src) sg = r.voices[i].generation;
             if (r.voices[i].guest == dstB) dg = r.voices[i].generation;
+            if (r.voices[i].guest == dstC) cg = r.voices[i].generation;
         }
         patch_add(&r, (void *)0x900, src, sg, dstB, dg, so);
 
-        // The staged write happens while B is still live.
-        Access staged = access_r9(&r, (void *)0x900, 0, 0);
-        checkCase("staged write is accepted while the destination lives", staged.alive == 1);
+        // 1. A->B routing exists.
+        float gain = 0.0f;
+        checkCase("a routed patch delivers", patch_delivers(&r, (void *)0x900, &gain) == 1);
 
-        // B is released; the record must survive because the SOURCE owns the allocation.
+        // 2. Remove the routing, keeping the allocation, exactly as remove_patch does.
+        patch_unroute(&r, (void *)0x900);
+        checkCase("an unrouted patch does not deliver",
+                  patch_delivers(&r, (void *)0x900, NULL) == 0);
+
+        // 3. Stage a volume on the now-unrouted patch. It must be accepted: the matrix belongs to
+        //    the patch, and the setter reads no routing.
+        checkCase("a volume can be staged on an unrouted patch",
+                  patch_set_volume(&r, (void *)0x900, 0.25f, 0.75f, 0) == 1);
+
+        // 4. Release B. The record survives because the SOURCE owns the allocation.
         voice_remove(&r, dstB);
         patch_forget_for_end(&r, dstB);
 
@@ -492,16 +584,37 @@ int main(void) {
         checkCase("record survives the destination's release",
                   patch_acquire(&r, (void *)0x900, &rec) == 1);
 
-        Access after = access_r9(&r, (void *)0x900, 0, 0);
-        checkCase("the volume setter still writes it afterwards", after.alive == 1);
-        checkCase("and it holds a usable scheduler owner", after.owner_held != NULL);
+        // 5. Write again through the released destination -- the R36 regression returned
+        //    INVALID_HANDLE here.
+        checkCase("the volume setter still writes after B is gone",
+                  patch_set_volume(&r, (void *)0x900, 0.5f, 0.5f, 0) == 1);
 
-        // Everything that reads the destination must still be refused.
+        Access after = access_r9(&r, (void *)0x900, 0, 0);
+        checkCase("and a SourceOnly accessor still resolves it", after.alive == 1);
+        checkCase("holding a usable scheduler owner", after.owner_held != NULL);
+
+        // 6. Route A->C. The matrix is unchanged by routing.
+        patch_reroute(&r, (void *)0x900, dstC, cg);
+        checkCase("the rerouted patch delivers again",
+                  patch_delivers(&r, (void *)0x900, &gain) == 1);
+
+        // 7. The new route carries the volume staged while nothing was routed. This is the whole
+        //    point: before the fix the staged 0.5 was refused and C mixed at the old 1.0.
+        checkCase("and C delivers the volume staged while unrouted",
+                  gain == 0.5f);
+        checkCase("which is not the default gain it would otherwise have kept",
+                  gain != 1.0f);
+
+        // 8. Anything that reads the destination must still be refused while B is gone -- the record
+        //    surviving must not become a way to read a released voice.
         Reg r2 = r;
+        patch_reroute(&r2, (void *)0x900, dstB, dg);   // point back at the dead B
         r2.reads_of_guest_patch = 0;
         Access needs_dest = access_r9(&r2, (void *)0x900, 0, 1);
         checkCase("a caller needing the destination is refused", needs_dest.alive == 0);
         checkCase("without reading the patch", r2.reads_of_guest_patch == 0);
+        checkCase("and a setter that needs the destination writes nothing",
+                  patch_set_volume(&r2, (void *)0x900, 0.9f, 0.9f, 1) == 0);
     }
     {
         // The R8 shape, for contrast: the same sequence loses the staging.
@@ -516,6 +629,9 @@ int main(void) {
             if (r.voices[i].guest == dstB) dg = r.voices[i].generation;
         }
         patch_add(&r, (void *)0x900, src, sg, dstB, dg, so);
+        patch_unroute(&r, (void *)0x900);
+        checkCase("R8 also accepts the staged write before the release",
+                  patch_set_volume(&r, (void *)0x900, 0.5f, 0.5f, 0) == 1);
 
         voice_remove(&r, dstB);
         patch_forget_all_for(&r, dstB);
@@ -525,6 +641,15 @@ int main(void) {
                   patch_acquire(&r, (void *)0x900, &rec) == 0);
         Access after = access_r9(&r, (void *)0x900, 0, 0);
         checkCase("so the later write is refused: the regression", after.alive == 0);
+
+        // The consequence, spelled out: with the record gone the staged 0.5 is unreachable, so a
+        // rerouted patch can only deliver whatever a fresh allocation defaults to. Under the old
+        // rule this is 1.0, i.e. the gain the guest asked for was silently discarded.
+        Reg r2 = r;
+        patch_add(&r2, (void *)0x900, src, sg, (void *)0x300, 1, so);
+        float gain = 0.0f;
+        checkCase("and the new route falls back to the default gain",
+                  patch_delivers(&r2, (void *)0x900, &gain) == 1 && gain == 1.0f);
     }
 
     printf("\n=== 11. the source's release retires the record ===\n");
@@ -556,44 +681,63 @@ int main(void) {
     printf("\n=== 12. the guest-supplied patch size cannot wrap ===\n");
     {
         // get_required_memspace_size() formed the patch term as a signed int64 multiply and cast the
-        // product to uint64 only afterwards. With the values below the true byte count exceeds int64,
-        // so the product wrapped to a small positive number and the rack was accepted at a size far
-        // below what it then laid out. The fix bounds the factors before multiplying, so the same
-        // request is refused instead.
-        const int64_t sizeof_patch = 36;
-        const int64_t ceiling = (int64_t)UINT32_MAX - 8;
+        // product to uint64 only afterwards. With the values below the true byte count exceeds both
+        // int64 and uint64, so the product wrapped to a small positive number and the rack was
+        // accepted at a size far below what it then laid out. The fix bounds the factors before
+        // multiplying, so the same request is refused instead.
+        //
+        // This section models the production expression. It is a model, not the production path --
+        // patch_term_bytes() below is the same arithmetic, reimplemented, and nothing links the two.
+        const uint64_t sizeof_patch = 36;
+        const uint64_t ceiling = (uint64_t)UINT32_MAX - 8;
 
-        // The recorded counterexample.
-        const int64_t output_count = 4294567306LL;
-        const int64_t patches_per_output = 119315759LL;
+        // The recorded counterexample: output_count is a uint32 the export only checks is nonzero,
+        // patches_per_output an int32 it only checks is non-negative.
+        const uint64_t output_count = 4294567306ULL;
+        const uint64_t patches_per_output = 119315759ULL;
+
+        // The true product exceeds 2^64. Shown without a 128-bit type: multiplying out only the part
+        // that must fit, then checking the remaining factor pushes it over. 119315759 * 36 is about
+        // 4.3e9, and * 4294567306 is about 1.8e19, which is above UINT64_MAX (1.8446744e19).
+        //
+        // Established by division instead of by an overflowing product, so no expression here is UB:
+        // if patches_per_output * output_count > UINT64_MAX / sizeof_patch, the full product overflows.
+        checkCase("the product overflows 2^64 before sizeof is applied",
+                  patches_per_output > UINT64_MAX / sizeof_patch / output_count);
+
+        // The old form's wrap, reproduced as explicit unsigned modular arithmetic. No signed overflow
+        // is evaluated anywhere: each step is a uint64 multiply, which is defined to wrap mod 2^64.
+        const uint64_t wrap_step1 = patches_per_output * output_count;
+        const uint64_t wrap_full = wrap_step1 * sizeof_patch;
+        checkCase("mod-2^64 the old form wraps below the ceiling", wrap_full <= ceiling);
+        checkCase("and the wrapped value is the recorded 3201557528", wrap_full == 3201557528ULL);
 
         // The guarded form: compare before multiplying, exactly as production now does.
-        const int guarded_refuses = (patches_per_output > ceiling / sizeof_patch / output_count);
-        checkCase("the guarded form refuses it", guarded_refuses == 1);
+        checkCase("the guarded form refuses it", patch_term_refuses(patches_per_output, output_count));
 
-        // The old form, wrapping on the signed side. Multiplying these directly is UB in C, so the
-        // operand order is written to wrap through the product modulo 2^64 and reinterpreted -- which
-        // is what the reported build did, not a claim that every compiler must.
-        //
-        // The true byte count exceeds UINT64_MAX as well, so it must not be formed here either: the
-        // comparison below is made on the two factors, against the largest count the ceiling allows.
-        checkCase("the two factors exceed the largest count the ceiling allows",
-                  patches_per_output > ceiling / sizeof_patch / output_count);
+        // The maximum legal factor pair must still be accepted, and one past it refused. Both are
+        // driven through the same helper, so these assert the check itself, not an identity.
+        const uint64_t max_ok = ceiling / sizeof_patch / output_count;
+        checkCase("the largest factor pair the ceiling allows is accepted",
+                  !patch_term_refuses(max_ok, output_count));
+        checkCase("one past the largest accepted factor is refused",
+                  patch_term_refuses(max_ok + 1, output_count));
 
-        const int64_t wrapped = (int64_t)patches_per_output * (int64_t)output_count * sizeof_patch;
-        const uint64_t wrapped_u = (uint64_t)wrapped;
-        checkCase("the unguarded form wraps to something that looks acceptable",
-                  wrapped_u <= (uint64_t)ceiling);
+        // Large factors whose product is still below the ceiling must be accepted. The ceiling admits
+        // at most 119304646 patches in total, so 10000 * 10000 = 1e8 sits under it while neither
+        // factor is small. This checks the guard does not reject on a factor's magnitude alone.
+        checkCase("large but representable factors are accepted",
+                  !patch_term_refuses(10000ULL, 10000ULL));
 
         // A legal request must still pass, or the fix would reject valid racks.
-        const int64_t ok_per_output = 8192, ok_outputs = 2;
-        checkCase("a legal request still fits", ok_per_output * ok_outputs <= ceiling / sizeof_patch);
+        checkCase("a legal request still fits", !patch_term_refuses(8192ULL, 2ULL));
 
-        // The exact boundary: nothing above the quotient may be accepted.
+        // Nothing above the ceiling may be accepted, and the ceiling itself must be reachable.
+        checkCase("the boundary value is representable", ceiling == 4294967287ULL);
         checkCase("the boundary itself is accepted",
-                  (ceiling / sizeof_patch) * sizeof_patch <= ceiling);
+                  !patch_term_refuses(ceiling / sizeof_patch, 1ULL));
         checkCase("one past the boundary is refused",
-                  (ceiling / sizeof_patch + 1) > ceiling / sizeof_patch);
+                  patch_term_refuses(ceiling / sizeof_patch + 1ULL, 1ULL));
     }
 
     printf("\n=== summary: %d failure(s) ===\n", failures);
