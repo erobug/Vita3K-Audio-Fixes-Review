@@ -111,7 +111,7 @@ Upstream
 --------
   pr-a-aac   c501be38   pushed, PR #4577
   pr-c-ngs   7a823bea   pushed, PR #4576 (C43)
-  pr-c-ngs   5fc1d202   local only (C44), not pushed
+  pr-c-ngs   5fc1d202   pushed to PR #4576
                         (hardware package was built from 07543b9c; the diff is comments only)
 
   Pushing upstream needs an explicit declaration from the user. Review threads are left open until

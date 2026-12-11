@@ -143,8 +143,29 @@ A+C 合并 `4610-be23005e-erobug/r38ac`，33,363,456 B）。
 语音半速」当成对所有目标游戏成立，实际那条观察只属于 `PCSG01124`。`PCSG00992` 的语音在 NGS
 内部解 ATRAC9，不经过 AAC，所以 C 到位即可。两个 PR 因此各有独占的受益游戏，缺一不可。
 
-**状态：** C44 `5fc1d202` 已本地提交，**未推送上游**（等用户声明）。C44 已实机验证；
+**状态：** C44 `5fc1d202` **已推送上游**（用户本轮明确声明「推 PR 吧」）。`origin/pr-c-ngs`
+= `5fc1d202`，快进自 `1ded0f91`（C42）。C44 已实机验证；
 **C43 `7a823bea` 仍无独立的实机运行**（它的改动被 C44 包裹，C44 的实测覆盖了这条路径）。
+
+### R39 推送结果（#4576）
+
+| 项 | 结果 |
+|---|---|
+| 上游 `pr-c-ngs` | `1ded0f91` → **`5fc1d202`**（快进，44 提交）|
+| #4576 状态 | `open`，`mergeable: true`，44 提交 / 23 文件 |
+| review thread | **41 个，全部 resolved（0 未决）** |
+| 本轮 resolve 的 2 条 | `PRRT_...CFLQX`（`patch_bytes` 溢出）、`PRRT_...C9IWT`（destination generation）|
+| `action_required` | 0 |
+| `mergeable_state` | `blocked` —— 首次贡献者需维护者批准 CI，非代码问题 |
+| A 线 #4577 | 未动，仍 `c501be38`，21 thread / 20 resolved |
+
+`mergeable_state: blocked` 的原因是 `erobug` 为首次贡献者，Build/Format/CodeQL 三个 workflow
+停在 `action_required` 等维护者点批准，不是检查失败。这个状态从第一个 PR 起就一直如此。
+
+**#4577 剩下的 1 条未决是 AAC SBR Major，按要求保持未决。** 它要求先确定硬件到底报告哪个采样率，
+而现有证据两边都不能定：三个标题、8 个以上音频端口全是 `type=0`/48000，从未观察到 SBR 情形；
+14 次 AAC 解码全部 `declared=48000`。CodeRabbit 自己也已撤回「半速」的定性，但保留
+「未解决」。在这种状态下 resolve 它等于宣称证据比实际更强，所以不动。
 
 ### R39：证据分层（预审 §四 要求）
 
