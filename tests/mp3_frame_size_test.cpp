@@ -177,6 +177,19 @@ static uint32_t header_samples_mirror(const uint8_t *data, uint32_t size) {
     return frame_samples_table[ver][lyr];
 }
 
+// A faithful copy of get_mp3_packet_channels() from codec/src/mp3.cpp.
+static uint32_t packet_channels_mirror(const uint8_t *data, uint32_t size) {
+    if (!data || size < 4)
+        return 0;
+    if (((data[0] & 0xFF) != 0xFF)
+        || ((data[1] & 0xE0) != 0xE0)
+        || ((data[1] & 0x18) == 0x08)
+        || ((data[1] & 0x06) == 0x00))
+        return 0;
+    return ((data[3] & 0xC0) == 0xC0) ? 1u : 2u;
+}
+
+
 int main(void) {
     const int channels = 2;
     // What SceAudiodecUser.cpp sets as the per-channel PCM budget, doubled for stereo.
@@ -296,6 +309,68 @@ int main(void) {
             check("a matching declaration admits every frame", right.admitted == right.frames);
 
             free(stream);
+        }
+    }
+
+    printf("\n=== R32: the packet must not widen the handle ===\n");
+    {
+        uint8_t h[4];
+
+        // mode 11 = single channel; stereo/joint/dual all carry two.
+        frame_header(h, 2, bitrate_index(2, 64), sample_rate_index(2, 22050), 0, 1);
+        printf("  mono header mode bits 0x%02X -> %u channel(s)\n", h[3] & 0xC0,
+               packet_channels_mirror(h, sizeof(h)));
+        check("a real mono header reports one channel", packet_channels_mirror(h, sizeof(h)) == 1);
+
+        frame_header(h, 2, bitrate_index(2, 64), sample_rate_index(2, 22050), 0, 0);
+        printf("  stereo header mode bits 0x%02X -> %u channel(s)\n", h[3] & 0xC0,
+               packet_channels_mirror(h, sizeof(h)));
+        check("a real stereo header reports two channels", packet_channels_mirror(h, sizeof(h)) == 2);
+
+        // The decision send() makes now: a widening packet is refused for a mono handle.
+        uint8_t mono[4];
+        uint8_t stereo[4];
+        frame_header(mono, 2, bitrate_index(2, 64), sample_rate_index(2, 22050), 0, 1);
+        frame_header(stereo, 2, bitrate_index(2, 64), sample_rate_index(2, 22050), 0, 0);
+        const uint32_t declared = 1;
+        check("a stereo packet on a mono handle is refused",
+              packet_channels_mirror(stereo, sizeof(stereo)) > declared);
+        check("a mono packet is not refused",
+              !(packet_channels_mirror(mono, sizeof(mono)) > declared));
+
+        // Fewer channels than declared is accepted on purpose: it cannot overflow the budget.
+        const uint32_t stereo_handle = 2;
+        check("a mono packet on a stereo handle is not refused",
+              !(packet_channels_mirror(mono, sizeof(mono)) > stereo_handle));
+    }
+
+    printf("\n=== R32: an unopened AAC codec is not a usable decoder ===\n");
+    {
+        // The constructor used to guard avcodec_open2 with assert(err == 0), which Release compiles
+        // out. FFmpeg rejects some rates; opening one here shows the failure is reachable, so the
+        // resampler succeeding is not evidence that the codec is open.
+        const AVCodec *aac = avcodec_find_decoder(AV_CODEC_ID_AAC);
+        check("the AAC decoder is present", aac != NULL);
+
+        if (aac) {
+            struct Probe { int rate; const char *label; };
+            const Probe probes[] = {
+                { 48000, "48000 Hz (the declared rate)" },
+                { 192000, "192000 Hz (rejected by FFmpeg)" },
+            };
+
+            for (size_t i = 0; i < sizeof(probes) / sizeof(probes[0]); i++) {
+                AVCodecContext *ctx = avcodec_alloc_context3(aac);
+                av_channel_layout_default(&ctx->ch_layout, 1);
+                ctx->sample_rate = probes[i].rate;
+                const int err = avcodec_open2(ctx, aac, NULL);
+                printf("  AAC open at %-32s -> %s\n", probes[i].label, err < 0 ? "error" : "ok");
+                if (probes[i].rate == 192000)
+                    check("a rejected rate really fails to open", err < 0);
+                else
+                    check("a normal rate still opens", err == 0);
+                avcodec_free_context(&ctx);
+            }
         }
     }
 

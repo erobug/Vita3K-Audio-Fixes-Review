@@ -1,7 +1,7 @@
 From 2bb0b23eb09a510616a15f5424bb9a0e8bfba60d Mon Sep 17 00:00:00 2001
 From: erobug <erobug@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 19:59:04 +0800
-Subject: [PATCH 34/39] ngs: stop deque_insert ordering against retired patches
+Subject: [PATCH 34/40] ngs: stop deque_insert ordering against retired patches
 
 deque_insert walked every patch recorded for the queued voices and took the
 lowest destination position among them. resort_to_respect_dependencies

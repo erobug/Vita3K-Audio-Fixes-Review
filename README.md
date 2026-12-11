@@ -1,9 +1,9 @@
 # Vita3K NGS / AAC 音频修复 —— PR 预审阅分支
 
 [![upstream](https://img.shields.io/badge/upstream-f58ed333-blue)]()
-[![pr](https://img.shields.io/badge/PR%20%234577%20%2F%20%234576-pushed%20A10%20%2B%20C39-brightgreen)]()
+[![pr](https://img.shields.io/badge/PR%20%234577%20%2F%20%234576-staged%20A11%20%2B%20C40-orange)]()
 [![build](https://img.shields.io/badge/build-BUILD%3D0%20(3%2F3%20states)-brightgreen)]()
-[![runtime](https://img.shields.io/badge/runtime-R30%20verified%20%2F%20R31%20awaiting%20playthrough-orange)]()
+[![runtime](https://img.shields.io/badge/runtime-R31%20verified%20%2F%20R32%20awaiting%20playthrough-orange)]()
 
 本仓库是向 [Vita3K](https://github.com/Vita3K/Vita3K) 提交两个独立 PR 的**预审阅分支**。
 

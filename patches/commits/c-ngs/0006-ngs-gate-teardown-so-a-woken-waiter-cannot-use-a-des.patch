@@ -1,7 +1,7 @@
 From 9feda597e2685f28c7091004bc72831260e0a2cc Mon Sep 17 00:00:00 2001
 From: vita3k-fix <fix@local>
 Date: Wed, 9 Dec 2026 12:08:15 +0800
-Subject: [PATCH 06/39] ngs: gate teardown so a woken waiter cannot use a
+Subject: [PATCH 06/40] ngs: gate teardown so a woken waiter cannot use a
  destroyed object
 
 Review round 4, C-1. Keeping SystemHostState alive with shared_ptr fixed the

@@ -1,7 +1,7 @@
 From d4d79ba0223fa94041b1ebe4e07ad17d95b17272 Mon Sep 17 00:00:00 2001
 From: erobug <erobug@users.noreply.github.com>
 Date: Fri, 11 Dec 2026 07:41:54 +0800
-Subject: [PATCH 38/39] ngs: count segment progress instead of accumulating in
+Subject: [PATCH 38/40] ngs: count segment progress instead of accumulating in
  the float position
 
 fPosition is a float32 in the guest-visible state block, and the envelope advanced it by

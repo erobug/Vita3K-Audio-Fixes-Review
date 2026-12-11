@@ -1,0 +1,63 @@
+Vita3K audio fixes -- R32 build summary
+======================================
+
+Three clean full rebuilds: every .obj, .pdb and .lib under vita3k/ and tools/ removed first.
+
+PR A  (Codec output sizing and frame length)
+  branch   pr-a-aac
+  commit   62267fea  "codec: refuse an unopened AAC codec, and gate MP3 packets by channel count"
+  commits  11 since f58ed333
+  version  4561-62267fea-erobug/pr-a-aac
+  log      R32a_build.log       result BUILD_EXIT=0
+
+PR C  (NGS state lifecycle + DSP)
+  branch   pr-c-ngs
+  commit   afee8bab  "ngs: keep the sub-sample carry across an instant envelope point"
+  commits  40 since f58ed333
+  version  4590-afee8bab-erobug/pr-c-ngs
+  log      R32c_build.log       result BUILD_EXIT=0
+
+  Self-check: the previous C build was 4589-58757cb5 and this round added one commit, so the
+  count must move by one. 4590 - 4589 = 1.
+
+A + C (test build, not a PR branch)
+  branch   r31ac   (merge of pr-a-aac and pr-c-ngs)
+  commits  55 since f58ed333
+  version  4605-a02e6476-erobug/r31ac
+  log      R32ac_build.log      result BUILD_EXIT=0
+
+Packages
+--------
+  Vita3K_R32_A_62267FEA      138 files,  96,572,349 bytes
+  Vita3K_R32_C_AFEE8BAB      138 files,  96,636,861 bytes
+  Vita3K_R32_AC_A02E6476     138 files,  96,648,125 bytes
+
+  Each was checked against the build output directory: the packaged Vita3K.exe has the same
+  SHA-256 as the one the build produced, and its version string names the commit above. 138
+  files is the clean-package invariant; a played package gains cache/shaders/, shaderlog/,
+  texturelog/ and vita3k.log.
+
+Tests
+-----
+  18 suites, 447 assertions, all passing.
+
+  envelope_segment_test   27  (was 21 -- case 8: the sub-sample carry across an instant point)
+  mp3_frame_size_test     37  (was 29 -- real-header channel modes, and a real avcodec_open2()
+                               at a rate FFmpeg rejects)
+  codec_partly_decode     60  (was 54 -- the room a drain leaves behind, which the packet the
+                               guest supplied must get to use)
+
+Format
+------
+  clang-format --dry-run --Werror clean on all five changed files:
+    vita3k/codec/include/codec/state.h
+    vita3k/codec/src/aac.cpp
+    vita3k/codec/src/mp3.cpp
+    vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
+    vita3k/ngs/src/modules/envelope.cpp
+
+Notes
+-----
+The Major was a path that only an assert covered. Release compiles asserts out, and the other
+half of the check -- the resampler -- could succeed on its own, which made the missing half look
+fine. "The part I check works" is not "the thing works".

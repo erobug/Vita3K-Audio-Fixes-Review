@@ -1,0 +1,166 @@
+From 62267fea824ce1ed78888e7ab8f24dc30ea8312a Mon Sep 17 00:00:00 2001
+From: erobug <erobug@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 14:16:20 +0800
+Subject: [PATCH 11/11] codec: refuse an unopened AAC codec, and gate MP3
+ packets by channel count
+
+Three findings from the R32 review of the A line.
+
+1. AacDecoderState only guarded avcodec_open2 with assert(err == 0). Release compiles
+   asserts out, and is_usable() tests only the resampler, so a failed open could still be
+   configured for a resampler at that layout and rate and be reported usable. The creation
+   export then registered a handle whose context was never opened, and the first decode
+   called into it. Log the failure and leave swr null with the broken flag set, which is
+   what makes is_usable() refuse the handle before registration.
+
+2. After the pre-send drain emptied the backlog, the code continued unconditionally.
+   sceAudiodecDecode has one slot, so that ended the call with es_size_used == 0 while room
+   remained and the guest had supplied a packet: mono AAC with a 1536-byte budget, a
+   1024-sample frame leaving 256 queued, the next call draining them into 512 bytes and
+   abandoning the other 1024. Recompute what the drain actually left and only skip the send
+   when the slot cannot hold one more interleaved sample.
+
+3. The pre-send gate reads the live channel count. A stereo packet on a mono handle passed
+   while the layout was still mono and changed it during send(); every later frame then
+   needed more room than the budget held. receive() stopped handing out audio, the packet
+   was already consumed, and ClearContext does not restore the layout, so the handle stayed
+   stuck. Parse the packet's own channel mode and refuse a widening packet before send().
+   Fewer channels than declared are still accepted: that direction cannot overflow.
+
+State: declared_channels records what the handle was created for.
+---
+ vita3k/codec/include/codec/state.h            |  4 +++
+ vita3k/codec/src/aac.cpp                      | 12 ++++++-
+ vita3k/codec/src/mp3.cpp                      | 35 ++++++++++++++++++-
+ .../modules/SceAudiodec/SceAudiodecUser.cpp   | 17 ++++++++-
+ 4 files changed, 65 insertions(+), 3 deletions(-)
+
+diff --git a/vita3k/codec/include/codec/state.h b/vita3k/codec/include/codec/state.h
+index ccf5dfef..604d5a8f 100644
+--- a/vita3k/codec/include/codec/state.h
++++ b/vita3k/codec/include/codec/state.h
+@@ -342,6 +342,10 @@ struct Mp3DecoderState : public DecoderState {
+      */
+     uint32_t max_frame_samples = 1152;
+ 
++    /// Channel count this handle was created for. The PCM budget follows it, so a packet that would
++    /// change the decoder's layout is refused before send().
++    uint32_t declared_channels = 0;
++
+     uint32_t get(DecoderQuery query) override;
+     uint32_t get_es_size() override;
+ 
+diff --git a/vita3k/codec/src/aac.cpp b/vita3k/codec/src/aac.cpp
+index 09a1651e..6ece1b92 100644
+--- a/vita3k/codec/src/aac.cpp
++++ b/vita3k/codec/src/aac.cpp
+@@ -48,7 +48,17 @@ AacDecoderState::AacDecoderState(uint32_t sample_rate, uint32_t channels)
+     context->sample_rate = sample_rate;
+ 
+     int err = avcodec_open2(context, codec, nullptr);
+-    assert(err == 0);
++    if (err < 0) {
++        LOG_WARN("AAC decoder failed to open: {}.", log_hex(static_cast<uint32_t>(err)));
++        // Nothing below works without an open codec: receive() would call avcodec_send_packet on a
++        // context that was never opened. Leaving it to the assert() is not enough, because Release
++        // compiles asserts out -- and the resampler can still be configured at this layout and rate,
++        // so building it would make is_usable() report a working decoder for a dead context.
++        // swr stays null and resampler_broken stays set, so the creation export refuses the handle
++        // instead of registering it.
++        resampler_broken = true;
++        return;
++    }
+ 
+     swr = nullptr;
+ 
+diff --git a/vita3k/codec/src/mp3.cpp b/vita3k/codec/src/mp3.cpp
+index 1a64f248..d1ba84f8 100644
+--- a/vita3k/codec/src/mp3.cpp
++++ b/vita3k/codec/src/mp3.cpp
+@@ -88,6 +88,24 @@ const uint16_t mpeg_frame_samples[4][4] = {
+ // Slot size (MPEG unit of measurement) - use [layer]
+ const uint8_t mpeg_slot_size[4] = { 0, 1, 1, 4 }; // Rsvd, 3, 2, 1
+ 
++/// Channel count declared by this packet's own MP3 header, or 0 if the header is unusable.
++///
++/// The mode field is the top two bits of the fourth byte: 11 is single channel, everything else
++/// (stereo, joint stereo, dual channel) carries two. Reading it up front is what keeps a packet from
++/// changing the decoder's layout during send(), which would leave the handle needing more room per
++/// frame than the budget the guest declared.
++static uint32_t get_mp3_packet_channels(const uint8_t *data, uint32_t size) {
++    if (!data || size < 4)
++        return 0;
++    if (((data[0] & 0xFF) != 0xFF)
++        || ((data[1] & 0xE0) != 0xE0) // 3 sync bits
++        || ((data[1] & 0x18) == 0x08) // Version rsvd
++        || ((data[1] & 0x06) == 0x00)) // Layer rsvd
++        return 0;
++
++    return ((data[3] & 0xC0) == 0xC0) ? 1u : 2u;
++}
++
+ /// Samples per frame declared by this packet's own MP3 header, or 0 if the header is unusable.
+ ///
+ /// The tables above are keyed by the version and layer in the header. get_mp3_data_size() returns the
+@@ -160,6 +178,20 @@ bool Mp3DecoderState::send(const uint8_t *data, uint32_t size) {
+     // the frame is already out of the decoder, and dropping it there leaves the guest with a reported
+     // success, a consumed packet and no audio. Comparing the header up front keeps the ES untouched
+     // and turns a silent data loss into a reported error.
++    // Refuse a packet that carries more channels than this handle was built for, before it is
++    // consumed. The PCM budget follows the declared channel count, so a packet that widens the layout
++    // during send() leaves the next frame needing more room than the budget holds: the capacity check
++    // then stops handing out audio while the packet has already been consumed, and the handle stays
++    // stuck because the layout it switched to is never restored. Fewer channels than declared are not
++    // refused: that direction cannot overflow the budget.
++    const uint32_t packet_channels = get_mp3_packet_channels(data, size);
++    if (packet_channels > declared_channels) {
++        LOG_WARN("Mp3 packet carries {} channel(s) but this decoder was built for {}; rejecting it.",
++            packet_channels, declared_channels);
++        es_size_used = 0;
++        return false;
++    }
++
+     const uint32_t header_samples = get_mp3_frame_samples(data, size);
+     if (header_samples > max_frame_samples) {
+         LOG_WARN("Mp3 packet declares {} samples per frame but this decoder was built for {}; rejecting it.",
+@@ -273,7 +305,8 @@ bool Mp3DecoderState::receive(uint8_t *data, DecoderSize *size) {
+ }
+ 
+ Mp3DecoderState::Mp3DecoderState(uint32_t channels, uint32_t max_samples_per_frame)
+-    : max_frame_samples(max_samples_per_frame ? max_samples_per_frame : 1152) {
++    : max_frame_samples(max_samples_per_frame ? max_samples_per_frame : 1152)
++    , declared_channels(channels ? channels : 1) {
+     codec = avcodec_find_decoder(AV_CODEC_ID_MP3);
+     assert(codec);
+ 
+diff --git a/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp b/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
+index 1399271b..595a7747 100644
+--- a/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
++++ b/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
+@@ -472,7 +472,22 @@ static int decode_audio_frames(EmuEnvState &emuenv, const char *export_name, Sce
+             // Skipping the send is what makes continuing safe, and that is decided once, below. A drain
+             // that made no progress at all still ends the call: there the decoder has nothing further to
+             // place in any slot, so continuing would only spin.
+-            continue;
++            //
++            // But "no backlog" does not mean "no room". Continuing unconditionally ended the call for
++            // sceAudiodecDecode, which has exactly one slot: with mono AAC and a 1536-byte budget, a
++            // 1024-sample frame leaves 256 samples queued, the next call drains them into 512 bytes, and
++            // the remaining 1024 bytes plus the packet the guest supplied went unused. So recompute the
++            // room the drain actually left -- frame_used is not updated by the writes inside
++            // drain_pending() -- and only skip the send when the slot truly cannot take one more sample.
++            frame_used = ctrl->pcm_size_given - frame_start;
++            const uint32_t remaining_now = (frame_used < ctrl->pcm_size_max)
++                ? ctrl->pcm_size_max - frame_used
++                : 0;
++            const uint32_t channels_now = decoder->get(DecoderQuery::CHANNELS);
++            if (channels_now == 0 || remaining_now < channels_now * sizeof(int16_t))
++                continue;
++
++            // Room remains: fall through to the send gate below with the updated frame_used.
+         }
+ 
+         // Stop unless the room left can hold one whole frame of this decoder.
+-- 
+2.56.0.windows.4.niugit
+

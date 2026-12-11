@@ -1,7 +1,7 @@
 From f5fbbb83d30b4caad30fc240f8ecbd30581e492c Mon Sep 17 00:00:00 2001
 From: erobug <erobug@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 19:54:05 +0800
-Subject: [PATCH 32/39] ngs: keep release progress when uReleaseMsecs changes
+Subject: [PATCH 32/40] ngs: keep release progress when uReleaseMsecs changes
  mid-ramp
 
 The release branch read uReleaseMsecs on every sample and divided an

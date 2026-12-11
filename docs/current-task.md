@@ -4,7 +4,42 @@
 
 ---
 
-## R31（当前）——第十轮三条 minor 已修完，C 线另修一处 clamp 上界截断
+## R32（当前）——第十一轮：一条 Major 藏在 assert 后面，三条 Minor
+
+R31 推完之后 CodeRabbit 给了四条，四条都真实。
+
+| # | 线 | 级别 | 问题 |
+|---|---|---|---|
+| 1 | A | **Major** | AAC 构造只用 `assert` 保证 `avcodec_open2()` 成功；Release 编译掉 assert，而 `is_usable()` 只看重采样器，重采样器能成功就放行了死 context |
+| 2 | A | Minor | 预发送排空后无条件 `continue`，`sceAudiodecDecode` 单槽时直接结束调用，剩余空间与 guest 递的包都没用上 |
+| 3 | A | Minor | 发送门读实时声道数；单声道句柄收到立体声包后 layout 被改变，此后每帧放不下，句柄永久卡死 |
+| 4 | C | Minor | clamp 对零时长点把计数器清零，丢掉了属于后一段的亚样本进位 |
+
+修复要点：
+
+- AAC：打开失败即置 `resampler_broken` 并返回，`is_usable()` 为假，创建导出注册前拒绝
+- 排空：重算 `frame_used` 与剩余空间，装得下一个交错样本就继续落到发送门
+- MP3：`send()` 按包自身声道模式（第 4 字节高两位）与 `declared_channels` 比较，变宽就拒绝
+- envelope：零时长点不碰计数器；静止状态照旧显式清零
+
+证据等级这次提高了一档：AAC 那条不再是模型推断，`mp3_frame_size_test.cpp` 真的调 `avcodec_open2()`，
+实测 192 kHz 返回 error、48 kHz 正常。
+
+### 构建
+
+| PR | 分支 | 提交 | 版本 | BUILD_EXIT |
+|---|---|---|---|---|
+| A | `pr-a-aac` | `62267fea` | `4561-62267fea` | 0 |
+| C | `pr-c-ngs` | `afee8bab` | `4590-afee8bab` | 0 |
+| A+C | `r31ac` | 合并 | `4605-a02e6476` | 0 |
+
+测试 18 套件 / **447** 条断言全过；5 个改动文件 clang-format 干净。
+
+### 待办
+
+预审 → 实机 → **用户明确声明后**再推。两个 PR 各领先 origin 1 个提交。
+
+## R31 ——第十轮三条 minor 已修完，C 线另修一处 clamp 上界截断
 
 三条意见：一条在 C 线、两条在 A 线。
 

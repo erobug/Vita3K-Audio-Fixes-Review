@@ -442,6 +442,55 @@ static void test_mp3_header_mismatch(void) {
     check("and it writes its own frame size", narrower.pcm_written == 576 * 2);
 }
 
+// ---- R32: the room a drain leaves behind -------------------------------------------------------
+//
+// The pre-send drain empties the backlog, then used to continue unconditionally. sceAudiodecDecode
+// has one slot, so that ended the call with es_size_used == 0 even when the slot still had room and
+// the guest had supplied a packet.
+struct DrainSlot {
+    uint32_t pcm_given = 0;
+    bool es_consumed = false;
+};
+
+static DrainSlot drain_slot(bool fall_through, uint32_t budget, uint32_t backlog_bytes,
+                            uint32_t bytes_per_sample) {
+    DrainSlot out;
+    out.pcm_given = backlog_bytes < budget ? backlog_bytes : budget;
+    if (!fall_through)
+        return out; // old shape: the call ends here
+
+    const uint32_t remaining = budget - out.pcm_given;
+    if (remaining >= bytes_per_sample)
+        out.es_consumed = true; // room left, so the gate lets the packet through
+    return out;
+}
+
+static void test_drain_leaves_room(void) {
+    std::printf("\nR32 a drained backlog does not end the call when room remains\n");
+
+    // Mono AAC, 1536-byte budget: a 1024-sample frame is 2048 bytes, so 256 samples (512 bytes) stay
+    // queued. The next call drains those 512 bytes and has 1024 left.
+    const uint32_t budget = 1536;
+    const uint32_t bytes_per_sample = 2; // mono, 16-bit
+    const uint32_t backlog = 512;
+
+    const DrainSlot old_outcome = drain_slot(false, budget, backlog, bytes_per_sample);
+    check("old: the backlog is drained", old_outcome.pcm_given == 512);
+    check("old: the packet is never sent", !old_outcome.es_consumed);
+
+    const DrainSlot new_outcome = drain_slot(true, budget, backlog, bytes_per_sample);
+    check("new: the backlog is drained", new_outcome.pcm_given == 512);
+    check("new: the remaining 1024 bytes are used", new_outcome.es_consumed);
+
+    // A drain that fills the slot must still skip the send: there is nowhere to put another frame.
+    const DrainSlot full = drain_slot(true, budget, budget, bytes_per_sample);
+    check("a full slot still skips the send", !full.es_consumed);
+
+    // One byte short of an interleaved sample is also a skip, not a send into no room.
+    const DrainSlot almost = drain_slot(true, budget, budget - (bytes_per_sample - 1), bytes_per_sample);
+    check("a slot without room for one sample skips the send", !almost.es_consumed);
+}
+
 int main(void) {
     std::printf("the four findings of the review of 30056a51 (A-8)\n");
 
@@ -450,6 +499,7 @@ int main(void) {
     test_size_query_progress();
     test_nframes_continue();
     test_capacity_span();
+    test_drain_leaves_room();
     test_mp3_header_mismatch();
 
     std::printf("\n%d failure(s)\n", failures);

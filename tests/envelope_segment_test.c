@@ -260,15 +260,23 @@ static float advance_sample_legacy(Env *e, int sample_rate, const float *shared_
 // `exact_bound` chooses how the clamp's upper limit is derived:
 //   true  -- raw uMsecsToNextPoint widened to double (what the code does now)
 //   false -- the same value rounded through float first (what it did before this fix)
-static void advance_block(Env *e, int sample_rate, int granularity, bool exact_bound) {
+static void advance_block(Env *e, int sample_rate, int granularity, bool exact_bound,
+                          bool reset_on_instant) {
     const uint32_t len_ms = e->points[e->nCurrentPoint].msecs;
     const double bound_ms = exact_bound ? (double)len_ms : (double)(float)len_ms;
     const double bound_samples = bound_ms * (double)sample_rate / 1000.0;
 
-    if (e->seg_samples_done > bound_samples)
-        e->seg_samples_done = bound_samples;
-    if (e->seg_samples_done < 0.0)
-        e->seg_samples_done = 0.0;
+    // A zero-length point carries no time of its own, so there is nothing to clamp against. The old
+    // shape zeroed the counter anyway, which threw away the fraction of a sample that had carried
+    // past the previous segment's end.
+    if (len_ms == 0 && !reset_on_instant) {
+        // keep the carry
+    } else {
+        if (e->seg_samples_done > bound_samples)
+            e->seg_samples_done = bound_samples;
+        if (e->seg_samples_done < 0.0)
+            e->seg_samples_done = 0.0;
+    }
 
     for (int i = 0; i < granularity; i++)
         advance_sample(e, sample_rate);
@@ -497,8 +505,8 @@ int main(void) {
         rounded.seg_samples_done = seed_ms * sample_rate / 1000.0;
 
         for (int b = 0; b < 64; b++) {
-            advance_block(&exact, sample_rate, granularity, true);
-            advance_block(&rounded, sample_rate, granularity, false);
+            advance_block(&exact, sample_rate, granularity, true, true);
+            advance_block(&rounded, sample_rate, granularity, false, true);
         }
 
         printf("  after 64 blocks: exact completed=%d, rounded completed=%d\n",
@@ -517,11 +525,65 @@ int main(void) {
         normal_exact.state = ACTIVE;
         Env normal_rounded = normal_exact;
         for (int b = 0; b < 20; b++) {
-            advance_block(&normal_exact, sample_rate, granularity, true);
-            advance_block(&normal_rounded, sample_rate, granularity, false);
+            advance_block(&normal_exact, sample_rate, granularity, true, true);
+            advance_block(&normal_rounded, sample_rate, granularity, false, true);
         }
         checkCase("a 100 ms segment completes with the exact bound", normal_exact.completed_once);
         checkCase("and it completed with the rounded bound too", normal_rounded.completed_once);
+    }
+
+    printf("\n=== 8. an instant point keeps the sub-sample carry (#R32) ===\n");
+    {
+        // Linear points (74 ms, 1), (0 ms, 1), (1 ms, 0) at 44100 Hz. 74 ms is 3263.4 samples, so a
+        // block that begins just after that segment completed carries about 0.6 samples into the
+        // instant point. That carry belongs to the 1 ms segment after it; clearing it on the instant
+        // point restarts the decay at its own t = 0.
+        const int sample_rate = 44100;
+        const double carry_samples = 0.6;
+
+        Env keep = {0};
+        keep.num_points = 3;
+        keep.points[0] = (Point){ 1.0f, 74 };
+        keep.points[1] = (Point){ 1.0f, 0 };
+        keep.points[2] = (Point){ 0.0f, 1 };
+        keep.state = ACTIVE;
+        keep.nCurrentPoint = 1;                 // sitting on the instant point
+        keep.seg_samples_done = carry_samples;  // carrying over from the segment before it
+        keep.fCurrentHeight = 1.0f;
+
+        Env drop = keep;
+
+        // Both models apply what the head of process() does for a zero-length point, then render one
+        // sample. The gain returned is the one that sample was multiplied by.
+        const float gain_keep = advance_sample(&keep, sample_rate);   // carry preserved
+        drop.seg_samples_done = 0.0;                                  // the old clamp, on the instant point
+        const float gain_drop = advance_sample(&drop, sample_rate);
+
+        const double t_carry = carry_samples / (1.0 * sample_rate / 1000.0);
+        const float expected = (float)(1.0 - t_carry);
+
+        printf("  expected first decay gain with the carry: %.6f\n", (double)expected);
+        printf("  kept %.6f / dropped %.6f\n", (double)gain_keep, (double)gain_drop);
+        printf("  counters after the sample: kept %.3f / dropped %.3f\n",
+            keep.seg_samples_done, drop.seg_samples_done);
+
+        checkCase("both models consumed the instant point",
+            keep.nCurrentPoint == 2 && drop.nCurrentPoint == 2);
+        checkCase("the kept model decays from the carried position",
+            gain_keep < 0.995f && gain_keep > 0.98f);
+        checkCase("and it matches the arithmetic", gain_keep == expected);
+        checkCase("the old shape starts the decay at full scale", gain_drop > 0.999f);
+        checkCase("the two differ by the carry",
+            (keep.seg_samples_done - drop.seg_samples_done) > 0.5
+                && (keep.seg_samples_done - drop.seg_samples_done) < 0.7);
+
+        // Terminal rest still clears the counter, or a finished envelope would keep a stale position.
+        Env rest = {0};
+        rest.num_points = 1;
+        rest.points[0] = (Point){ 0.0f, 0 };
+        rest.state = ACTIVE;
+        advance_sample(&rest, sample_rate);
+        checkCase("a terminal instant point still settles at zero", rest.seg_samples_done == 0.0);
     }
 
     printf("\n=== summary: %d failure(s) ===\n", failures);
