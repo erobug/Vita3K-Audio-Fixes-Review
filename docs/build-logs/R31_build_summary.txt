@@ -26,8 +26,12 @@ PR C  (NGS state lifecycle + DSP)
 
 Packages
 --------
-  Vita3K_R31_C_D4D79BA0    138 files, built from the build output directory
-  Vita3K_R31_A_072BADF2    138 files, same discipline
+  Vita3K_R31_C_D4D79BA0    138 files,  96,636,861 bytes
+  Vita3K_R31_A_072BADF2    138 files,  96,570,813 bytes
+
+  Both are built from the build output directory, never from a previous package, and both
+  were checked against it: the packaged Vita3K.exe has the same SHA-256 as the one the build
+  produced, and its embedded version string names the commit above.
 
   138 files is the clean-package invariant. A package that has been played gains
   cache/shaders/, shaderlog/, texturelog/ and vita3k.log; config.yml and a root-level
