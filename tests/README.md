@@ -54,7 +54,7 @@ silently lost the line for whichever suites finished first); exit codes now go t
 | `envelope_release_test.cpp` | Release ramp: start gain, completion, and silence for the rest of the block; release durations across the whole `uint32` range, and a duration change mid-ramp | 41 |
 | `envelope_replay_test.cpp` | Release state across playback cycles: an interrupted release must not silence the voice when it plays again | 9 |
 | `envelope_lifecycle_test.cpp` | Point-index clamping before use, and pause/resume leaving a mid-release ramp alone | 14 |
-| `scheduler_release_test.c` | A ramping release keeps the voice queued for every block it lasts; downstream modules still see the last block; a bypassed envelope does not own the release; a release owner that cannot run this pass is treated as no owner | 24 |
+| `scheduler_release_test.c` | A ramping release keeps the voice queued for every block it lasts; downstream modules still see the last block; a bypassed envelope does not own the release; a release owner that cannot run this pass is treated as no owner; the abandoned-release mute gate, snapshot skipping, and FINALIZING staying runnable | 51 |
 | `envelope_segment_test.c` | Segment rewind on replay, steady amplitude for an all-instant loop, the player keeping its position while a release ramps; segment progress over a 1000000 ms point, run against the pre-fix float accumulator; and the per-block clamp bound, which must not round the length through float | 21 |
 | `module_pass_test.c` | Biquad history cleared only on a transition into ACTIVE, so a reused voice does not filter the previous playback into the new one; a zero wet level attenuating rather than returning early; `Comb::init` keeping damping below 1, and how much of the diffusion range that ceiling re-tunes | 20 |
 | `rack_addressing_test.cpp` | Rack base alignment refused before placement-new; the raw-pointer lookup key, and why the two `Ptr` spellings disagree on the page-table path | 11 |
@@ -164,7 +164,7 @@ export bodies (and by the emulator actually running the title), not by these fil
 
 ---
 
-## `mp3_frame_size_test.cpp` — real bitstreams, all three MPEG versions (17 checks)
+## `mp3_frame_size_test.cpp` — real bitstreams, all three MPEG versions (29 checks)
 
 This closes the gap R4 raised: previously the MP3 work was only justified by the
 capacity arithmetic, which says nothing about what the real decoder emits.

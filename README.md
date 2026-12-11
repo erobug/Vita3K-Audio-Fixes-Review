@@ -61,7 +61,8 @@
 - **每轮都要有实机验证的二进制**，用干净全量构建（不是增量），两个配置分别构建、分别交付。
 - **实机结论只写进本仓库**（README / CHANGELOG / build-logs），不提前写进 PR 描述。
 
-当前所处位置：**预审阶段**。R26 已修完 R25 复审的问题，两组干净全量构建均实机通过。
+当前所处位置：**预审阶段**。R31 的三条 minor 已修完，A、C、A+C 三个包均干净全量构建，
+R31 预审版本已实机通过。构建通过与实机通过是两件事，下面分别记录。
 
 R27 修完了复审的三条（`init_rack` 的 `voice_count` 上界、文档旧口径、空的阈值断言），
 另自己发现两处它没提的：测试的 `sizeof` 常量全错（因此那些断言是自洽而非生产验证），
@@ -89,11 +90,11 @@ cd Vita3K-Audio-Fixes-Review
 git clone https://github.com/Vita3K/Vita3K.git vita3k
 cd vita3k && git checkout f58ed333
 
-# 应用 PR A（8 个提交）
+# 应用 PR A（10 个提交）
 git checkout -b pr-a-aac f58ed333
 git am ../patches/commits/a-codec/*.patch
 
-# 应用 PR C（31 个提交，另起分支，同样基于 f58ed333）
+# 应用 PR C（39 个提交，另起分支，同样基于 f58ed333）
 git checkout -b pr-c-ngs f58ed333
 git am ../patches/commits/c-ngs/*.patch
 ```
@@ -128,7 +129,8 @@ PR A 单独   → 无法运行                 ← 上游已崩溃（测试依�
 | **PR C 单独** | ✅ | ✅ 正常启动，语音半速（R19 exe `AEFEE434`）|
 | **PR A + C** | ✅ | ✅ **语音、BGM、音效全部正常**（R19 `9D820F59`；**R21 `78349ACD` 复测仍正常**）|
 
-**目前实机验证到的最新版本是 R26**（A+C 联合 `F35B1074` 与 C 单独 `B112385A` 均通过，2026-12-10）：`PCSG01124` 与
+**目前实机验证到的最新版本是 R31**（A+C 联合 `4601-80623185` 通过，2026-12-11；此前的 R26 联合包 `F35B1074`、
+C 单独包 `B112385A` 也均通过）：`PCSG01124` 与
 `PCSG00992` 两个目标游戏均运行正常。此前 R19（PR #4576 第二轮复审 13 条修复后）做过 C 单独 10 分钟、
 A+C 15 分钟高频触发音效无掉音；R17 的对应结果是 C 单独 `CF38D3F1`、A+C `1149E7FE`。
 
@@ -342,7 +344,7 @@ R19 日志 `_log_c2.txt` 是 181,628 行。A+C 那一行同样没有留存日志
 ├── patches/
 │   ├── fix-audio-aac.patch        PR A 合并补丁（61.9 KB）
 │   ├── fix-ngs-state-dsp.patch    PR C 合并补丁（222.5 KB）
-│   └── commits/                   分提交补丁（39 个：A 8 + C 31，供 git am）
+│   └── commits/                   分提交补丁（49 个：A 10 + C 39，供 git am）
 ├── tests/                         专项测试源码与运行脚本
 │   ├── .gitignore                     忽略 runner 编译产物
 │   ├── README.md                      测试说明与边界声明
