@@ -1,8 +1,8 @@
 From 0d885b0e715313d02fdebe387bc4e558ad846a5f Mon Sep 17 00:00:00 2001
 From: erobug <erobug@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 19:51:32 +0800
-Subject: [PATCH 9/9] codec: refuse an AAC decoder whose resampler could not be
- set up
+Subject: [PATCH 09/10] codec: refuse an AAC decoder whose resampler could not
+ be set up
 
 The constructor configured the resampler for the declared layout and rate
 and, on failure, only logged it. The creation exports went on to register

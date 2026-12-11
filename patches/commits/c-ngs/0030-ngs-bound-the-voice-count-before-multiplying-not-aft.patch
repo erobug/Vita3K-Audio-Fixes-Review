@@ -1,7 +1,7 @@
 From e399523526c14fe239573acd9f2c59f21c3655db Mon Sep 17 00:00:00 2001
 From: erobug <289409326@qq.com>
 Date: Thu, 10 Dec 2026 13:55:08 +0800
-Subject: [PATCH 30/37] ngs: bound the voice count before multiplying, not
+Subject: [PATCH 30/38] ngs: bound the voice count before multiplying, not
  after accumulating
 
 Both problems the review of R25 named are real, and the second one is worse

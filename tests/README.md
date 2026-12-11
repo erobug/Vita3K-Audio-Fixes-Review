@@ -4,7 +4,7 @@ Standalone checks for behaviour that cannot be reached from a running game. Eigh
 that assert, and three probes. No dependency on the emulator build (only `ffmpeg_probe.c` and
 `mp3_frame_size_test.cpp` link FFmpeg).
 
-**392 assertions in total, all passing as of the R30 round** across 18 suites. Every suite
+**410 assertions in total, all passing as of the R31 round** across 18 suites. Every suite
 has a `run-*.bat`. The count grew in R30 because the R30 review found that the suites added
 in earlier rounds did not actually cover the behaviours those rounds had changed:
 

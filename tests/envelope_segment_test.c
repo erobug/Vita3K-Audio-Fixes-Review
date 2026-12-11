@@ -46,6 +46,13 @@ typedef struct {
     float release_start;
     bool release_silent;
 
+    // Samples advanced into the current segment.
+    //
+    // The authoritative segment position. fPosition is its guest-visible mirror, and for a long
+    // segment the mirror cannot represent the per-sample step: at 48 kHz the step is 0.0208 ms and
+    // one ulp above 524288 ms is 0.0625 ms, so adding to the float rounds back to the same value.
+    double seg_samples_done;
+
     // voice
     VoiceState state;
     bool is_releasing;
@@ -71,6 +78,7 @@ static void on_state_change(Env *e, VoiceState next) {
         e->nCurrentPoint = 0;
         e->fPosition = 0.0f;
         e->fCurrentHeight = 0.0f;
+        e->seg_samples_done = 0.0;
     }
 }
 
@@ -133,6 +141,114 @@ static float walk_and_sample(Env *e) {
         return e->fCurrentHeight;
     const float seg = (float)p->msecs;
     return seg > 0.0f ? interpolate(e->fCurrentHeight, p->amplitude, e->fPosition / seg) : e->fCurrentHeight;
+}
+
+// ---- the patched one-sample advance ----------------------------------------
+//
+// Gain first, then advance, matching process(): the sample that completes a segment is still
+// rendered at the old position, and the next sample starts in the next segment.
+static double segment_position_ms(const Env *e, int sample_rate) {
+    return e->seg_samples_done * 1000.0 / (double)sample_rate;
+}
+
+static float advance_sample(Env *e, int sample_rate) {
+    const int32_t num_points = (int32_t)e->num_points;
+    if (num_points <= 0)
+        return 0.0f;
+    if (e->nCurrentPoint < 0) e->nCurrentPoint = 0;
+    if ((uint32_t)e->nCurrentPoint >= e->num_points) e->nCurrentPoint = num_points - 1;
+
+    // Zero-length points are consumed before the sample they precede.
+    bool at_rest = false;
+    int32_t instant_steps = 0;
+    while (!e->nReleasing && instant_steps < num_points) {
+        const Point *instant = &e->points[e->nCurrentPoint];
+        if (instant->msecs > 0)
+            break;
+        e->fCurrentHeight = instant->amplitude;
+        instant_steps++;
+        const int32_t next = e->nCurrentPoint + 1;
+        if (next < num_points) { e->nCurrentPoint = next; continue; }
+        if (e->loop_end > 0 && e->loop_start < e->num_points && (int32_t)e->loop_start != e->nCurrentPoint) {
+            e->nCurrentPoint = (int32_t)e->loop_start;
+            continue;
+        }
+        e->seg_samples_done = 0.0;
+        e->fPosition = 0.0f;
+        at_rest = true;
+        break;
+    }
+    if (!e->nReleasing && instant_steps >= num_points) {
+        at_rest = true;
+        if (e->loop_end > 0 && e->loop_start < e->num_points)
+            e->nCurrentPoint = (int32_t)e->loop_start;
+    }
+
+    const Point *p = &e->points[e->nCurrentPoint];
+    const double segment_len = (double)p->msecs;
+
+    float height;
+    if (at_rest) {
+        height = e->fCurrentHeight;
+    } else if (segment_len > 0.0) {
+        double t = segment_position_ms(e, sample_rate) / segment_len;
+        if (t < 0.0) t = 0.0;
+        if (t > 1.0) t = 1.0;
+        height = interpolate(e->fCurrentHeight, p->amplitude, (float)t);
+    } else {
+        height = e->fCurrentHeight;
+    }
+
+    if (!e->nReleasing && !at_rest && segment_len > 0.0) {
+        e->seg_samples_done += 1.0;
+        double position_ms = segment_position_ms(e, sample_rate);
+        e->fPosition = (float)position_ms;
+        if (position_ms >= segment_len) {
+            e->fCurrentHeight = p->amplitude;
+            // Carry the overshoot, as the float subtraction used to.
+            e->seg_samples_done -= segment_len * (double)sample_rate / 1000.0;
+            if (e->seg_samples_done < 0.0) e->seg_samples_done = 0.0;
+            e->fPosition = (float)segment_position_ms(e, sample_rate);
+
+            const int32_t next = e->nCurrentPoint + 1;
+            if (next < num_points) {
+                e->nCurrentPoint = next;
+            } else if (e->loop_end > 0 && e->loop_start < e->num_points) {
+                e->nCurrentPoint = (int32_t)e->loop_start;
+            } else {
+                e->seg_samples_done = 0.0;
+                e->fPosition = 0.0f;
+            }
+        }
+    }
+
+    return height;
+}
+
+// ---- the pre-fix advance, kept for comparison ------------------------------
+//
+// This is what the code did before the counter: add the step to the float position and compare
+// the float against the segment length. Reproduced rather than described so the suite can show
+// that it stalls, which is the whole reason the counter exists.
+static float advance_sample_legacy(Env *e, int sample_rate, const float *shared_position) {
+    const float ms_per_sample = 1000.0f / (float)sample_rate;
+    const Point *p = &e->points[e->nCurrentPoint];
+    const float segment_len = (float)p->msecs;
+    float *pos = (float *)shared_position;
+    const float height = segment_len > 0.0f
+        ? interpolate(e->fCurrentHeight, p->amplitude, *pos / segment_len)
+        : e->fCurrentHeight;
+    if (segment_len > 0.0f) {
+        *pos += ms_per_sample;
+        if (*pos >= segment_len) {
+            e->fCurrentHeight = p->amplitude;
+            *pos -= segment_len;
+            const int32_t next = e->nCurrentPoint + 1;
+            if (next < (int32_t)e->num_points) e->nCurrentPoint = next;
+            else *pos = 0.0f;
+        }
+    }
+    return height;
 }
 
 int main(void) {
@@ -274,6 +390,61 @@ int main(void) {
         player_on_state_change(&cut, 0, 0);
         printf("  cut path: buffer=%d byte=%d\n", cut.player_buffer, cut.player_byte);
         checkCase("the plain keyed-off path still rewinds", cut.player_buffer == 0 && cut.player_byte == 0);
+    }
+
+    printf("\n=== 6. a long segment still reaches its endpoint (#R31) ===\n");
+    {
+        // A linear attack from 0 to 1 over 1000000 ms at 48 kHz, which is 48,000,000 samples.
+        // The float accumulator stalls here; the counter does not.
+        const int sample_rate = 48000;
+        const long long samples = 48000000LL;
+
+        Env fixed = {0};
+        fixed.num_points = 1;
+        fixed.points[0] = (Point){ 1.0f, 1000000 };
+        fixed.state = ACTIVE;
+
+        float legacy_position = 0.0f;
+        Env legacy = {0};
+        legacy.num_points = 1;
+        legacy.points[0] = (Point){ 1.0f, 1000000 };
+        legacy.state = ACTIVE;
+
+        float fixed_max = 0.0f;
+        float legacy_max = 0.0f;
+        for (long long i = 0; i < samples; i++) {
+            const float g = advance_sample(&fixed, sample_rate);
+            if (g > fixed_max) fixed_max = g;
+            const float gl = advance_sample_legacy(&legacy, sample_rate, &legacy_position);
+            if (gl > legacy_max) legacy_max = gl;
+        }
+
+        printf("  gain reached: counter model %.4f, float model %.4f\n", fixed_max, legacy_max);
+        printf("  float position after %lld samples: %.1f\n", samples, legacy_position);
+
+        // The old model freezes near half way. The exact stall point depends on the float rounding,
+        // so the assertion is the one that matters: it never approaches the target.
+        checkCase("the float accumulator never reaches the target", legacy_max < 0.6f);
+        checkCase("the counter model reaches the target", fixed_max >= 0.99f);
+
+        // And a duration that always worked must keep working, both ways.
+        Env short_fixed = {0};
+        short_fixed.num_points = 1;
+        short_fixed.points[0] = (Point){ 1.0f, 100 };   // 100 ms = 4800 samples
+        short_fixed.state = ACTIVE;
+        Env short_legacy = {0};
+        short_legacy.num_points = 1;
+        short_legacy.points[0] = (Point){ 1.0f, 100 };
+        short_legacy.state = ACTIVE;
+        float short_legacy_position = 0.0f;
+        for (int i = 0; i < 4800; i++) {
+            advance_sample(&short_fixed, sample_rate);
+            advance_sample_legacy(&short_legacy, sample_rate, &short_legacy_position);
+        }
+        checkCase("a 100 ms segment still completes with the counter",
+            short_fixed.fCurrentHeight == 1.0f);
+        checkCase("and it completed before the fix too",
+            short_legacy.fCurrentHeight == 1.0f);
     }
 
     printf("\n=== summary: %d failure(s) ===\n", failures);

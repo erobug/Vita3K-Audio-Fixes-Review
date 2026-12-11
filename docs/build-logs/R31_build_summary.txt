@@ -1,0 +1,57 @@
+Vita3K audio fixes -- R31 build summary
+======================================
+
+Two PRs, one build each. Both are clean full rebuilds: every .obj, .pdb and .lib under
+vita3k/ and tools/ removed first, so neither result is a partially relinked tree.
+
+PR A  (Codec output sizing and frame length)
+  branch   pr-a-aac
+  commit   072badf2  "codec: reject an MP3 packet whose header exceeds the declared frame size"
+  commits  10 since f58ed333
+  version  4560-072badf2-erobug/pr-a-aac
+  log      R31a_build.log
+  result   BUILD_EXIT=0
+
+PR C  (NGS state lifecycle + DSP)
+  branch   pr-c-ngs
+  commit   d4d79ba0  "ngs: count segment progress instead of accumulating in the float position"
+  commits  38 since f58ed333
+  version  4588-d4d79ba0-erobug/pr-c-ngs
+  log      R31c2_build.log
+  result   BUILD_EXIT=0
+
+  The version count is a cheap self-check that the binary came from the head and not from
+  a stale object: the previous C build was 4587-106d3624 and this round added exactly one
+  commit, so the count has to move by one. 4588 - 4587 = 1.
+
+Packages
+--------
+  Vita3K_R31_C_D4D79BA0    138 files, built from the build output directory
+  Vita3K_R31_A_072BADF2    138 files, same discipline
+
+  138 files is the clean-package invariant. A package that has been played gains
+  cache/shaders/, shaderlog/, texturelog/ and vita3k.log; config.yml and a root-level
+  gui-configs/ are runtime-generated and are never shipped by the upstream install rules.
+
+Tests
+-----
+  18 suites, 410 assertions, all passing.
+
+  envelope_segment_test   16  (was 12 -- case 6 runs the pre-fix float accumulation next
+                               to the counter model over a 1000000 ms segment)
+  codec_partly_decode     54  (was 40 -- test_mp3_header_mismatch models both the old
+                               reported-success-with-no-PCM shape and the new rejection)
+
+Format
+------
+  clang-format --dry-run --Werror is clean on all four changed files:
+    vita3k/codec/include/codec/state.h
+    vita3k/codec/src/mp3.cpp
+    vita3k/ngs/include/ngs/modules/envelope.h
+    vita3k/ngs/src/modules/envelope.cpp
+
+Notes
+-----
+Finding 1 is the same float-precision floor the release ramp hit in R30, in the same
+file. Fixing the ramp did not prompt a look for the same shape elsewhere in the
+segment walk; that is the lesson to carry forward.

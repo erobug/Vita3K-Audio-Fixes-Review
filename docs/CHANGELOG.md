@@ -6,6 +6,47 @@
 
 ---
 
+## R31 —— 第十轮：三处 minor，一处是真的会卡死
+
+R31 的评审只给了三条 minor，但第一条不是小事。
+
+### 1. 长 envelope 段永远到不了终点（C 线，`envelope.cpp`，确认）
+
+`state->fPosition` 是 guest 可见状态块里的 float32。原代码每个样本 `fPosition += ms_per_sample`。48 kHz 下步进是 0.0208 ms，而 fPosition 一旦超过 524288 ms，一个 ulp 就是 0.0625 ms——加法直接舍回原值。
+
+评审给了一个独立的 GCC 算术探针：从 0 开始加 `0.0208333f`，第 22805200 次之后停在 524288。100 ms 的对照在 4800 次后到达终点。
+
+后果：一个 `uMsecsToNextPoint = 1000000` 的线性点，增益停在约 0.524，永远到不了目标，段永远不结束。
+
+**这和上一轮释放斜坡踩的是同一个坑**，答案也一样：用 double 记样本数，位置由计数推导。新增 `segment_samples_done`；`fPosition` 继续接收它一直收到的值，guest 布局不变。完成判定改用计数而不是 float。计数器在段完成时按溢出量重算，保证跨段的余量不丢；在重播、静止、点表走到末尾时都随位置一起清零。
+
+`envelope_segment_test.c` 新增第 6 组：把**修复前的 float 累加**和计数模型并排跑到 48000000 个样本。float 模型停在 524288、增益 0.5243；计数模型到 1.0000。100 ms 的段两边都照常完成。旧实现留在测试里，是为了让这条用例能证明差异，而不是断言一个看不出对错的常数。
+
+### 2. ATRAC9 的 `receive()` 注释写错了（A 线，`state.h`，确认）
+
+注释写「hands out one whole superframe per receive()」，实现每次 `memcpy` 的是 `frameSamples`。`AT9_SAMPLE_PER_SUPERFRAME` 这个查询存在本身就是因为两者不同。改成「one frame per receive()」，并说明按 `get_max_frame_samples()` 算的是**一次 receive 的容量**。
+
+### 3. MP3 版本不匹配时，报成功但一个字节 PCM 都没写（A 线，`mp3.cpp`，确认）
+
+guest 建解码器时声明 MPEG 版本，PCM 预算随之确定（MPEG-2/2.5 每声道 1152 字节，MPEG-1 每声道 2304 字节）。FFmpeg 却是按**码流自己的头**解码。
+
+于是一个按 MPEG-2 建的 mono 句柄收到一个 MPEG-1 包时：预检用的是声明尺寸（576 样本 → 1152 字节），必然通过；FFmpeg 解出 1152 样本（2304 字节）；`receive()` 发现放不下，跳过拷贝，**却仍然把 `frame->nb_samples` 报给调用方并返回 true**。guest 得到「成功、ES 已消耗、零 PCM」。
+
+修法按评审的第一条建议走：在消耗之前拒绝。`send()` 解析包自己的头，样本数超过本句柄的 `max_frame_samples` 就直接返回失败，`es_size_used` 清零，ES 留给调用方。`receive()` 保留一条硬错误：真到了放不下那一步，报 0 样本并失败，而不是报一个没写过的样本数。
+
+`codec_partly_decode_test.cpp` 新增 `test_mp3_header_mismatch`，新旧两种形状并排：旧形状报成功、写 0 字节、报 1152 样本；新形状拒绝、不消耗、不报样本。匹配的包和更窄的包照常通过。
+
+### 验证
+
+- A：`docs/build-logs/R31_build_summary.txt`，`BUILD_EXIT=0`，版本 `4560-072badf2`
+- C：同上，`BUILD_EXIT=0`，版本 `4588-d4d79ba0`（4588 − 4587 = 1，与新增的一个提交相符）
+- 测试：18 个套件、410 条断言，全过
+- 格式：两个 PR 改到的 4 个文件 `clang-format --dry-run --Werror` 干净
+
+### 遗留
+
+三处又都是「上一轮或上一版引入的代码」。第 1 条尤其值得记：同一个 float 精度地板，释放斜坡在 R30 修过一次，段推进却留着——修一处时没有检查同一文件里有没有同样的形状。
+
 ## R30 —— 第九轮：三处都是前一轮新写的代码（已构建，已实机通过）
 
 R30 预审阅（`Vita3K_Audio_Fixes_R30_PreReview.md`）给了三条，三条全部落在**上一轮（R29）自己引入的代码**上。这是这个项目里反复出现的规律：修复本身是下一轮的靶子。

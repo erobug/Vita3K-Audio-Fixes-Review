@@ -1,7 +1,7 @@
 From 9e14df59e32f5d39769b1fbcd6c0b239dc1c840b Mon Sep 17 00:00:00 2001
 From: erobug <289409326@qq.com>
 Date: Thu, 10 Dec 2026 06:52:16 +0800
-Subject: [PATCH 21/37] ngs: refuse an unaligned rack base before constructing
+Subject: [PATCH 21/38] ngs: refuse an unaligned rack base before constructing
  into it
 
 init_rack() placement-newed a Rack at whatever address the guest handed it. A

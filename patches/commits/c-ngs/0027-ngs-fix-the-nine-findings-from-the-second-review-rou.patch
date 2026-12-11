@@ -1,7 +1,7 @@
 From bc3dcce425fa2f9500ece4709a25b5b1d3046e45 Mon Sep 17 00:00:00 2001
 From: erobug <289409326@qq.com>
 Date: Thu, 10 Dec 2026 09:15:52 +0800
-Subject: [PATCH 27/37] ngs: fix the nine findings from the second review round
+Subject: [PATCH 27/38] ngs: fix the nine findings from the second review round
 
 Six of these are correctness fixes on paths the earlier rounds left
 half-covered; two are boundary conditions that were reachable but never

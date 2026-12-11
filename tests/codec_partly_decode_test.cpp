@@ -349,6 +349,99 @@ static void test_capacity_span(void) {
     check("the caller's limit is restored on exit", capacity == UINT32_MAX);
 }
 
+// ---- R31: an MP3 packet from the wrong MPEG version ---------------------------------------------
+//
+// The guest declares the version when it creates the decoder, and the PCM budget follows from it
+// (channels * 1152 bytes for MPEG-2/2.5, channels * 2304 for MPEG-1). FFmpeg decodes by the packet's
+// own header. The old bound was computed from the declaration, so a mismatched packet satisfied it by
+// construction; the frame then did not fit and was dropped after the ES had been consumed.
+struct Mp3Outcome {
+    bool rejected = false;      ///< send() refused the packet
+    bool es_consumed = false;   ///< the packet was taken from the caller
+    bool reported_success = false;
+    uint32_t samples_reported = 0;
+    uint32_t pcm_written = 0;
+};
+
+static Mp3Outcome mp3_decode_old(uint32_t declared_samples, uint32_t header_samples, uint32_t channels) {
+    Mp3Outcome out;
+    const uint32_t bytes_per_sample = channels * sizeof(int16_t);
+    const uint32_t pcm_size_max = declared_samples * bytes_per_sample;
+
+    // The pre-send bound, judged against the declared frame size.
+    const uint32_t worst_case = declared_samples * bytes_per_sample;
+    if (worst_case > pcm_size_max)
+        return out;
+
+    out.es_consumed = true; // avcodec_send_packet has already taken it
+
+    const uint32_t produced = header_samples * bytes_per_sample;
+    if (produced <= pcm_size_max) {
+        out.pcm_written = produced;
+    }
+    // Whether or not it fit, the old code reported the decoded frame and returned success.
+    out.samples_reported = header_samples;
+    out.reported_success = true;
+    return out;
+}
+
+static Mp3Outcome mp3_decode_new(uint32_t declared_samples, uint32_t header_samples, uint32_t channels) {
+    Mp3Outcome out;
+    // send(): the packet's own header is compared against what this handle was built for.
+    if (header_samples > declared_samples) {
+        out.rejected = true;
+        return out;
+    }
+
+    const uint32_t bytes_per_sample = channels * sizeof(int16_t);
+    const uint32_t pcm_size_max = declared_samples * bytes_per_sample;
+    const uint32_t produced = header_samples * bytes_per_sample;
+
+    out.es_consumed = true;
+    if (produced > pcm_size_max) {
+        // receive()'s hard error: report nothing rather than samples that were never written.
+        return out;
+    }
+    out.pcm_written = produced;
+    out.samples_reported = header_samples;
+    out.reported_success = true;
+    return out;
+}
+
+static void test_mp3_header_mismatch(void) {
+    std::printf("\nR31 an MP3 packet from the other MPEG version is refused before it is consumed\n");
+
+    // A mono handle built for MPEG-2: 576 samples, so 1152 bytes of PCM budget.
+    const uint32_t declared = 576;
+    const uint32_t header = 1152; // the packet is MPEG-1 Layer III
+    const uint32_t channels = 1;
+
+    const Mp3Outcome old_outcome = mp3_decode_old(declared, header, channels);
+    check("old: the declared-size bound admits the mismatched packet", !old_outcome.rejected);
+    check("old: the packet was consumed", old_outcome.es_consumed);
+    check("old: no PCM was written", old_outcome.pcm_written == 0);
+    check("old: and success was still reported", old_outcome.reported_success);
+    check("old: with the frame's sample count attached", old_outcome.samples_reported == header);
+
+    const Mp3Outcome new_outcome = mp3_decode_new(declared, header, channels);
+    check("new: the packet is rejected", new_outcome.rejected);
+    check("new: nothing was consumed", !new_outcome.es_consumed);
+    check("new: no success is reported", !new_outcome.reported_success);
+    check("new: no sample count is claimed", new_outcome.samples_reported == 0);
+
+    // A packet that matches the declaration must still go through, both ways.
+    const Mp3Outcome matching_old = mp3_decode_old(declared, declared, channels);
+    const Mp3Outcome matching_new = mp3_decode_new(declared, declared, channels);
+    check("old: a matching packet decodes", matching_old.pcm_written == declared * 2);
+    check("new: a matching packet still decodes", matching_new.pcm_written == declared * 2);
+    check("new: and is not rejected", !matching_new.rejected);
+
+    // The MPEG-1 handle is the wide one: an MPEG-2 packet fits inside it and must not be refused.
+    const Mp3Outcome narrower = mp3_decode_new(1152, 576, 1);
+    check("a narrower packet is not refused by the wider handle", !narrower.rejected);
+    check("and it writes its own frame size", narrower.pcm_written == 576 * 2);
+}
+
 int main(void) {
     std::printf("the four findings of the review of 30056a51 (A-8)\n");
 
@@ -357,6 +450,7 @@ int main(void) {
     test_size_query_progress();
     test_nframes_continue();
     test_capacity_span();
+    test_mp3_header_mismatch();
 
     std::printf("\n%d failure(s)\n", failures);
     return failures != 0;
