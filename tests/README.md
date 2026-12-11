@@ -1,10 +1,10 @@
 # Tests
 
-Standalone checks for behaviour that cannot be reached from a running game. Twenty sources: seventeen
-that assert, and three probes. No dependency on the emulator build (only `ffmpeg_probe.c`,
+Standalone checks for behaviour that cannot be reached from a running game. Twenty-one sources:
+eighteen that assert, and three probes. No dependency on the emulator build (only `ffmpeg_probe.c`,
 `mp3_frame_size_test.cpp` and `aac_duration_test.cpp` link FFmpeg).
 
-**550 assertions in total, all passing as of the R39 round** across 20 suites. Every suite
+**563 assertions in total, all passing as of the R39 round** across 22 suites. Every suite
 has a `run-*.bat`. The count grew in R30 because the R30 review found that the suites added
 in earlier rounds did not actually cover the behaviours those rounds had changed:
 
@@ -301,6 +301,48 @@ does with the reported value, and only hardware settles that.
 
 ```
 run-sbr-duration-model.bat
+```
+
+Needs only the MSVC toolchain.
+
+## `aac_sbr_observed_test.c` — the SBR case as observed (13 assertions)
+
+The two suites above are models. This one is data: it asserts the stream shapes found in a real
+log, from the diagnostic build `4610-2972dfd9`, whose `aac.cpp` sets `input_rate =
+out_sample_rate` — the same configuration PR #4577 ships, so these numbers describe shipped
+behaviour rather than a modified build.
+
+Three shapes, deduplicated from 87 per-stream log lines across four titles:
+
+| Occurrences | Declared | Decoder reports | Samples/frame |
+|---|---|---|---|
+| 67 | 24000 Hz / 1 ch | **48000 Hz / 2 ch** | **2048** |
+| 17 | 48000 Hz / 1 ch | 48000 Hz / 1 ch | 1024 |
+| 3 | 48000 Hz / 2 ch | 48000 Hz / 2 ch | 1024 |
+
+By title: **PCSG01124 has 37 of 38 streams in the SBR shape** — that is the title this work is
+for. PCSH00275 is 30 of 30. PCSG00992 and PCSG00786 are 0. The 67 `is_sbr: 1` lines agree
+independently with the 67 SBR decodes.
+
+Three things this established that argument alone had not:
+
+1. SBR is not hypothetical here — it is the *dominant* AAC shape in the title being fixed.
+2. **The channel count doubles as well as the rate** (1 → 2 ch). Both the review and my own
+   reply had discussed only the rate, so the byte arithmetic was understated by a further 2x.
+3. The reason recorded for reverting the conversion is contradicted by this data. `aa640f8e`
+   wrote that the decoder may report a *lower* rate and converting upward would exceed the PCM
+   budget; the observed direction is the opposite, and the budget works out to 2048 sample
+   frames for a 2048-frame frame because the caller passes capacity in *frames at the declared
+   layout*, not in bytes. One `receive()` delivers it whole.
+
+Point 3 is why the suite asserts `the byte budget is not the failure mechanism` explicitly. It
+looks 2x short and is not, and that is exactly the mistake available here.
+
+What it does not say: the log contains no `AAC resample failed` line and no refusal, so nothing
+here shows a sample was dropped. The silencing that forced the revert remains unexplained.
+
+```
+run-aac-sbr-observed-test.bat
 ```
 
 Needs only the MSVC toolchain.
