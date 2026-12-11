@@ -1,7 +1,7 @@
 From 58757cb5f3aee32a701722c255cd9d9c85164dc6 Mon Sep 17 00:00:00 2001
 From: erobug <erobug@users.noreply.github.com>
 Date: Fri, 11 Dec 2026 12:23:57 +0800
-Subject: [PATCH 39/40] ngs: derive the segment clamp bound from the raw
+Subject: [PATCH 39/41] ngs: derive the segment clamp bound from the raw
  length, not through float
 
 The clamp at the head of process() bounded the sample counter by

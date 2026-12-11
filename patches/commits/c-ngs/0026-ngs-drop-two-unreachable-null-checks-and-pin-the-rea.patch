@@ -1,7 +1,7 @@
 From d524d5c2a254ab7ad7ebb517a040c3d170f05362 Mon Sep 17 00:00:00 2001
 From: erobug <erobug@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 07:19:23 +0800
-Subject: [PATCH 26/40] ngs: drop two unreachable null checks and pin the
+Subject: [PATCH 26/41] ngs: drop two unreachable null checks and pin the
  reason (C-7)
 
 The review pointed at an asymmetry: can_handle_release() accepts a module

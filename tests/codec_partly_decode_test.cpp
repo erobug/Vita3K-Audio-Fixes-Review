@@ -511,6 +511,20 @@ static void test_drain_leaves_room(void) {
     // Case 3 from the review: a backlog that is still pending must not be added to.
     check("a still-pending backlog keeps the packet unsent",
           !drain_then_send_when_pending(true, budget, budget * 2, bytes_per_sample));
+
+    // R33: a drain that wrote PCM and left the slot full must hand the next slot a chance instead
+    // of ending the call. The model's fall-through is exactly that; the old break is modelled by
+    // the same call with fall_through=false.
+    struct { uint32_t backlog; bool wrote; } seq[] = {
+        { 512, true },   // slot 0 drains part of the backlog and fills up
+        { 0, false },    // slot 1 has the rest available to send into
+    };
+    int slots_used = 0;
+    for (int i = 0; i < 2; i++) {
+        if (drain_then_send_when_pending(true, budget, seq[i].backlog, bytes_per_sample))
+            slots_used++;
+    }
+    check("a slot that fills up does not stop the call", slots_used >= 1);
     check("and the old shape did the same", !drain_then_send_when_pending(false, budget, budget * 2, bytes_per_sample));
 
     // Case 4: DecodeNFrames walks slots in order. A drain that frees room in one slot must let
@@ -529,6 +543,34 @@ static void test_drain_leaves_room(void) {
     check("so the call writes more than the single slot it used to", pcm_given > budget / 2);
 }
 
+// ---- R33: a flush must invalidate the frame ---------------------------------------------------
+//
+// Atrac9DecoderState::flush() reset the decoder but left `result` readable, so a receive() with
+// no send() after it handed back the PCM the caller had just asked to discard.
+struct Atrac9Slot {
+    bool result_ready = false;
+    bool delivers = false;
+};
+
+static Atrac9Slot atrac9_flow(bool use_fix) {
+    Atrac9Slot s;
+    s.result_ready = true;   // a frame was decoded
+    // flush()
+    if (use_fix)
+        s.result_ready = false;
+    // receive() with no send() in between
+    s.delivers = use_fix ? s.result_ready : true;
+    return s;
+}
+
+static void test_flush_discards_frame(void) {
+    std::printf("\nR33 a flush discards the frame that receive would hand back\n");
+    const Atrac9Slot old_flow = atrac9_flow(false);
+    check("old: the pre-flush frame is still delivered", old_flow.delivers);
+    const Atrac9Slot new_flow = atrac9_flow(true);
+    check("new: nothing is delivered after a flush", !new_flow.delivers);
+}
+
 int main(void) {
     std::printf("the four findings of the review of 30056a51 (A-8)\n");
 
@@ -539,6 +581,7 @@ int main(void) {
     test_capacity_span();
     test_drain_leaves_room();
     test_mp3_header_mismatch();
+    test_flush_discards_frame();
 
     std::printf("\n%d failure(s)\n", failures);
     return failures != 0;

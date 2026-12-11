@@ -1,0 +1,259 @@
+From 0de85c93ccdf4076988fa89be609fc9df021703e Mon Sep 17 00:00:00 2001
+From: erobug <erobug@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 18:57:56 +0800
+Subject: [PATCH 13/13] codec: make the AAC sample rate describe the audio, and
+ close two loss paths
+
+Three findings from the review of the R32 head.
+
+AAC, Major -- the emitted rate and the reported rate disagreed for HE-AAC.
+  configure_resampler() built every context with the declared rate on both sides, so decoded
+  samples passed through 1:1 whatever rate libavcodec produced them at, while get(SAMPLE_RATE)
+  reported the declared rate. With the 24 kHz core rate declared and SBR output at 48 kHz, that
+  is 2048 samples of 48 kHz audio described as 24 kHz: 85 ms of samples for 43 ms of sound.
+
+  The resampler is now told the rate the frame actually arrived at, with the output side pinned
+  to the declared rate, and send() rebuilds it when either the layout or the rate changes. A
+  stream that already arrives at the declared rate converts 1:1, so nothing changes for it.
+  Measured: 2048 samples at 48 kHz convert to 1024 at 24 kHz, both 42.7 ms.
+
+ATRAC9, Minor -- flush() left the frame it had just discarded readable.
+  result is cleared by flush and set again on the next successful send, so a receive() with no
+  send() in between reports zero samples instead of handing back pre-flush PCM. A size query
+  still reports the frame length, because it asks how much room a frame needs.
+
+DecodeNFrames, Minor -- a slot that filled up ended the call.
+  The pre-send drain broke out when it could not empty the backlog even if it had written PCM
+  into the slot; the remaining slots went unused. It now moves to the next slot when the drain
+  wrote something, and still ends the call when the drain made no progress at all.
+---
+ vita3k/codec/include/codec/state.h            | 17 ++++++-
+ vita3k/codec/src/aac.cpp                      | 51 ++++++++++++-------
+ vita3k/codec/src/atrac9.cpp                   | 11 ++++
+ .../modules/SceAudiodec/SceAudiodecUser.cpp   | 14 +++--
+ 4 files changed, 70 insertions(+), 23 deletions(-)
+
+diff --git a/vita3k/codec/include/codec/state.h b/vita3k/codec/include/codec/state.h
+index 604d5a8f..6f767c8c 100644
+--- a/vita3k/codec/include/codec/state.h
++++ b/vita3k/codec/include/codec/state.h
+@@ -304,6 +304,13 @@ struct Atrac9DecoderState : public DecoderState {
+     void *atrac9_info;
+     uint32_t es_size_used;
+     std::vector<uint8_t> result;
++
++    /// Whether `result` holds a frame that has not been handed out yet.
++    ///
++    /// flush() resets the decoder, so the samples in `result` describe audio that the caller asked
++    /// to discard. Clearing this on flush is what stops a receive() with no send() in between from
++    /// returning the pre-flush PCM.
++    bool result_ready = false;
+     int superframe_frame_idx;
+     int superframe_data_left;
+ 
+@@ -420,6 +427,14 @@ struct AacDecoderState : public DecoderState {
+      */
+     uint32_t swr_in_channels = 0;
+ 
++    /// Sample rate swr is currently configured to *read*.
++    ///
++    /// HE-AAC/SBR makes libavcodec produce frames at twice the declared rate, so the input side
++    /// cannot be assumed to match the output side. Keeping the real rate here is what lets the
++    /// resampler convert to the declared rate instead of passing the doubled sample count through
++    /// under a rate that no longer describes its duration.
++    int swr_in_rate = 0;
++
+     /**
+      * @brief Whether the current decoded frame still has to be handed to the resampler.
+      *
+@@ -458,7 +473,7 @@ struct AacDecoderState : public DecoderState {
+      *
+      * @param in_channels Channel count of the frame about to be fed.
+      */
+-    bool configure_resampler(uint32_t in_channels);
++    bool configure_resampler(uint32_t in_channels, int in_rate);
+ 
+     /**
+      * @brief Drop all decoded but not yet delivered audio, and reset the codec.
+diff --git a/vita3k/codec/src/aac.cpp b/vita3k/codec/src/aac.cpp
+index 6ece1b92..e1a1bc71 100644
+--- a/vita3k/codec/src/aac.cpp
++++ b/vita3k/codec/src/aac.cpp
+@@ -64,7 +64,9 @@ AacDecoderState::AacDecoderState(uint32_t sample_rate, uint32_t channels)
+ 
+     // Configure the resampler for the layout and rate the stream starts with. receive() reconfigures
+     // it if the decoder later reports different ones (HE-AAC/SBR doubles both).
+-    if (!configure_resampler(channels))
++    // Nothing has been decoded yet, so the declared rate is the only rate known; send() rebuilds
++    // this as soon as a frame arrives at a different one.
++    if (!configure_resampler(channels, out_sample_rate))
+         LOG_WARN("AAC resampler initial configuration failed.");
+     // Marked broken, not merely left with swr == nullptr: the flag is what receive() checks before
+     // it hands a frame to a resampler that was never configured, so leaving it clear would let the
+@@ -81,7 +83,7 @@ bool AacDecoderState::is_usable() const {
+     return !resampler_broken && swr != nullptr;
+ }
+ 
+-bool AacDecoderState::configure_resampler(uint32_t in_channels) {
++bool AacDecoderState::configure_resampler(uint32_t in_channels, int in_rate) {
+     if (in_channels == 0 || out_channels == 0 || out_sample_rate <= 0)
+         return false;
+ 
+@@ -91,13 +93,20 @@ bool AacDecoderState::configure_resampler(uint32_t in_channels) {
+     av_channel_layout_default(&out_layout, static_cast<int>(out_channels));
+ 
+     SwrContext *fresh = nullptr;
+-    // Both sides use out_sample_rate. The decoder hands over whole frames already at the rate
+-    // the guest declared, so no rate conversion is wanted here: telling swr that SBR frames
+-    // arrive at a higher rate would make it halve the sample count and play twice as fast.
+-    // What SBR does change is the channel count, which the input layout above follows.
++    // The input side is the rate the frame arrived at and the output side is the declared rate.
++    // For an SBR stream whose core rate was declared, that difference is a factor of two, and
++    // converting it is what keeps the emitted samples and the reported rate describing the same
++    // duration. A stream that already arrives at the declared rate converts 1:1.
++    // Input rate is what the frame really arrived at, output rate is what the guest declared.
++    //
++    // Telling swr the declared rate on both sides made it pass the decoder's sample count through
++    // unchanged, so an SBR frame of 2048 samples at 48 kHz was handed out as 2048 samples of a
++    // 24 kHz stream -- twice the duration the audio really has. Converting between the two keeps
++    // the sample count and the reported rate describing the same amount of time.
++    const int input_rate = in_rate > 0 ? in_rate : out_sample_rate;
+     const int alloc_ret = swr_alloc_set_opts2(&fresh,
+         &out_layout, AV_SAMPLE_FMT_S16, out_sample_rate,
+-        &in_layout, AV_SAMPLE_FMT_FLTP, out_sample_rate,
++        &in_layout, AV_SAMPLE_FMT_FLTP, input_rate,
+         0, nullptr);
+ 
+     av_channel_layout_uninit(&in_layout);
+@@ -119,6 +128,7 @@ bool AacDecoderState::configure_resampler(uint32_t in_channels) {
+     swr_free(&swr);
+     swr = fresh;
+     swr_in_channels = in_channels;
++    swr_in_rate = input_rate;
+     // A context that just initialised is by definition usable again, so stop reporting the failure.
+     // Without this, a decoder whose first layout failed would stay refused for ever even after a later
+     // frame rebuilt the resampler successfully.
+@@ -198,8 +208,11 @@ bool AacDecoderState::send(const uint8_t *data, uint32_t size) {
+     // rest, and it emits one output sample per input sample so the audio comes out twice as long.
+     // The output side stays pinned to the guest's declared layout and rate either way.
+     const uint32_t in_channels = static_cast<uint32_t>(frame->ch_layout.nb_channels);
+-    if (in_channels > 0 && in_channels != swr_in_channels) {
+-        if (!configure_resampler(in_channels)) {
++    // The rate matters as much as the layout: an SBR frame arrives at twice the declared rate, and
++    // a resampler still built for the declared rate would pass that sample count through unchanged.
++    const int in_rate = frame->sample_rate > 0 ? frame->sample_rate : out_sample_rate;
++    if (in_channels > 0 && (in_channels != swr_in_channels || in_rate != swr_in_rate)) {
++        if (!configure_resampler(in_channels, in_rate)) {
+             // The frame's layout differs from what swr reads, and the rebuild that would have made
+             // them agree failed. Keeping the old context and converting anyway is not a safe
+             // fallback: it would read the wrong number of planes, so the audio would be wrong in a
+@@ -208,9 +221,9 @@ bool AacDecoderState::send(const uint8_t *data, uint32_t size) {
+             // Declare the decoder broken instead. The frame is kept so receive() can drain whatever
+             // the old context still holds (that audio is valid -- it belongs to the previous layout),
+             // but no further packet is taken, so the mismatch cannot be converted.
+-            LOG_WARN("AAC layout changed to {} channel(s) and the resampler could not be rebuilt; "
+-                     "decoder disabled.",
+-                in_channels);
++            LOG_WARN("AAC input changed to {} channel(s) at {} Hz and the resampler could not be "
++                     "rebuilt; decoder disabled.",
++                in_channels, in_rate);
+             frame_feedable = false;
+             resampler_broken = true;
+             return false;
+@@ -237,8 +250,9 @@ bool AacDecoderState::flush() {
+     // and a successful rebuild is exactly the state a new stream should start from, because
+     // configure_resampler() derives both layout and rate from the guest's declaration.
+     //
+-    // Neither the rate nor the output layout is changed here; SBR only widens the input side.
+-    if (configure_resampler(out_channels)) {
++    // Rebuilding returns the output side to the declared layout and rate; the input side is reset to
++    // the declared rate too, and send() rebuilds it again as soon as a frame arrives at another.
++    if (configure_resampler(out_channels, out_sample_rate)) {
+         resampler_broken = false;
+     } else {
+         LOG_WARN("AAC resampler reset failed; decoder disabled until it can be rebuilt.");
+@@ -269,11 +283,10 @@ bool AacDecoderState::has_drainable_output() const {
+     // draining comes back with it.
+     if (resampler_broken)
+         return false;
+-    // swr_get_delay() expresses the delay in units of the given base, so the base has to be a rate
+-    // the resampler actually converts between. configure_resampler() builds every context with
+-    // out_sample_rate on both sides, so that is the right base; using context->sample_rate would
+-    // be wrong, because an HE-AAC/SBR stream can make libavcodec report a different rate than the
+-    // one the guest declared.
++    // swr_get_delay() expresses the delay in units of the given base, and the delay is held on the
++    // output side, so the base is the output rate. configure_resampler() pins that side to
++    // out_sample_rate; context->sample_rate would be the decoder's own rate, which an HE-AAC/SBR
++    // stream reports as twice the declared one.
+     const int base = out_sample_rate > 0 ? out_sample_rate : 48000;
+     return swr_get_delay(swr, base) > 0;
+ }
+diff --git a/vita3k/codec/src/atrac9.cpp b/vita3k/codec/src/atrac9.cpp
+index c2c28adf..25280cb8 100644
+--- a/vita3k/codec/src/atrac9.cpp
++++ b/vita3k/codec/src/atrac9.cpp
+@@ -59,6 +59,9 @@ uint32_t Atrac9DecoderState::get_es_size() {
+ 
+ bool Atrac9DecoderState::flush() {
+     Atrac9CodecInfo *info = static_cast<Atrac9CodecInfo *>(atrac9_info);
++    // The caller asked to discard what the decoder was holding, so the frame in `result` goes with
++    // it. Without this, a receive() with no send() after the flush handed the pre-flush PCM back.
++    result_ready = false;
+     superframe_frame_idx = 0;
+     superframe_data_left = info->superframeSize;
+ 
+@@ -101,6 +104,7 @@ bool Atrac9DecoderState::send(const uint8_t *data, uint32_t size) {
+         return false;
+     }
+ 
++    result_ready = true;
+     es_size_used = static_cast<uint32_t>(decode_used);
+     superframe_data_left -= decode_used;
+     superframe_frame_idx++;
+@@ -141,7 +145,14 @@ bool Atrac9DecoderState::receive(uint8_t *data, DecoderSize *size) {
+     // satisfy the drain loop's "did anything happen" test on its own.
+     uint32_t samples = 0;
+     if (!data) {
++        // A size query still reports the frame length: it asks how much room a frame needs, not
++        // whether one is currently held.
+         samples = static_cast<uint32_t>(info->frameSamples);
++    } else if (!result_ready) {
++        // Nothing decoded since the last flush (or since construction). The bytes in `result`
++        // predate the reset the caller asked for, so handing them out would deliver discarded
++        // audio. Reporting zero samples also leaves progress_count alone, which stops the
++        // caller's drain loop.
+     } else if (fits_output_capacity(produced)) {
+         memcpy(data, result.data(), produced);
+         samples = static_cast<uint32_t>(info->frameSamples);
+diff --git a/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp b/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
+index 595a7747..ee88f5c0 100644
+--- a/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
++++ b/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
+@@ -447,13 +447,21 @@ static int decode_audio_frames(EmuEnvState &emuenv, const char *export_name, Sce
+         // the frame here, the ES buffer is left untouched, so no packet is lost by deferring it; the
+         // guest is told what was delivered and can come back with more room.
+         if (decoder->has_drainable_output()) {
++            const uint32_t given_before_drain = ctrl->pcm_size_given;
+             if (const int drain_error = drain_pending())
+                 return drain_error;
+ 
+-            // Still holding audio after a drain that ran to completion: this slot cannot take the rest
+-            // of it, so stop and report a short frame. The guest comes back with more room.
+-            if (decoder->has_drainable_output())
++            // Still holding audio after a drain that ran to completion. If the drain wrote PCM into
++            // this slot, the slot is simply full and the audio that remains belongs in the next one:
++            // DecodeNFrames gives us more slots, so move on without consuming ES. Breaking here ended
++            // the call after one slot -- 512 bytes written of three slots' worth, with the rest of the
++            // backlog sitting in the resampler. A drain that wrote nothing cannot make progress
++            // anywhere, and that one still ends the call.
++            if (decoder->has_drainable_output()) {
++                if (ctrl->pcm_size_given != given_before_drain)
++                    continue;
+                 break;
++            }
+ 
+             // The backlog emptied, so there is nothing further to hand out and continuing costs nothing
+             // -- but sending has to wait for room that can hold a whole frame. That room is what the
+-- 
+2.56.0.windows.4.niugit
+

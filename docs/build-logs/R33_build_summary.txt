@@ -1,0 +1,60 @@
+Vita3K audio fixes -- R33 build summary
+======================================
+
+Three clean full rebuilds: every .obj, .pdb and .lib under vita3k/ and tools/ removed first.
+All builds happen in the workspace; the Desktop holds run copies only.
+
+PR A  (Codec output sizing and frame length)
+  branch   pr-a-aac
+  commits  13 since f58ed333
+  head     0de85c93  "codec: make the AAC sample rate describe the audio, and close two loss paths"
+  version  4563-0de85c93-erobug/pr-a-aac
+  log      R33a2_build.log      result BUILD_EXIT=0
+
+PR C  (NGS state lifecycle + DSP)
+  branch   pr-c-ngs
+  commits  41 since f58ed333
+  head     d8efc044  "ngs: tell a sub-sample carry apart from time elapsed in an edited point"
+  version  4591-d8efc044-erobug/pr-c-ngs
+  log      R33c_build.log       result BUILD_EXIT=0
+
+  Self-check: the previous C build was 4590-afee8bab and this round added one commit. 4591-4590=1.
+
+A + C  (test build, not a PR branch)
+  branch   r31ac   (merge of pr-a-aac and pr-c-ngs)
+  commits  60 since f58ed333
+  version  4610-137076b2-erobug/r31ac
+  log      R33ac_build.log      result BUILD_EXIT=0
+
+Packages (Desktop, run copies only)
+-----------------------------------
+  Vita3K_R33_A_0DE85C93      138 files,  96,571,837 bytes
+  Vita3K_R33_C_D8EFC044      138 files when packed (later played, see note)
+  Vita3K_R33_AC_137076B2     138 files,  96,648,637 bytes
+
+  Each was checked against the build output directory: the packaged Vita3K.exe has the same
+  SHA-256 as the one the build produced, and its version string names the commit above.
+
+  Note on C: the delivered directory was launched for testing, so it now also holds
+  cache/shaders, config.yml and a root gui-configs/. That is what a played package looks like
+  and is why the clean count is recorded here rather than at hand-off time.
+
+Tests
+-----
+  18 suites, 475 assertions, all passing.
+
+  envelope_segment_test   32  (was 27 -- case 9: elapsed time dropped, carry kept)
+  mp3_frame_size_test     52  (was 48 -- a real 48 kHz to 24 kHz conversion, 2048 -> 1024,
+                               both 42.7 ms, against the 85.3 ms pass-through)
+  codec_partly_decode     68  (was 65 -- the ATRAC9 flush model)
+
+Format
+------
+  clang-format --dry-run --Werror clean on all six changed files.
+
+Reliability note
+----------------
+  _pack.bat now cleans the *source* directory before copying. The build tree is the most
+  convenient exe to launch, so it does get played, and one delivery shipped 186 files because
+  of it. Deleting the generated files at pack time means a stray launch cannot poison the next
+  package; data/gui-configs is shipped data and is left alone.

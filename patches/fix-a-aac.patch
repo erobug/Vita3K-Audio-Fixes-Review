@@ -1,5 +1,5 @@
 diff --git a/vita3k/codec/include/codec/state.h b/vita3k/codec/include/codec/state.h
-index 99c0ea25..604d5a8f 100644
+index 99c0ea25..6f767c8c 100644
 --- a/vita3k/codec/include/codec/state.h
 +++ b/vita3k/codec/include/codec/state.h
 @@ -72,11 +72,144 @@ enum class DecoderQuery {
@@ -149,7 +149,21 @@ index 99c0ea25..604d5a8f 100644
      virtual bool send(const uint8_t *data, uint32_t size) = 0;
      virtual bool receive(uint8_t *data, DecoderSize *size = nullptr) = 0;
      virtual uint32_t get_es_size();
-@@ -179,7 +312,14 @@ struct Atrac9DecoderState : public DecoderState {
+@@ -171,6 +304,13 @@ struct Atrac9DecoderState : public DecoderState {
+     void *atrac9_info;
+     uint32_t es_size_used;
+     std::vector<uint8_t> result;
++
++    /// Whether `result` holds a frame that has not been handed out yet.
++    ///
++    /// flush() resets the decoder, so the samples in `result` describe audio that the caller asked
++    /// to discard. Clearing this on flush is what stops a receive() with no send() in between from
++    /// returning the pre-flush PCM.
++    bool result_ready = false;
+     int superframe_frame_idx;
+     int superframe_data_left;
+ 
+@@ -179,7 +319,14 @@ struct Atrac9DecoderState : public DecoderState {
  
      bool send(const uint8_t *data, uint32_t size = 0) override;
      bool receive(uint8_t *data, DecoderSize *size) override;
@@ -165,7 +179,7 @@ index 99c0ea25..604d5a8f 100644
  
      void export_state(Atrac9DecoderSavedState *dest);
      void load_state(const Atrac9DecoderSavedState *src);
-@@ -192,13 +332,34 @@ struct Mp3DecoderState : public DecoderState {
+@@ -192,13 +339,34 @@ struct Mp3DecoderState : public DecoderState {
      const AVCodec *codec;
      uint32_t es_size_used;
  
@@ -201,7 +215,7 @@ index 99c0ea25..604d5a8f 100644
  };
  
  struct ADPCMHistory {
-@@ -243,12 +404,91 @@ struct AacDecoderState : public DecoderState {
+@@ -243,12 +411,99 @@ struct AacDecoderState : public DecoderState {
      SwrContext *swr = nullptr;
      AVFrame *frame;
      uint32_t es_size_used;
@@ -220,6 +234,14 @@ index 99c0ea25..604d5a8f 100644
 +     * @ref out_channels because the two serve different sides of the conversion.
 +     */
 +    uint32_t swr_in_channels = 0;
++
++    /// Sample rate swr is currently configured to *read*.
++    ///
++    /// HE-AAC/SBR makes libavcodec produce frames at twice the declared rate, so the input side
++    /// cannot be assumed to match the output side. Keeping the real rate here is what lets the
++    /// resampler convert to the declared rate instead of passing the doubled sample count through
++    /// under a rate that no longer describes its duration.
++    int swr_in_rate = 0;
 +
 +    /**
 +     * @brief Whether the current decoded frame still has to be handed to the resampler.
@@ -259,7 +281,7 @@ index 99c0ea25..604d5a8f 100644
 +     *
 +     * @param in_channels Channel count of the frame about to be fed.
 +     */
-+    bool configure_resampler(uint32_t in_channels);
++    bool configure_resampler(uint32_t in_channels, int in_rate);
 +
 +    /**
 +     * @brief Drop all decoded but not yet delivered audio, and reset the codec.
@@ -294,7 +316,7 @@ index 99c0ea25..604d5a8f 100644
      ~AacDecoderState() override;
  };
 diff --git a/vita3k/codec/src/aac.cpp b/vita3k/codec/src/aac.cpp
-index ba2364a7..6ece1b92 100644
+index ba2364a7..e1a1bc71 100644
 --- a/vita3k/codec/src/aac.cpp
 +++ b/vita3k/codec/src/aac.cpp
 @@ -30,7 +30,11 @@ extern "C" {
@@ -310,7 +332,7 @@ index ba2364a7..6ece1b92 100644
      codec = avcodec_find_decoder(AV_CODEC_ID_AAC);
      assert(codec);
  
-@@ -44,17 +48,83 @@ AacDecoderState::AacDecoderState(uint32_t sample_rate, uint32_t channels) {
+@@ -44,17 +48,93 @@ AacDecoderState::AacDecoderState(uint32_t sample_rate, uint32_t channels) {
      context->sample_rate = sample_rate;
  
      int err = avcodec_open2(context, codec, nullptr);
@@ -334,7 +356,9 @@ index ba2364a7..6ece1b92 100644
 +
 +    // Configure the resampler for the layout and rate the stream starts with. receive() reconfigures
 +    // it if the decoder later reports different ones (HE-AAC/SBR doubles both).
-+    if (!configure_resampler(channels))
++    // Nothing has been decoded yet, so the declared rate is the only rate known; send() rebuilds
++    // this as soon as a frame arrives at a different one.
++    if (!configure_resampler(channels, out_sample_rate))
 +        LOG_WARN("AAC resampler initial configuration failed.");
 +    // Marked broken, not merely left with swr == nullptr: the flag is what receive() checks before
 +    // it hands a frame to a resampler that was never configured, so leaving it clear would let the
@@ -351,7 +375,7 @@ index ba2364a7..6ece1b92 100644
 +    return !resampler_broken && swr != nullptr;
 +}
 +
-+bool AacDecoderState::configure_resampler(uint32_t in_channels) {
++bool AacDecoderState::configure_resampler(uint32_t in_channels, int in_rate) {
 +    if (in_channels == 0 || out_channels == 0 || out_sample_rate <= 0)
 +        return false;
 +
@@ -361,13 +385,20 @@ index ba2364a7..6ece1b92 100644
 +    av_channel_layout_default(&out_layout, static_cast<int>(out_channels));
 +
 +    SwrContext *fresh = nullptr;
-+    // Both sides use out_sample_rate. The decoder hands over whole frames already at the rate
-+    // the guest declared, so no rate conversion is wanted here: telling swr that SBR frames
-+    // arrive at a higher rate would make it halve the sample count and play twice as fast.
-+    // What SBR does change is the channel count, which the input layout above follows.
++    // The input side is the rate the frame arrived at and the output side is the declared rate.
++    // For an SBR stream whose core rate was declared, that difference is a factor of two, and
++    // converting it is what keeps the emitted samples and the reported rate describing the same
++    // duration. A stream that already arrives at the declared rate converts 1:1.
++    // Input rate is what the frame really arrived at, output rate is what the guest declared.
++    //
++    // Telling swr the declared rate on both sides made it pass the decoder's sample count through
++    // unchanged, so an SBR frame of 2048 samples at 48 kHz was handed out as 2048 samples of a
++    // 24 kHz stream -- twice the duration the audio really has. Converting between the two keeps
++    // the sample count and the reported rate describing the same amount of time.
++    const int input_rate = in_rate > 0 ? in_rate : out_sample_rate;
 +    const int alloc_ret = swr_alloc_set_opts2(&fresh,
 +        &out_layout, AV_SAMPLE_FMT_S16, out_sample_rate,
-+        &in_layout, AV_SAMPLE_FMT_FLTP, out_sample_rate,
++        &in_layout, AV_SAMPLE_FMT_FLTP, input_rate,
          0, nullptr);
 -    assert(ret == 0);
  
@@ -392,6 +423,7 @@ index ba2364a7..6ece1b92 100644
 +    swr_free(&swr);
 +    swr = fresh;
 +    swr_in_channels = in_channels;
++    swr_in_rate = input_rate;
 +    // A context that just initialised is by definition usable again, so stop reporting the failure.
 +    // Without this, a decoder whose first layout failed would stay refused for ever even after a later
 +    // frame rebuilt the resampler successfully.
@@ -401,7 +433,7 @@ index ba2364a7..6ece1b92 100644
  }
  
  AacDecoderState::~AacDecoderState() {
-@@ -64,27 +134,46 @@ AacDecoderState::~AacDecoderState() {
+@@ -64,27 +144,46 @@ AacDecoderState::~AacDecoderState() {
  
  uint32_t AacDecoderState::get(DecoderQuery query) {
      switch (query) {
@@ -453,7 +485,7 @@ index ba2364a7..6ece1b92 100644
      if (len < 0) {
          LOG_WARN("Error sending Aac packet: {}.", codec_error_name(len));
          return false;
-@@ -92,22 +181,207 @@ bool AacDecoderState::send(const uint8_t *data, uint32_t size) {
+@@ -92,22 +191,210 @@ bool AacDecoderState::send(const uint8_t *data, uint32_t size) {
  
      es_size_used = static_cast<uint32_t>(len);
  
@@ -474,8 +506,11 @@ index ba2364a7..6ece1b92 100644
 +    // rest, and it emits one output sample per input sample so the audio comes out twice as long.
 +    // The output side stays pinned to the guest's declared layout and rate either way.
 +    const uint32_t in_channels = static_cast<uint32_t>(frame->ch_layout.nb_channels);
-+    if (in_channels > 0 && in_channels != swr_in_channels) {
-+        if (!configure_resampler(in_channels)) {
++    // The rate matters as much as the layout: an SBR frame arrives at twice the declared rate, and
++    // a resampler still built for the declared rate would pass that sample count through unchanged.
++    const int in_rate = frame->sample_rate > 0 ? frame->sample_rate : out_sample_rate;
++    if (in_channels > 0 && (in_channels != swr_in_channels || in_rate != swr_in_rate)) {
++        if (!configure_resampler(in_channels, in_rate)) {
 +            // The frame's layout differs from what swr reads, and the rebuild that would have made
 +            // them agree failed. Keeping the old context and converting anyway is not a safe
 +            // fallback: it would read the wrong number of planes, so the audio would be wrong in a
@@ -484,9 +519,9 @@ index ba2364a7..6ece1b92 100644
 +            // Declare the decoder broken instead. The frame is kept so receive() can drain whatever
 +            // the old context still holds (that audio is valid -- it belongs to the previous layout),
 +            // but no further packet is taken, so the mismatch cannot be converted.
-+            LOG_WARN("AAC layout changed to {} channel(s) and the resampler could not be rebuilt; "
-+                     "decoder disabled.",
-+                in_channels);
++            LOG_WARN("AAC input changed to {} channel(s) at {} Hz and the resampler could not be "
++                     "rebuilt; decoder disabled.",
++                in_channels, in_rate);
 +            frame_feedable = false;
 +            resampler_broken = true;
 +            return false;
@@ -513,8 +548,9 @@ index ba2364a7..6ece1b92 100644
 +    // and a successful rebuild is exactly the state a new stream should start from, because
 +    // configure_resampler() derives both layout and rate from the guest's declaration.
 +    //
-+    // Neither the rate nor the output layout is changed here; SBR only widens the input side.
-+    if (configure_resampler(out_channels)) {
++    // Rebuilding returns the output side to the declared layout and rate; the input side is reset to
++    // the declared rate too, and send() rebuilds it again as soon as a frame arrives at another.
++    if (configure_resampler(out_channels, out_sample_rate)) {
 +        resampler_broken = false;
 +    } else {
 +        LOG_WARN("AAC resampler reset failed; decoder disabled until it can be rebuilt.");
@@ -545,11 +581,10 @@ index ba2364a7..6ece1b92 100644
 +    // draining comes back with it.
 +    if (resampler_broken)
 +        return false;
-+    // swr_get_delay() expresses the delay in units of the given base, so the base has to be a rate
-+    // the resampler actually converts between. configure_resampler() builds every context with
-+    // out_sample_rate on both sides, so that is the right base; using context->sample_rate would
-+    // be wrong, because an HE-AAC/SBR stream can make libavcodec report a different rate than the
-+    // one the guest declared.
++    // swr_get_delay() expresses the delay in units of the given base, and the delay is held on the
++    // output side, so the base is the output rate. configure_resampler() pins that side to
++    // out_sample_rate; context->sample_rate would be the decoder's own rate, which an HE-AAC/SBR
++    // stream reports as twice the declared one.
 +    const int base = out_sample_rate > 0 ? out_sample_rate : 48000;
 +    return swr_get_delay(swr, base) > 0;
 +}
@@ -667,19 +702,23 @@ index ba2364a7..6ece1b92 100644
  
  uint32_t AacDecoderState::get_es_size() {
 diff --git a/vita3k/codec/src/atrac9.cpp b/vita3k/codec/src/atrac9.cpp
-index cea885af..c2c28adf 100644
+index cea885af..25280cb8 100644
 --- a/vita3k/codec/src/atrac9.cpp
 +++ b/vita3k/codec/src/atrac9.cpp
-@@ -57,7 +57,7 @@ uint32_t Atrac9DecoderState::get_es_size() {
+@@ -57,8 +57,11 @@ uint32_t Atrac9DecoderState::get_es_size() {
      return es_size_used;
  }
  
 -void Atrac9DecoderState::flush() {
 +bool Atrac9DecoderState::flush() {
      Atrac9CodecInfo *info = static_cast<Atrac9CodecInfo *>(atrac9_info);
++    // The caller asked to discard what the decoder was holding, so the frame in `result` goes with
++    // it. Without this, a receive() with no send() after the flush handed the pre-flush PCM back.
++    result_ready = false;
      superframe_frame_idx = 0;
      superframe_data_left = info->superframeSize;
-@@ -68,6 +68,10 @@ void Atrac9DecoderState::flush() {
+ 
+@@ -68,6 +71,10 @@ void Atrac9DecoderState::flush() {
          std::fill_n(frame.Channels[0]->Mdct.ImdctPrevious, 256, 0.0);
      if (frame.Channels[1])
          std::fill_n(frame.Channels[1]->Mdct.ImdctPrevious, 256, 0.0);
@@ -690,7 +729,15 @@ index cea885af..c2c28adf 100644
  }
  
  void Atrac9DecoderState::export_state(Atrac9DecoderSavedState *dest) {
-@@ -110,15 +114,42 @@ bool Atrac9DecoderState::send(const uint8_t *data, uint32_t size) {
+@@ -97,6 +104,7 @@ bool Atrac9DecoderState::send(const uint8_t *data, uint32_t size) {
+         return false;
+     }
+ 
++    result_ready = true;
+     es_size_used = static_cast<uint32_t>(decode_used);
+     superframe_data_left -= decode_used;
+     superframe_frame_idx++;
+@@ -110,15 +118,49 @@ bool Atrac9DecoderState::send(const uint8_t *data, uint32_t size) {
      return true;
  }
  
@@ -723,7 +770,14 @@ index cea885af..c2c28adf 100644
 +    // satisfy the drain loop's "did anything happen" test on its own.
 +    uint32_t samples = 0;
 +    if (!data) {
++        // A size query still reports the frame length: it asks how much room a frame needs, not
++        // whether one is currently held.
 +        samples = static_cast<uint32_t>(info->frameSamples);
++    } else if (!result_ready) {
++        // Nothing decoded since the last flush (or since construction). The bytes in `result`
++        // predate the reset the caller asked for, so handing them out would deliver discarded
++        // audio. Reporting zero samples also leaves progress_count alone, which stops the
++        // caller's drain loop.
 +    } else if (fits_output_capacity(produced)) {
 +        memcpy(data, result.data(), produced);
 +        samples = static_cast<uint32_t>(info->frameSamples);
@@ -758,7 +812,7 @@ index d5122210..c68517df 100644
  
  DecoderState::~DecoderState() {
 diff --git a/vita3k/codec/src/mp3.cpp b/vita3k/codec/src/mp3.cpp
-index d66bed0f..d1ba84f8 100644
+index d66bed0f..33b496db 100644
 --- a/vita3k/codec/src/mp3.cpp
 +++ b/vita3k/codec/src/mp3.cpp
 @@ -26,6 +26,7 @@ extern "C" {
@@ -769,10 +823,30 @@ index d66bed0f..d1ba84f8 100644
  
  // Code from https://hydrogenaud.io/index.php?topic=85125.0, author: SirNickity
  
-@@ -87,6 +88,43 @@ const uint16_t mpeg_frame_samples[4][4] = {
+@@ -87,6 +88,69 @@ const uint16_t mpeg_frame_samples[4][4] = {
  // Slot size (MPEG unit of measurement) - use [layer]
  const uint8_t mpeg_slot_size[4] = { 0, 1, 1, 4 }; // Rsvd, 3, 2, 1
  
++/// Skip leading zero padding, the way FFmpeg does before it reads the header.
++///
++/// FFmpeg's MP3 decoder tolerates one or more zero bytes ahead of the sync word, and the checks
++/// here have to look at the same bytes it will look at. Without this, a single 0x00 in front of a
++/// valid stereo frame made both validators below report "unusable", so the packet reached FFmpeg
++/// unexamined and the decoder changed the handle's layout -- the stall the channel gate exists to
++/// prevent.
++///
++/// Only the validators skip. get_mp3_data_size() is left alone because it decides how much ES is
++/// consumed, and changing that would move the caller's cursor by a different amount for the same
++/// packet.
++static const uint8_t *skip_mp3_zero_padding(const uint8_t *data, uint32_t size, uint32_t *remaining) {
++    uint32_t skipped = 0;
++    while (skipped < size && data[skipped] == 0x00)
++        skipped++;
++    if (remaining)
++        *remaining = size - skipped;
++    return data + skipped;
++}
++
 +/// Channel count declared by this packet's own MP3 header, or 0 if the header is unusable.
 +///
 +/// The mode field is the top two bits of the fourth byte: 11 is single channel, everything else
@@ -780,7 +854,10 @@ index d66bed0f..d1ba84f8 100644
 +/// changing the decoder's layout during send(), which would leave the handle needing more room per
 +/// frame than the budget the guest declared.
 +static uint32_t get_mp3_packet_channels(const uint8_t *data, uint32_t size) {
-+    if (!data || size < 4)
++    if (!data)
++        return 0;
++    data = skip_mp3_zero_padding(data, size, &size);
++    if (size < 4)
 +        return 0;
 +    if (((data[0] & 0xFF) != 0xFF)
 +        || ((data[1] & 0xE0) != 0xE0) // 3 sync bits
@@ -797,7 +874,10 @@ index d66bed0f..d1ba84f8 100644
 +/// frame's byte size; this returns the count of samples it will decode to, which is the number the PCM
 +/// bound has to be judged against.
 +static uint32_t get_mp3_frame_samples(const uint8_t *data, uint32_t size) {
-+    if (!data || size < 4)
++    if (!data)
++        return 0;
++    data = skip_mp3_zero_padding(data, size, &size);
++    if (size < 4)
 +        return 0;
 +    if (((data[0] & 0xFF) != 0xFF)
 +        || ((data[1] & 0xE0) != 0xE0) // 3 sync bits
@@ -813,7 +893,7 @@ index d66bed0f..d1ba84f8 100644
  static uint32_t get_mp3_data_size(const uint8_t *data) {
      // Quick validity check
      if (((data[0] & 0xFF) != 0xFF)
-@@ -131,6 +169,37 @@ uint32_t Mp3DecoderState::get(DecoderQuery query) {
+@@ -131,6 +195,37 @@ uint32_t Mp3DecoderState::get(DecoderQuery query) {
  }
  
  bool Mp3DecoderState::send(const uint8_t *data, uint32_t size) {
@@ -851,7 +931,7 @@ index d66bed0f..d1ba84f8 100644
      AVPacket *packet = av_packet_alloc();
  
      es_size_used = get_mp3_data_size(data);
-@@ -156,6 +225,39 @@ bool Mp3DecoderState::send(const uint8_t *data, uint32_t size) {
+@@ -156,6 +251,39 @@ bool Mp3DecoderState::send(const uint8_t *data, uint32_t size) {
  }
  
  bool Mp3DecoderState::receive(uint8_t *data, DecoderSize *size) {
@@ -891,7 +971,7 @@ index d66bed0f..d1ba84f8 100644
      AVFrame *frame = av_frame_alloc();
  
      int err = avcodec_receive_frame(context, frame);
-@@ -166,13 +268,30 @@ bool Mp3DecoderState::receive(uint8_t *data, DecoderSize *size) {
+@@ -166,13 +294,30 @@ bool Mp3DecoderState::receive(uint8_t *data, DecoderSize *size) {
      }
  
      if (data) {
@@ -927,7 +1007,7 @@ index d66bed0f..d1ba84f8 100644
              }
          }
      }
-@@ -185,7 +304,9 @@ bool Mp3DecoderState::receive(uint8_t *data, DecoderSize *size) {
+@@ -185,7 +330,9 @@ bool Mp3DecoderState::receive(uint8_t *data, DecoderSize *size) {
      return true;
  }
  
@@ -938,7 +1018,7 @@ index d66bed0f..d1ba84f8 100644
      codec = avcodec_find_decoder(AV_CODEC_ID_MP3);
      assert(codec);
  
-@@ -197,6 +318,29 @@ Mp3DecoderState::Mp3DecoderState(uint32_t channels) {
+@@ -197,6 +344,29 @@ Mp3DecoderState::Mp3DecoderState(uint32_t channels) {
      else
          context->ch_layout = AV_CHANNEL_LAYOUT_MONO;
  
@@ -970,7 +1050,7 @@ index d66bed0f..d1ba84f8 100644
 +    }
  }
 diff --git a/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp b/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
-index df04e0f6..595a7747 100644
+index df04e0f6..ee88f5c0 100644
 --- a/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
 +++ b/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
 @@ -143,7 +143,18 @@ EXPORT(int, sceAudiodecClearContext, SceAudiodecCtrl *ctrl) {
@@ -1114,7 +1194,7 @@ index df04e0f6..595a7747 100644
      uint8_t *es_data = ctrl->es_data.get(emuenv.mem);
      uint8_t *pcm_data = ctrl->pcm_data.get(emuenv.mem);
  
-@@ -264,23 +350,214 @@ static int decode_audio_frames(EmuEnvState &emuenv, const char *export_name, Sce
+@@ -264,23 +350,222 @@ static int decode_audio_frames(EmuEnvState &emuenv, const char *export_name, Sce
      ctrl->pcm_size_given = 0;
  
      for (uint32_t frame = 0; frame < nb_frames; frame++) {
@@ -1219,13 +1299,21 @@ index df04e0f6..595a7747 100644
 +        // the frame here, the ES buffer is left untouched, so no packet is lost by deferring it; the
 +        // guest is told what was delivered and can come back with more room.
 +        if (decoder->has_drainable_output()) {
++            const uint32_t given_before_drain = ctrl->pcm_size_given;
 +            if (const int drain_error = drain_pending())
 +                return drain_error;
 +
-+            // Still holding audio after a drain that ran to completion: this slot cannot take the rest
-+            // of it, so stop and report a short frame. The guest comes back with more room.
-+            if (decoder->has_drainable_output())
++            // Still holding audio after a drain that ran to completion. If the drain wrote PCM into
++            // this slot, the slot is simply full and the audio that remains belongs in the next one:
++            // DecodeNFrames gives us more slots, so move on without consuming ES. Breaking here ended
++            // the call after one slot -- 512 bytes written of three slots' worth, with the rest of the
++            // backlog sitting in the resampler. A drain that wrote nothing cannot make progress
++            // anywhere, and that one still ends the call.
++            if (decoder->has_drainable_output()) {
++                if (ctrl->pcm_size_given != given_before_drain)
++                    continue;
 +                break;
++            }
 +
 +            // The backlog emptied, so there is nothing further to hand out and continuing costs nothing
 +            // -- but sending has to wait for room that can hold a whole frame. That room is what the
@@ -1337,7 +1425,7 @@ index df04e0f6..595a7747 100644
      return 0;
  }
  
-@@ -405,11 +682,47 @@ EXPORT(int, sceAudiodecPartlyDecode, SceAudiodecCtrl *ctrl, SceUInt32 samples_of
+@@ -405,11 +690,47 @@ EXPORT(int, sceAudiodecPartlyDecode, SceAudiodecCtrl *ctrl, SceUInt32 samples_of
  
      // this function is only called by libatrac
      const auto state = emuenv.kernel.obj_store.get<AudiodecState>();
@@ -1388,7 +1476,7 @@ index df04e0f6..595a7747 100644
  
      uint8_t *es_data = ctrl->es_data.get(emuenv.mem);
      uint8_t *pcm_data = ctrl->pcm_data.get(emuenv.mem);
-@@ -418,6 +731,36 @@ EXPORT(int, sceAudiodecPartlyDecode, SceAudiodecCtrl *ctrl, SceUInt32 samples_of
+@@ -418,6 +739,36 @@ EXPORT(int, sceAudiodecPartlyDecode, SceAudiodecCtrl *ctrl, SceUInt32 samples_of
      const uint32_t bytes_per_sample = decoder->get(DecoderQuery::CHANNELS) * sizeof(int16_t);
      ctrl->es_size_used = 0;
      ctrl->pcm_size_given = 0;
@@ -1425,7 +1513,7 @@ index df04e0f6..595a7747 100644
      std::vector<uint8_t> temp_storage;
      temp_storage.reserve((samples_offset + samples_to_decode) * bytes_per_sample);
  
-@@ -436,6 +779,9 @@ EXPORT(int, sceAudiodecPartlyDecode, SceAudiodecCtrl *ctrl, SceUInt32 samples_of
+@@ -436,6 +787,9 @@ EXPORT(int, sceAudiodecPartlyDecode, SceAudiodecCtrl *ctrl, SceUInt32 samples_of
          ctrl->pcm_size_given += pcm_size_given;
          const uint32_t old_size = temp_storage.size();
          temp_storage.resize(old_size + pcm_size_given);

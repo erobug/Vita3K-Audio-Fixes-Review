@@ -1,7 +1,7 @@
 From afee8bab9563750ed44c48e5cd19c06d6aa9a42a Mon Sep 17 00:00:00 2001
 From: erobug <erobug@users.noreply.github.com>
 Date: Fri, 11 Dec 2026 14:18:18 +0800
-Subject: [PATCH 40/40] ngs: keep the sub-sample carry across an instant
+Subject: [PATCH 40/41] ngs: keep the sub-sample carry across an instant
  envelope point
 
 process() clamps the sample counter against the current point's length at the head of

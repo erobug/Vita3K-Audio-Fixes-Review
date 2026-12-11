@@ -1813,7 +1813,7 @@ index 6dbde123..d42f9b3b 100644
              LOG_WARN_ONCE("Game is using unimplemented distortion audio module");
          }
 diff --git a/vita3k/ngs/src/modules/envelope.cpp b/vita3k/ngs/src/modules/envelope.cpp
-index 2a3bd20e..3e182ff5 100644
+index 2a3bd20e..c224c2e5 100644
 --- a/vita3k/ngs/src/modules/envelope.cpp
 +++ b/vita3k/ngs/src/modules/envelope.cpp
 @@ -1,4 +1,3 @@
@@ -1821,7 +1821,7 @@ index 2a3bd20e..3e182ff5 100644
  // Copyright (C) 2026 Vita3K team
  //
  // This program is free software; you can redistribute it and/or modify
-@@ -18,16 +17,469 @@
+@@ -18,16 +17,480 @@
  #include <ngs/modules/envelope.h>
  #include <util/log.h>
  
@@ -2029,12 +2029,23 @@ index 2a3bd20e..3e182ff5 100644
 +                current_segment_ms / ms_per_sample_double);
 +            state->fPosition = static_cast<float>(logical->segment_samples_done * ms_per_sample_double);
 +        } else {
-+            // A zero-length point is instantaneous, but the counter can still hold the fraction of a
-+            // sample that carried past the end of the previous segment, and that fraction belongs to
-+            // the segment *after* this point. Clearing it here lost the carry whenever an audio block
-+            // happened to begin on the instant point -- audible as the next segment starting at its own
-+            // t = 0 instead of where the previous one left off. The resting state clears the counter
-+            // explicitly when the walk settles, so leaving it alone here is safe.
++            // A zero-length point is instantaneous, and the counter can hold one of two different
++            // things when a block begins on it:
++            //
++            //   * the fraction of a sample that carried past the previous segment's end. It belongs to
++            //     the segment *after* this point, clearing it restarts that segment at its own t = 0.
++            //     A genuine carry is always below one sample, because the walk adds one sample at a
++            //     time and completes as soon as the position reaches the end.
++            //   * the time already elapsed inside this point's own segment, when the guest has just
++            //     edited its duration to zero. sceNgsVoiceLockParams permits that edit while the voice
++            //     is ACTIVE, and it does not rewind the walk. Half a second into a 1000 ms point that
++            //     becomes zero leaves 24000 samples here; carrying those into a 100 ms decay would put
++            //     it at t = 5, clamped to 1, and the whole ramp would be skipped.
++            //
++            // So the size tells them apart. Below one sample is carry and is kept; anything else is
++            // elapsed time for a segment that no longer exists and is dropped.
++            if (logical->segment_samples_done >= 1.0)
++                logical->segment_samples_done = 0.0;
 +            state->fPosition = 0.0f;
 +        }
 +    }

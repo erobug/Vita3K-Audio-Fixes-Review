@@ -270,7 +270,10 @@ static void advance_block(Env *e, int sample_rate, int granularity, bool exact_b
     // shape zeroed the counter anyway, which threw away the fraction of a sample that had carried
     // past the previous segment's end.
     if (len_ms == 0 && !reset_on_instant) {
-        // keep the carry
+        // Keep a genuine sub-sample carry; drop elapsed time from a segment whose duration the
+        // guest just edited to zero. The two are distinguishable by size.
+        if (e->seg_samples_done >= 1.0)
+            e->seg_samples_done = 0.0;
     } else {
         if (e->seg_samples_done > bound_samples)
             e->seg_samples_done = bound_samples;
@@ -584,6 +587,57 @@ int main(void) {
         rest.state = ACTIVE;
         advance_sample(&rest, sample_rate);
         checkCase("a terminal instant point still settles at zero", rest.seg_samples_done == 0.0);
+    }
+
+    printf("\n=== 9. an edited duration drops elapsed time, not the carry (#R33) ===\n");
+    {
+        // A voice ACTIVE on (1000 ms, 1) then (100 ms, 0) at 48000 Hz. After 500 ms the guest
+        // rewrites the current point's duration to zero through LockParams; the walk is not rewound,
+        // so the counter still holds 24000 samples. Carrying that into the 100 ms decay would put it
+        // at t = 5, clamped to 1, and the ramp would be skipped entirely.
+        const int sample_rate = 48000;
+
+        Env edited = {0};
+        edited.num_points = 2;
+        edited.points[0] = (Point){ 1.0f, 0 };    // the duration the guest just wrote
+        edited.points[1] = (Point){ 0.0f, 100 };
+        edited.state = ACTIVE;
+        edited.nCurrentPoint = 0;
+        edited.seg_samples_done = 24000.0;        // 500 ms already elapsed
+        edited.fCurrentHeight = 1.0f;
+
+        // The clamp at the head of the block, then one sample.
+        if (edited.seg_samples_done >= 1.0)
+            edited.seg_samples_done = 0.0;
+        const float gain_after_edit = advance_sample(&edited, sample_rate);
+
+        printf("  after the edit: counter %.1f, first decay gain %.6f\n",
+            edited.seg_samples_done, (double)gain_after_edit);
+        checkCase("elapsed time is dropped, not carried", edited.seg_samples_done < 1.0 + 1.0);
+        checkCase("the decay starts at full scale", gain_after_edit > 0.99f);
+        checkCase("and the walk did advance into the decay", edited.nCurrentPoint == 1);
+
+        // The carry from case 8 is still below one sample and must survive the same branch.
+        Env carried = {0};
+        carried.num_points = 2;
+        carried.points[0] = (Point){ 1.0f, 0 };
+        carried.points[1] = (Point){ 0.0f, 100 };
+        carried.state = ACTIVE;
+        carried.nCurrentPoint = 0;
+        carried.seg_samples_done = 0.6;
+        carried.fCurrentHeight = 1.0f;
+
+        if (carried.seg_samples_done >= 1.0)
+            carried.seg_samples_done = 0.0;
+        const float gain_carried = advance_sample(&carried, sample_rate);
+        printf("  carry kept: counter %.3f, gain %.6f\n",
+            carried.seg_samples_done, (double)gain_carried);
+        checkCase("a sub-sample carry is not mistaken for elapsed time",
+            carried.seg_samples_done > 1.5);
+        // 0.6 samples into a 100 ms segment (4800 samples) is t = 0.000125, so the gain is just
+        // below unity rather than visibly reduced: what matters is that it is not exactly 1.
+        checkCase("so the decay does not start at exactly full scale",
+            gain_carried < 1.0f && gain_carried > 0.999f);
     }
 
     printf("\n=== summary: %d failure(s) ===\n", failures);

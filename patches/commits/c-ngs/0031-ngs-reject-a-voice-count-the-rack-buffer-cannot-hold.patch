@@ -1,7 +1,7 @@
 From d0be37750827412dd9b01994c092f0538a200073 Mon Sep 17 00:00:00 2001
 From: erobug <289409326@qq.com>
 Date: Thu, 10 Dec 2026 15:10:57 +0800
-Subject: [PATCH 31/40] ngs: reject a voice count the rack buffer cannot hold
+Subject: [PATCH 31/41] ngs: reject a voice count the rack buffer cannot hold
 
 sceNgsRackInit() validates its pointers and then hands description->voice_count
 straight to init_rack(), which does:

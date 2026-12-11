@@ -6,6 +6,66 @@
 
 ---
 
+## R33 —— 第十二轮：一条 Major 是"报告的速率不是样本的速率"
+
+R32 推送后，两个 PR 各出了一条 minor；A 线随后又来了一轮，多出 1 Major + 2 Minor。四条都是真的。
+
+### 1. HE-AAC 的采样率描述不了它自己的时长（A 线，Major）
+
+`configure_resampler()` 把**声明速率**同时当作输入和输出，于是解码出来的样本原样通过——不管
+libavcodec 实际以什么速率产出。而 `get(SAMPLE_RATE)` 报告的是声明速率。
+
+guest 声明 24 kHz 核心速率、流却是 48 kHz SBR 时：2048 个 48 kHz 样本被当作 24 kHz 交出去，
+guest 播 85.3 ms 的样本来听 42.7 ms 的声音。**这正好就是最初那个"语音半速"的形状**。
+
+修法：输入侧用 `frame->sample_rate`（真实速率），输出侧钉在声明速率，`send()` 在声道或速率
+变化时重建重采样器。本来就等于声明速率的流仍然 1:1 通过，行为不变。
+
+实测（`mp3_frame_size_test.cpp`，真实 swresample）：
+
+```text
+pass-through: 85.3 ms of samples for 42.7 ms of audio
+converted 2048 samples of 48000 Hz input to 1008 + 16 tail = 1024 samples at 24000 Hz
+emitted duration: 42.7 ms (audio is 42.7 ms)
+```
+
+### 2. `flush()` 之后仍能收到 flush 前的 PCM（A 线，Minor）
+
+`Atrac9DecoderState::flush()` 重置了解码器，却让 `result` 保持可读。send → flush → receive 之间
+没有新的 send 时，`receive()` 会把调用方刚刚要求丢弃的 PCM 交回去。新增 `result_ready`：
+`flush()` 清掉，`send()` 成功时置位，`receive()` 为假时报 0 样本。尺寸查询仍然报告帧长，
+因为它问的是"需要多大空间"。
+
+### 3. 填满一个槽就结束整个 DecodeNFrames（A 线，Minor）
+
+预发送排空写满了当前槽、backlog 仍未排空时，代码 `break` 出整个调用，剩下的槽一个没用。
+改为：排空确实写入了 PCM 就 `continue` 到下一个槽；一点进度都没有时仍然结束调用。
+
+### 4. clamp 在零时长点上分不清"进位"和"已流逝"（C 线，Minor）
+
+上一轮为了让亚样本进位跨过 instant 点，不再在零时长点清计数器。但 guest 可以通过
+`sceNgsVoiceLockParams` 把当前点的时长改成 0，此时计数器里装的是**这一段的已流逝时间**
+（500 ms 就是 24000 个样本），带进下一段会让 t = 5 被钳到 1，整段斜坡被跳过。
+
+两者用大小就能区分：真正的进位总是小于一个样本（走位是一次加一个样本、到达终点就完成）。
+所以小于 1 个样本保留，否则丢弃。
+
+`envelope_segment_test.c` 第 9 组：24000 样本被丢弃、衰减从 1.000000 开始；0.6 样本的进位保留。
+
+### 验证
+
+- A：`docs/build-logs/R33_build_summary.txt`，`BUILD_EXIT=0`，版本 `4563-0de85c93`
+- C：`BUILD_EXIT=0`，版本 `4591-d8efc044`
+- A+C：`BUILD_EXIT=0`，版本 `4610-137076b2`
+- 测试：18 个套件、475 条断言，全过
+- 格式：6 个改动文件 `clang-format --dry-run --Werror` 干净
+
+### 交付纪律修正
+
+C 的交付包曾经有 186 个文件：构建目录里的 exe 被直接运行过，于是 `cache/shaders/`、`config.yml`、
+根级 `gui-configs/` 一起进了包。`_pack.bat` 现在**在复制前先清理源目录**的运行期产物，
+所以"顺手在构建目录里跑一下"不会再污染下一次交付。`data/gui-configs` 是发行数据，不动。
+
 ## R32 —— 第十一轮：Major 是一条被 assert 掩盖的路径
 
 推完 R31 之后 CodeRabbit 给了四条：A 线 1 Major + 2 Minor，C 线 1 Minor。四条都是真的。

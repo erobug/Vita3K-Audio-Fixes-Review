@@ -180,7 +180,14 @@ static uint32_t header_samples_mirror(const uint8_t *data, uint32_t size) {
 
 // A faithful copy of get_mp3_packet_channels() from codec/src/mp3.cpp.
 static uint32_t packet_channels_mirror(const uint8_t *data, uint32_t size) {
-    if (!data || size < 4)
+    if (!data)
+        return 0;
+    // FFmpeg skips leading zero padding before the header, so the check has to as well.
+    while (size > 0 && data[0] == 0x00) {
+        data++;
+        size--;
+    }
+    if (size < 4)
         return 0;
     if (((data[0] & 0xFF) != 0xFF)
         || ((data[1] & 0xE0) != 0xE0)
@@ -357,6 +364,29 @@ int main(void) {
         const uint32_t stereo_handle = 2;
         check("a mono packet on a stereo handle is not refused",
               !(packet_channels_mirror(mono, sizeof(mono)) > stereo_handle));
+
+        // R33: one zero byte ahead of the frame must not hide it. FFmpeg skips the padding, so a
+        // check that starts at data[0] would report "no opinion" and let the packet through.
+        uint8_t padded_stereo[5] = { 0x00 };
+        uint8_t padded_mono[5] = { 0x00 };
+        memcpy(padded_stereo + 1, stereo, sizeof(stereo));
+        memcpy(padded_mono + 1, mono, sizeof(mono));
+
+        printf("  padded stereo -> %u channel(s), padded mono -> %u channel(s)\n",
+               packet_channels_mirror(padded_stereo, sizeof(padded_stereo)),
+               packet_channels_mirror(padded_mono, sizeof(padded_mono)));
+        check("padding does not hide a stereo header",
+              packet_channels_mirror(padded_stereo, sizeof(padded_stereo)) == 2);
+        check("a padded stereo packet is still refused by a mono handle",
+              packet_channels_mirror(padded_stereo, sizeof(padded_stereo)) > declared);
+        check("padding does not hide a mono header",
+              packet_channels_mirror(padded_mono, sizeof(padded_mono)) == 1);
+        check("a padded mono packet is still accepted",
+              !(packet_channels_mirror(padded_mono, sizeof(padded_mono)) > declared));
+
+        // All-zero input has no header at all, and must stay "no opinion" rather than reading past.
+        uint8_t zeros[4] = { 0, 0, 0, 0 };
+        check("all-zero input reports no header", packet_channels_mirror(zeros, sizeof(zeros)) == 0);
     }
 
     printf("\n=== R32: an unopened AAC codec is not a usable decoder ===\n");
@@ -424,6 +454,65 @@ int main(void) {
         check("new check: it is refused", !aac_usable_new(open_ok, swr_ok));
         check("new check: a healthy pair is still usable", aac_usable_new(true, true));
         check("new check: a broken resampler is still refused", !aac_usable_new(true, false));
+    }
+
+    printf("\n=== R33: the emitted rate and the reported rate must agree ===\n");
+    {
+        // HE-AAC with the 24 kHz core rate declared: libavcodec produces 2048 samples at 48 kHz.
+        const int in_rate = 48000;
+        const int out_rate = 24000;
+        const int in_frames = 2048;
+
+        // What the old pass-through effectively did: the same 2048 samples handed out under the
+        // declared rate. The guest then plays 85.3 ms for 42.7 ms of audio.
+        const double pass_through_ms = (double)in_frames * 1000.0 / (double)out_rate;
+        const double source_ms = (double)in_frames * 1000.0 / (double)in_rate;
+        printf("  pass-through: %.1f ms of samples for %.1f ms of audio\n", pass_through_ms, source_ms);
+        check("passing the doubled count through doubles the duration",
+              pass_through_ms > source_ms * 1.9 && pass_through_ms < source_ms * 2.1);
+
+        // What the resampler now does with the real input rate.
+        SwrContext *swr = NULL;
+        AVChannelLayout in_l{};
+        AVChannelLayout out_l{};
+        av_channel_layout_default(&in_l, 1);
+        av_channel_layout_default(&out_l, 1);
+        const int alloc_ret = swr_alloc_set_opts2(&swr,
+            &out_l, AV_SAMPLE_FMT_S16, out_rate,
+            &in_l, AV_SAMPLE_FMT_FLTP, in_rate,
+            0, nullptr);
+        const bool built = (alloc_ret >= 0 && swr != NULL && swr_init(swr) >= 0);
+        check("the converting resampler builds", built);
+
+        if (built) {
+            float *inbuf = (float *)av_malloc(sizeof(float) * in_frames);
+            int16_t *outbuf = (int16_t *)av_malloc(sizeof(int16_t) * in_frames);
+            memset(inbuf, 0, sizeof(float) * in_frames);
+            const uint8_t *inp[1] = { (const uint8_t *)inbuf };
+
+            const int delay = (int)av_rescale_rnd(swr_get_delay(swr, in_rate), out_rate, in_rate, AV_ROUND_UP);
+            const int got = swr_convert(swr, (uint8_t **)&outbuf, in_frames + delay + 0x100, inp, in_frames);
+            // The resampling filter holds a few samples back; draining with no input returns them,
+            // which is what the production path does once the stream ends.
+            int16_t *tail = (int16_t *)av_malloc(sizeof(int16_t) * 64);
+            const int got_tail = swr_convert(swr, (uint8_t **)&tail, 64, NULL, 0);
+            const int total = got + (got_tail > 0 ? got_tail : 0);
+            printf("  converted %d samples of %d Hz input to %d + %d tail = %d samples at %d Hz\n",
+                   in_frames, in_rate, got, got_tail > 0 ? got_tail : 0, total, out_rate);
+            av_free(tail);
+
+            check("the conversion halves the sample count", total == in_frames / 2);
+
+            const double emitted_ms = (total > 0) ? (double)total * 1000.0 / (double)out_rate : 0.0;
+            printf("  emitted duration: %.1f ms (audio is %.1f ms)\n", emitted_ms, source_ms);
+            check("and the emitted samples last as long as the audio", emitted_ms > source_ms * 0.95);
+
+            av_free(inbuf);
+            av_free(outbuf);
+        }
+        swr_free(&swr);
+        av_channel_layout_uninit(&in_l);
+        av_channel_layout_uninit(&out_l);
     }
 
     printf("\n=== what this does not cover ===\n");
