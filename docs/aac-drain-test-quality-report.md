@@ -3,7 +3,7 @@
 对应返工单：`major.md`（5,850 B，2026-12-12 06:09:28，SHA-256 `0f0c7231…`）。
 对应预审提交：`b4d2037`。
 本轮结论先说：**生产补丁一行未改；测试从「只比数量」升级为「逐样本比对独立参考」；
-24 条断言全部通过，A/B/C/D 四组的 PCM 比较全部 `max_diff == 0`。**
+25 条断言全部通过，A/B/C/D 四组的 PCM 比较全部 `max_diff == 0`。**
 
 ---
 
@@ -11,8 +11,8 @@
 
 | 文件 | 变更 | 说明 |
 |:--|:--|:--|
-| `tests/aac_drain_semantics_test.cpp` | 重写 | 确定性波形、正确推进输出指针、独立参考逐样本比对；断言 29 → 24 |
-| `tests/README.md` | 修改 | 该套件段落重写；总数 626 → 621，套件数 27 不变 |
+| `tests/aac_drain_semantics_test.cpp` | 重写 | 确定性波形、正确推进输出指针、独立参考逐样本比对；断言 29 → 25 |
+| `tests/README.md` | 修改 | 该套件段落重写；总数 626 → 622，套件数 27 不变 |
 | `tests/build-aac-drain-semantics-test.bat` | 新增 | 用项目 FFmpeg 头/库构建，复制 5.x DLL |
 | `tests/run-aac-drain-semantics-test.bat` | 新增 | 运行并报告退出码 |
 | `docs/aac-drain-round-report.md` | 修改 | 补第 10 节（本轮返工）与断言审计表 |
@@ -170,12 +170,12 @@ git diff --stat 9a6f4ed1          -> 2 files changed, 52 insertions(+)
 ## 7. 测试总数、通过数、失败数
 
 ```
-24 assertions, 0 failures
+25 assertions, 0 failures
 OK
 ```
 
 分组：A 组 4 条、B 组 9 条、C 组 6 条、D 组 3 条、版本自检 2 条。
-预审仓库总数：**621 条断言 / 27 个套件**（原 626/27，本套件 29 → 24）。
+预审仓库总数：**622 条断言 / 27 个套件**（原 626/27，本套件 29 → 25）。
 
 ---
 
@@ -207,7 +207,9 @@ C 组（非零 delay 下收敛）都是候选补丁设计所预期的行为，�
    它独立于被测**逻辑**，但不独立于被测**调用模式**。已在测试与文档中写明。
 6. **无法用真实 AAC 码流。** 测试用确定性波形直接喂 resampler，绕过了 AAC 解码器。
    drain 语义在 resampler 层，这是合理的隔离，但端到端链路未覆盖。
-7. **系统 FFmpeg 无法产出 SBR**（`aac` → `Profile not supported!`；
+7. **部分容量下的多轮恢复未覆盖。** B 组只测了 1 byte（完全装不下）与恢复后的充足容量，
+   中间态（能装下部分待交付样本、需要多轮才能取完）没有测试。这一状态在真实 guest 中更常见。
+8. **系统 FFmpeg 无法产出 SBR**（`aac` → `Profile not supported!`；
    `aac_mf` → `Unable to parse "profile"`），SBR 覆盖仍停留在模型层面。
 
 ---
@@ -244,3 +246,65 @@ C 组（非零 delay 下收敛）都是候选补丁设计所预期的行为，�
 按返工单结尾的要求：**没有为了让结果好看而降低验收标准**。删除的 5 条断言是
 因为它们无法失败或重复计数，不是因为它们跑不过；容差取 0 而非放宽；
 `max_diff=7368` 那次失败被追到根因（调用模式不匹配）而不是用容差掩盖。
+
+---
+
+## 11. 预审意见的三处更正（同轮完成）
+
+预审指出三处证据表述不准确，全部成立并已修正。
+
+### 11.1 A3 没有证明八个包彼此不同
+
+**原问题**：A3 只检查每个 1024 样本切片的振幅跨度 > 1000，这只能证明「每段都非恒定」，
+不能证明「八段互不相同」。断言名称写的是 "distinct"，名不副实。
+
+**修正**：拆成两条，各证一件事。
+
+- `A3 every packet's slice is a non-constant waveform` —— 只声称非恒定。
+- `A4 no two packets deliver the same PCM` —— 28 个切片对逐一比较，要求全部不同。
+
+**反向验证**（这是本条修正的关键证据）：把 `fill_frame()` 的频率和相位改成常量，
+即让八个包送出完全相同的波形，然后观察哪些断言失败：
+
+| 断言 | 篡改后 | 说明 |
+|:--|:--|:--|
+| A2 与参考逐样本一致 | **PASS** | 参考路径也用相同波形，两边一致 → 比对通过 |
+| A3 每段非恒定 | **PASS** | 每段仍非恒定 |
+| A4 无两段相同 | **FAIL**（15 对相同） | 唯一能发现重复的断言 |
+
+这次实验同时证明了原 A3 的不足：**A2 + A3 的组合对「重复喂同一个包」完全失明**，
+必须有 A4。篡改已还原，正常状态下 28 对、0 相同。
+
+### 11.2 版本检查缺少 micro
+
+**原问题**：只比较 major 与 minor，报告却声称「编译期与运行期版本完全一致」。
+5.3.101 会通过针对 5.3.100 的一致性检查。
+
+**修正**：加入 `AV_VERSION_MICRO` 比较，断言改名为
+`the runtime libswresample matches the compile-time one exactly`。
+
+### 11.3 B 组把已交付样本说成积压
+
+**原问题**：测试记录 4080 样本在容量不足**前**已交付，恢复后只交付 16 个。
+把它描述成「backlog（积压）恢复」不准确。
+
+**实测确认**：新增探针，用一份副本 decoder 在受饿时刻测量真正待交付量：
+
+```
+actually still owed at starvation: 16 samples (swr_get_delay=16)
+delivered before starvation: 4080 samples, drain_exhausted=0
+after recovery: 16 samples in 1 rounds, total 4096
+```
+
+**修正**：措辞改为 `delivered before starvation` 与
+`B6 the samples still owed at starvation are delivered after recovery`，
+并在断言旁写明本测试的真实边界：
+
+> 四个包共产出 4096 样本，其中 4080 在受饿前已交付，只有最后 16 个仍待交付。
+> 断言证明的是这 16 个样本能挺过 1-byte 调用并在之后交付，**不是**证明大量积压能被恢复。
+> 部分容量下的多轮恢复是另一个测试，本轮未覆盖。
+
+这仍然是有价值的测试 —— 它验证的正是候选补丁里 `fits == 0` 时不置位 `drain_exhausted`
+这一设计，而 16 个待交付样本恰好是「有东西可交但容量为 0」的最小可观测案例。
+
+**遗留**：部分容量（如能装 8 个样本但欠 16 个）下的多轮恢复未覆盖，已列入已知限制。

@@ -467,27 +467,52 @@ static void group_A() {
 
   // A self-check that does not go through the reference at all: if the model
   // were somehow feeding the same packet eight times, the reference would
-  // repeat it too and the comparison above would still pass. Counting
-  // transitions inside each packet's expected slice catches that class of
-  // mistake without trusting the reference.
-  int varying_slices = 0;
+  // repeat it too and the comparison above would still pass.
+  //
+  // Two properties have to hold, and an earlier version of this check
+  // conflated them -- it measured each slice's amplitude span, which proves
+  // each slice is non-constant but says nothing about whether the eight slices
+  // differ from one another:
+  //
+  //   (a) every slice carries a real waveform rather than a flat line;
+  //   (b) no two slices are the same signal.
+  //
+  // (b) is the one that catches a duplicated packet, so it is asserted on its
+  // own, by comparing slices pairwise.
   const size_t per_packet = pcm.s.size() / packets;
+  std::vector<std::vector<int16_t>> slices;
   for (int p = 0; p < packets && per_packet > 0; p++) {
-    int16_t lo = 32767, hi = -32768;
-    for (size_t i = p * per_packet;
-         i < (p + 1) * per_packet && i < pcm.s.size(); i++) {
-      if (pcm.s[i] < lo)
-        lo = pcm.s[i];
-      if (pcm.s[i] > hi)
-        hi = pcm.s[i];
-    }
-    if ((int)hi - (int)lo > 1000)
-      varying_slices++;
+    const size_t from = p * per_packet;
+    const size_t to = std::min((p + 1) * per_packet, pcm.s.size());
+    slices.emplace_back(pcm.s.begin() + from, pcm.s.begin() + to);
   }
-  printf("  per-packet slices carrying a real waveform: %d of %d\n",
-         varying_slices, packets);
-  check("A3 every packet's slice carries a distinct non-constant waveform",
-        varying_slices == packets);
+
+  int non_constant = 0;
+  for (const auto &sl : slices) {
+    if (sl.empty())
+      continue;
+    const auto mm = std::minmax_element(sl.begin(), sl.end());
+    if ((int)*mm.second - (int)*mm.first > 1000)
+      non_constant++;
+  }
+  check("A3 every packet's slice is a non-constant waveform",
+        non_constant == packets);
+
+  // Pairwise inequality. Two slices count as "the same" only if they match
+  // sample for sample; a tolerance would let genuinely similar packets pass.
+  int identical_pairs = 0;
+  int compared_pairs = 0;
+  for (size_t i = 0; i < slices.size(); i++) {
+    for (size_t j = i + 1; j < slices.size(); j++) {
+      compared_pairs++;
+      if (slices[i].size() == slices[j].size() &&
+          std::equal(slices[i].begin(), slices[i].end(), slices[j].begin()))
+        identical_pairs++;
+    }
+  }
+  printf("  slice pairs compared: %d, identical: %d\n", compared_pairs,
+         identical_pairs);
+  check("A4 no two packets deliver the same PCM", identical_pairs == 0);
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -519,8 +544,42 @@ static void group_B() {
   }
   const size_t before_starve = pcm.s.size();
   const bool exhausted_before = d.drain_exhausted;
-  printf("  backlog built: %zu samples, drain_exhausted=%d\n", before_starve,
-         (int)exhausted_before);
+  {
+    // How much is genuinely still owed at the moment of starvation?
+    // swr_get_delay() reports a fixed residual on a converting context, so it
+    // is an upper bound rather than the answer -- the real answer is what a
+    // roomy drain would hand over, so measure that on a copy.
+    Aac probe;
+    probe.out_sample_rate = OUT_RATE;
+    probe.use_fixed_query = true;
+    probe.init(IN_RATE);
+    int cursor2 = 0;
+    Pcm scratch;
+    for (int i = 0; i < packets; i++) {
+      probe.send_packet(cursor2++);
+      int16_t pb[PCM_MAX / 2];
+      uint32_t ps = 0;
+      probe.receive((uint8_t *)pb, &ps);
+      scratch.append(pb, ps);
+    }
+    probe.output_capacity = UINT32_MAX;
+    uint32_t owed = 0;
+    for (int k = 0; k < 8; k++) {
+      int16_t pb[1 << 16];
+      uint32_t ps = 0;
+      if (!probe.receive((uint8_t *)pb, &ps))
+        break;
+      if (ps == 0)
+        break;
+      scratch.append(pb, ps);
+      owed += ps;
+    }
+    printf("  actually still owed at starvation: %u samples "
+           "(swr_get_delay=%lld)\n",
+           owed, (long long)swr_get_delay(d.swr, OUT_RATE));
+  }
+  printf("  delivered before starvation: %zu samples, drain_exhausted=%d\n",
+         before_starve, (int)exhausted_before);
 
   // 1-byte capacity: below one interleaved sample frame, so swr_convert must
   // not be called with a writable buffer and nothing can be produced.
@@ -564,9 +623,14 @@ static void group_B() {
   }
   printf("  after recovery: %u samples in %d rounds, total %zu\n", recovered,
          rounds, pcm.s.size());
-  check(
-      "B6 the backlog survives a starved call and is delivered after recovery",
-      recovered > 0);
+  // What is actually under test here is narrow, and worth stating exactly: of
+  // the 4096 samples these four packets produce, 4080 were handed over before
+  // the starvation, so only the last 16 were still owed. The assertion is that
+  // those 16 survive a 1-byte call and come out afterwards -- not that a large
+  // backlog is recovered. Multi-round recovery under a partial capacity is a
+  // different test and is not covered here.
+  check("B6 the samples still owed at starvation are delivered after recovery",
+        recovered > 0);
   check("B7 recovery reaches a stable end rather than looping", rounds < 64);
 
   // Compare the whole stream against an independent reference.
@@ -763,9 +827,13 @@ int main(void) {
          AV_VERSION_MICRO(avutil_version()));
 
   // The suite is worthless if it silently measured a different resampler.
-  check("the runtime libswresample matches the compile-time one",
+  // Major, minor AND micro. Comparing only the first two would let a 5.3.101
+  // runtime pass a check claiming that 5.3.100 is what runs -- exactly the
+  // confusion this suite exists to rule out.
+  check("the runtime libswresample matches the compile-time one exactly",
         AV_VERSION_MAJOR(rtswr) == LIBSWRESAMPLE_VERSION_MAJOR &&
-            AV_VERSION_MINOR(rtswr) == LIBSWRESAMPLE_VERSION_MINOR);
+            AV_VERSION_MINOR(rtswr) == LIBSWRESAMPLE_VERSION_MINOR &&
+            AV_VERSION_MICRO(rtswr) == LIBSWRESAMPLE_VERSION_MICRO);
   check("the runtime libswresample is major 5, as the project links",
         AV_VERSION_MAJOR(rtswr) == 5);
 

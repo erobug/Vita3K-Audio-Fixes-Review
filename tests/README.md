@@ -4,7 +4,7 @@ Standalone checks for behaviour that cannot be reached from a running game. Twen
 eighteen that assert, and three probes. No dependency on the emulator build (only `ffmpeg_probe.c`,
 `mp3_frame_size_test.cpp` and `aac_duration_test.cpp` link FFmpeg).
 
-**621 assertions in total, all passing as of the R41 drain-test-quality round** across 27 suites. Every suite
+**622 assertions in total, all passing as of the R41 drain-test-quality round** across 27 suites. Every suite
 has a `run-*.bat`. The count grew in R30 because the R30 review found that the suites added
 in earlier rounds did not actually cover the behaviours those rounds had changed:
 
@@ -433,7 +433,7 @@ Note on scope: this replays the control flow as written, not the shipped binary.
 that the recorded revert reason was wrong and identifies the actual defect; it does not by itself
 prove the final fix, which still needs the drain contract reworked and hardware verification.
 
-## `aac_drain_semantics_test.cpp` — the drain fix, against the project's own resampler (24 assertions)
+## `aac_drain_semantics_test.cpp` — the drain fix, against the project's own resampler (25 assertions)
 
 The first suite built against the FFmpeg this project actually links rather than the system
 installation. That distinction matters: the system FFmpeg here is 8.x (`swresample-6`,
@@ -472,15 +472,25 @@ rounding, and a good demonstration of why the pattern has to match.
 - **A, continuous input.** Eight packets through the caller's real control flow. The old
   `swr_get_delay() > 0` query consumes one packet and then stalls; the fixed query consumes all
   eight and delivers exactly 8192 samples, which is `8 x 2048 / 2` for a 48 kHz to 24 kHz
-  conversion. Matches the reference sample for sample. A separate check confirms each packet's slice
-  carries a distinct waveform, which catches a duplicated-packet model error that the reference
-  comparison alone could not.
-- **B, capacity starvation and recovery.** A backlog is built, then the capacity is set to 1 byte —
+  conversion. Matches the reference sample for sample.
+
+  Two further checks run without the reference at all, because a model that fed the same packet eight
+  times would produce a reference that repeats it too — and the comparison would still pass. They are
+  kept separate because they prove different things: **A3** requires each packet's slice to be a
+  non-constant waveform, and **A4** requires no two of the 28 slice pairs to be identical. A4 is the
+  one that catches duplication, and it was verified by sabotage: forcing every packet to use the same
+  waveform leaves A2 and A3 passing while A4 fails with 15 identical pairs.
+- **B, capacity starvation and recovery.** Four packets are sent and drained, delivering 4080 of the
+  4096 samples they produce, so **16 samples are still owed** when the capacity is set to 1 byte —
   below one interleaved sample frame. The call reports success, produces nothing, writes nothing,
   does **not** mark the drain exhausted, and does not count as progress. The same decoder is then
-  given a real capacity and must still deliver the backlog: it does, 4096 samples, matching the
+  given a real capacity and those 16 samples come out: the total reaches 4096 and matches the
   reference sample for sample. A further packet after starvation still converts, which is the
-  assertion that actually rules out a permanently stuck decoder.
+  assertion that rules out a permanently stuck decoder.
+
+  The scope is narrow and stated as such: this shows that samples still owed survive a 1-byte call,
+  not that a large backlog is recovered. Multi-round recovery under a partial capacity is not
+  covered.
 - **C, end of stream.** The tail is delivered once, 16 samples for a 48 kHz to 24 kHz conversion,
   and the drain then settles in zero further rounds while `swr_get_delay()` still reports 16. That
   coexistence is the whole point: it is the state the old query could not express. The complete
@@ -498,6 +508,10 @@ than left in to inflate the count:
 | count-equals-reference (A, B, C, D) | a sample-for-sample match on a size-equal stream already implies it |
 | "carries actual audio" | implied by the reference comparison plus the input; it tested the fixture |
 | "not left unproductive" | `has_drainable_output() \|\| samples == 0` is true either way — it could never fail |
+
+The suite has 25 assertions after the R41 review added the pairwise slice check (A4). The version
+assertion compares major, minor **and micro**: comparing only the first two would let a 5.3.101
+runtime pass a check claiming 5.3.100 is what runs.
 
 The tautology was replaced with a real one: send a new packet after starvation and require that it
 converts.
