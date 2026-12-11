@@ -1,10 +1,10 @@
 # Tests
 
-Standalone checks for behaviour that cannot be reached from a running game. Eighteen sources: fifteen
-that assert, and three probes. No dependency on the emulator build (only `ffmpeg_probe.c` and
-`mp3_frame_size_test.cpp` link FFmpeg).
+Standalone checks for behaviour that cannot be reached from a running game. Twenty sources: seventeen
+that assert, and three probes. No dependency on the emulator build (only `ffmpeg_probe.c`,
+`mp3_frame_size_test.cpp` and `aac_duration_test.cpp` link FFmpeg).
 
-**536 assertions in total, all passing as of the R38 round** across 18 suites. Every suite
+**550 assertions in total, all passing as of the R39 round** across 20 suites. Every suite
 has a `run-*.bat`. The count grew in R30 because the R30 review found that the suites added
 in earlier rounds did not actually cover the behaviours those rounds had changed:
 
@@ -249,6 +249,58 @@ halfway point of a 1.0-second attack from silence: segment start 0.000, live gai
 
 ```
 run-envelope-release-test.bat
+```
+
+Needs only the MSVC toolchain.
+
+## `aac_duration_test.cpp` — AAC duration self-consistency (5 assertions)
+
+Added in R39 for the one finding on PR #4577 that could not be closed by argument: CodeRabbit's
+Major claiming that SBR/HE-AAC output plays at half speed. The thread had stayed open because
+the scenario was asserted rather than measured, so this measures what can be measured.
+
+It demuxes a real ADTS stream with `avformat`, decodes it with the same `avcodec-61` Vita3K
+ships, and pushes every frame through the two `swresample` configurations in question:
+
+| Config | What it models |
+|---|---|
+| (A) same rate both sides | what `aac.cpp` does now |
+| (B) decoder rate → declared rate | what the earlier commit did |
+
+For each it reports the emitted sample count and the duration those samples represent at the
+rate the code would report. Both come out at 49152 samples / 2.048 s for a 2.000 s AAC-LC
+stream, so under AAC-LC the two configurations are the *same* conversion and duration cannot
+diverge. That is the honest result: the Major's scenario needs the decoder's rate to differ
+from the declared rate, which AAC-LC does not do.
+
+**What it does not show.** The shipped encoder has no HE-AAC support (the native `aac` encoder
+rejects `-profile:a aac_he`; `aac_mf` exposes no profile option; libfdk_aac is not built in),
+so a genuine SBR stream cannot be produced or decoded here. And nothing here establishes what
+the guest does with `DecoderQuery::SAMPLE_RATE` — that is the premise CodeRabbit retracted its
+finding down to, and only hardware can settle it.
+
+Requires the packaged FFmpeg import libraries and DLLs, like `mp3_frame_size_test.cpp`:
+
+```
+run-aac-duration-test.bat
+```
+
+## `sbr_duration_model.c` — SBR arithmetic (9 assertions)
+
+The arithmetic half of the same question, kept separate so it is never mistaken for a decode.
+
+Under the review's premise — the guest plays at the reported rate — a 2048-sample SBR frame
+emitted at 48 kHz spans 42.67 ms, while a guest that believes the rate is 24 kHz reads 85.33 ms
+for it. That factor is exactly 2, so the review's numbers are right and are recorded as right.
+
+It also pins the counter-case: if the guest instead paces by the decoder's own rate, then
+pass-through is already correct and *conversion* would halve the duration. Both directions are
+asserted on purpose, because a model that only supports one of them is not a model of the
+question — it is a restatement of the answer. Which direction applies depends on what the guest
+does with the reported value, and only hardware settles that.
+
+```
+run-sbr-duration-model.bat
 ```
 
 Needs only the MSVC toolchain.
