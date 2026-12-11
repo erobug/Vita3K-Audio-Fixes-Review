@@ -26,6 +26,7 @@ extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavutil/channel_layout.h>
 #include <libavutil/samplefmt.h>
+#include <libswresample/swresample.h>
 }
 
 static int failures = 0;
@@ -189,6 +190,20 @@ static uint32_t packet_channels_mirror(const uint8_t *data, uint32_t size) {
     return ((data[3] & 0xC0) == 0xC0) ? 1u : 2u;
 }
 
+
+// ---- the decision the constructor has to make ------------------------------------------------
+//
+// is_usable() before this round tested the resampler alone, so a failed avcodec_open2() was
+// invisible as long as swr could be configured. Modelling both versions keeps the finding
+// visible as a decision rather than as two unrelated FFmpeg results.
+static bool aac_usable_old(bool open_ok, bool swr_ok) {
+    (void)open_ok;
+    return swr_ok;
+}
+
+static bool aac_usable_new(bool open_ok, bool swr_ok) {
+    return open_ok && swr_ok;
+}
 
 int main(void) {
     const int channels = 2;
@@ -372,6 +387,43 @@ int main(void) {
                 avcodec_free_context(&ctx);
             }
         }
+    }
+
+    printf("\n=== R32: the open can fail while the resampler still succeeds ===\n");
+    {
+        // Both halves of the finding, measured.
+        const AVCodec *aac = avcodec_find_decoder(AV_CODEC_ID_AAC);
+        const int rate = 192000;
+
+        AVCodecContext *ctx = avcodec_alloc_context3(aac);
+        av_channel_layout_default(&ctx->ch_layout, 1);
+        ctx->sample_rate = rate;
+        const bool open_ok = avcodec_open2(ctx, aac, NULL) == 0;
+        avcodec_free_context(&ctx);
+
+        SwrContext *swr = NULL;
+        AVChannelLayout in_l{};
+        AVChannelLayout out_l{};
+        av_channel_layout_default(&in_l, 1);
+        av_channel_layout_default(&out_l, 1);
+        const int alloc_ret = swr_alloc_set_opts2(&swr,
+            &out_l, AV_SAMPLE_FMT_S16, rate,
+            &in_l, AV_SAMPLE_FMT_FLTP, rate,
+            0, nullptr);
+        const bool swr_ok = (alloc_ret >= 0 && swr != NULL && swr_init(swr) >= 0);
+        swr_free(&swr);
+        av_channel_layout_uninit(&in_l);
+        av_channel_layout_uninit(&out_l);
+
+        printf("  at %d Hz: avcodec_open2 ok=%d, swr_init ok=%d\n", rate, (int)open_ok, (int)swr_ok);
+        check("the codec does not open at this rate", !open_ok);
+        check("the resampler does open at this rate", swr_ok);
+
+        // That combination is exactly what the old check let through.
+        check("old check: a dead context is reported usable", aac_usable_old(open_ok, swr_ok));
+        check("new check: it is refused", !aac_usable_new(open_ok, swr_ok));
+        check("new check: a healthy pair is still usable", aac_usable_new(true, true));
+        check("new check: a broken resampler is still refused", !aac_usable_new(true, false));
     }
 
     printf("\n=== what this does not cover ===\n");

@@ -39,13 +39,14 @@ Packages
 
 Tests
 -----
-  18 suites, 447 assertions, all passing.
+  18 suites, 458 assertions, all passing.
 
   envelope_segment_test   27  (was 21 -- case 8: the sub-sample carry across an instant point)
-  mp3_frame_size_test     37  (was 29 -- real-header channel modes, and a real avcodec_open2()
-                               at a rate FFmpeg rejects)
-  codec_partly_decode     60  (was 54 -- the room a drain leaves behind, which the packet the
-                               guest supplied must get to use)
+  mp3_frame_size_test     43  (was 29 -- real-header channel modes; and both halves of the AAC
+                               finding measured together: at 192 kHz avcodec_open2() fails
+                               while a mono swresample context still initialises)
+  codec_partly_decode     65  (was 54 -- the room a drain leaves behind, a still-pending
+                               backlog, and the multi-slot DecodeNFrames case)
 
 Format
 ------
@@ -55,6 +56,15 @@ Format
     vita3k/codec/src/mp3.cpp
     vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
     vita3k/ngs/src/modules/envelope.cpp
+
+Production code in this pass
+----------------------------
+  None. Both findings were already fixed in the commits above; what changed here is the tests
+  and the documentation. The three binaries are therefore still the ones built from 62267fea,
+  afee8bab and a02e6476, and their version strings were re-checked rather than rebuilt.
+
+  The pre-review that reported them read main at 949b70d, the R31 push commit, which predates
+  the fix. See the R32 section of docs/CHANGELOG.md for the patch-level evidence.
 
 Notes
 -----

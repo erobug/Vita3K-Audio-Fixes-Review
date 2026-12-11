@@ -37,13 +37,15 @@ pushd "%~dp0"
 cl /nologo /W3 /EHsc /Fe:mp3_frame_size_test.exe mp3_frame_size_test.cpp ^
    /I"%FFDIR%\external\ffmpeg\include" ^
    /link /LIBPATH:"%FFDIR%\build\ci-windows-msvc\external\ffmpeg\lib" ^
-   avcodec.lib avutil.lib bcrypt.lib ole32.lib user32.lib
+   avcodec.lib avutil.lib swresample.lib bcrypt.lib ole32.lib user32.lib
 if errorlevel 1 (
   popd
   exit /b 1
 )
 
 copy /y "%FFBIN%\av*.dll" . >nul 2>&1
+REM swresample is needed by the R32 AAC probe: its DLL does not share the av* prefix.
+copy /y "%FFBIN%\swresample*.dll" . >nul 2>&1
 if errorlevel 1 (
   echo ERROR: could not copy the FFmpeg DLLs from "%FFBIN%".
   popd

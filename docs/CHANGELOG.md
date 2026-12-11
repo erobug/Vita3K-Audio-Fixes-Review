@@ -64,12 +64,46 @@ AAC open at 192000 Hz (rejected by FFmpeg)   -> error
 `envelope_segment_test.c` 第 8 组把计数器种在 instant 点的 0.6 上，两种形状各渲染一个样本：
 **0.986395 / 1.000000**，与评审给的数字一致。
 
+### 复核：两条"仍未修复"其实已在 `3381d75` 里
+
+第二轮复核指出 AAC 仍只有 `assert`、排空后仍无条件 `continue`。它读到的是 `main` 的 **`949b70d`**
+——R31 推送那个提交，比本轮修复早一个。证据：
+
+```text
+git show 949b70d:patches/fix-a-aac.patch | grep -c "AAC decoder failed to open"   -> 0
+git show 3381d75:patches/fix-a-aac.patch | grep -c "AAC decoder failed to open"   -> 1
+git show 949b70d:patches/fix-a-aac.patch | grep -c "remaining_now"                 -> 0
+git show 3381d75:patches/fix-a-aac.patch | grep -c "remaining_now"                 -> 2
+```
+
+两个 head 下 `assert(err == 0)` 都出现 2 次，但性质不同：在 `3381d75` 里它是被删掉的一行
+（`-    assert(err == 0);`）加 mp3 里一处无关的上下文，AAC 那条已经被 `if (err < 0)` 取代。
+
+**这轮仍然做了实质补强**，因为复核提的两点要求原测试确实没满足：
+
+1. **AAC 要证明的是"合取"而不是"单个事实"**。原测试只证明 FFmpeg 在 192 kHz 拒绝打开。
+   现在测试真的建一个 192 kHz 单声道重采样器，实测两者同时成立：
+
+   ```text
+   at 192000 Hz: avcodec_open2 ok=0, swr_init ok=1
+   ```
+
+   这正是让死 context 通过 `is_usable()` 的组合。随后用两个决策模型对比：
+   旧 `usable = swr_ok` 会把死 context 判为可用，新 `usable = open_ok && swr_ok` 拒绝。
+
+2. **排空后的四类情形**已补齐：排空且有空间（消费）、排空但空间不足（不消费）、backlog 仍pending
+   （不消费，保留原 `break`）、`DecodeNFrames` 多槽（前一槽排空后下一槽仍可用）。
+
+3. **失败路径的资源释放**已核对：`AacDecoderState` 的析构释放 `frame` 与 `swr`，`context` 由基类
+   `DecoderState::~DecoderState()` 里的 `avcodec_free_context()` 释放。提前 return 不泄漏，
+   `swr` 默认就是 `nullptr`，`swr_free(nullptr)` 是空操作。
+
 ### 验证
 
 - A：`docs/build-logs/R32_build_summary.txt`，`BUILD_EXIT=0`，版本 `4561-62267fea`
 - C：`BUILD_EXIT=0`，版本 `4590-afee8bab`（4590 − 4589 = 1）
 - A+C：`BUILD_EXIT=0`，版本 `4605-a02e6476`（4605 − 4604 = 1，merge 提交）
-- 测试：18 个套件、447 条断言，全过
+- 测试：18 个套件、458 条断言，全过
 - 格式：改到的 5 个文件 `clang-format --dry-run --Werror` 干净
 
 ### 遗留

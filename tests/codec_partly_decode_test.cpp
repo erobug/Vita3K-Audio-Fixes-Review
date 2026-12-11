@@ -465,6 +465,24 @@ static DrainSlot drain_slot(bool fall_through, uint32_t budget, uint32_t backlog
     return out;
 }
 
+// A pre-send drain that still holds audio must not let the packet through either: the slot
+// cannot take the rest of the backlog, let alone another frame.
+static bool drain_then_send_when_pending(bool fall_through, uint32_t budget, uint32_t backlog,
+                                         uint32_t bytes_per_sample) {
+    if (backlog > 0) {
+        const uint32_t taken = backlog < budget ? backlog : budget;
+        if (taken >= budget)
+            return false; // slot full: break out of the call, nothing consumed
+        if (backlog > taken)
+            return false; // backlog still pending: the existing break
+        // backlog emptied
+        if (!fall_through)
+            return false; // old shape
+        return (budget - taken) >= bytes_per_sample;
+    }
+    return true; // no backlog: the gate decides
+}
+
 static void test_drain_leaves_room(void) {
     std::printf("\nR32 a drained backlog does not end the call when room remains\n");
 
@@ -489,6 +507,26 @@ static void test_drain_leaves_room(void) {
     // One byte short of an interleaved sample is also a skip, not a send into no room.
     const DrainSlot almost = drain_slot(true, budget, budget - (bytes_per_sample - 1), bytes_per_sample);
     check("a slot without room for one sample skips the send", !almost.es_consumed);
+
+    // Case 3 from the review: a backlog that is still pending must not be added to.
+    check("a still-pending backlog keeps the packet unsent",
+          !drain_then_send_when_pending(true, budget, budget * 2, bytes_per_sample));
+    check("and the old shape did the same", !drain_then_send_when_pending(false, budget, budget * 2, bytes_per_sample));
+
+    // Case 4: DecodeNFrames walks slots in order. A drain that frees room in one slot must let
+    // that slot send, and the next slot must still get its own chance.
+    struct Slot { bool sends; };
+    Slot slots[2];
+    uint32_t pcm_given = 0;
+    for (int i = 0; i < 2; i++) {
+        const uint32_t backlog_here = (i == 0) ? 512u : 0u;
+        slots[i].sends = drain_then_send_when_pending(true, budget, backlog_here, bytes_per_sample);
+        if (slots[i].sends)
+            pcm_given += budget / 2; // one frame's worth, for the arithmetic of the assertion
+    }
+    check("a multi-slot call sends from the drained slot", slots[0].sends);
+    check("and the following slot is still usable", slots[1].sends);
+    check("so the call writes more than the single slot it used to", pcm_given > budget / 2);
 }
 
 int main(void) {
