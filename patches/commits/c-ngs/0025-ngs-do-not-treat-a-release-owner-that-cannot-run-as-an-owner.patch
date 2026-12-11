@@ -1,0 +1,103 @@
+From bbdd4268296eab4bf2b3ff307a9f90cf63dc86cc Mon Sep 17 00:00:00 2001
+From: erobug <289409326@qq.com>
+Date: Thu, 10 Dec 2026 06:53:06 +0800
+Subject: [PATCH] ngs: do not treat a release owner that cannot run as an owner
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The scheduler decided whether to keep a releasing voice queued by asking one
+question: does any module in the chain report owns_release()? The envelope
+answers yes for its type, unconditionally. But process() returns early -- without
+touching is_releasing -- when the module is bypassed, when its input product is
+missing, or when its parameters are unusable.
+
+So those three cases were indistinguishable from "the ramp is running": the
+module never cleared is_releasing, and the fallback that stops a voice with no
+release owner was suppressed by the ownership flag. The voice stayed queued in
+FINALIZING for ever, holding its slot and its voice handle.
+
+Ask a second question. can_handle_release() mirrors the preconditions at the top
+of process(), so a module that fails it is guaranteed not to reach the release
+code at all. Only count a module as owning the release when it says it can
+actually run it this pass.
+
+The failure mode to avoid here is over-tightening: cutting the condition too far
+reproduces the defect fixed in #13, where every release was stopped after about
+one block. The two halves are tested together for that reason --
+tests/scheduler_release_test.cpp case 8 is the healthy release that must still
+keep its five blocks, and cases 7 and 9 are the three ways of saying no.
+
+Found in review R20 (§6). This is the sixth time in this series that a mechanism
+was added without checking its boundary behaviour, so the conditions are
+enumerated from process()'s own early returns rather than guessed.
+
+can_handle_release() takes a mutable ModuleData rather than a const one on
+purpose: it must fetch the parameters exactly the way process() does, including
+the locked-copy substitution get_parameters() performs while a params block is
+being written. A const overload would have had to either allocate on the query
+path or return a different buffer, and a predicate that sees different
+parameters than process() is worse than no predicate.
+---
+ vita3k/ngs/include/ngs/modules/envelope.h |  7 ++++++
+ vita3k/ngs/src/modules/envelope.cpp       | 26 +++++++++++++++++++++++
+ 2 files changed, 33 insertions(+)
+
+diff --git a/vita3k/ngs/include/ngs/modules/envelope.h b/vita3k/ngs/include/ngs/modules/envelope.h
+index 2af1d735..26bbb9c2 100644
+--- a/vita3k/ngs/include/ngs/modules/envelope.h
++++ b/vita3k/ngs/include/ngs/modules/envelope.h
+@@ -101,6 +101,13 @@ public:
+      */
+     void on_state_change(const MemState &mem, ModuleData &data, const VoiceState previous) override;
+ 
++    /// False on every early-out that leaves the ramp where it was.
++    ///
++    /// These are exactly the paths where process() returns before reaching the release code, so
++    /// claiming release ownership on them is what stranded a voice in FINALIZING. Kept in sync with
++    /// process() by construction: the check lives here and process() consults the same conditions.
++    bool can_handle_release(const MemState &mem, ModuleData &data) const override;
++
+     static constexpr uint32_t get_max_parameter_size() {
+         return sizeof(SceNgsEnvelopeParams);
+     }
+diff --git a/vita3k/ngs/src/modules/envelope.cpp b/vita3k/ngs/src/modules/envelope.cpp
+index 1ad4f3aa..3e9a04f8 100644
+--- a/vita3k/ngs/src/modules/envelope.cpp
++++ b/vita3k/ngs/src/modules/envelope.cpp
+@@ -49,6 +49,32 @@ float interpolate(float from, float to, float t, SceNgsEnvelopeCurveType curve)
+ }
+ } // namespace
+ 
++bool EnvelopeModule::can_handle_release(const MemState &mem, ModuleData &data) const {
++    // Mirrors the preconditions at the top of process(). A module that passes this check may still
++    // return false from process() -- it does that on every non-final block too -- but one that fails
++    // it is guaranteed not to reach the release code at all, and that is what the scheduler needs to
++    // know to stop waiting for it.
++    if (data.is_bypassed)
++        return false;
++    if (!data.parent->products[0].data)
++        return false;
++
++    const int32_t granularity = data.parent->rack->system->granularity;
++    if (granularity <= 0)
++        return false;
++
++    // The parameters decide whether the ramp can be evaluated at all. Fetched exactly the way
++    // process() fetches them, so both see the same buffer -- including the locked-parameter copy that
++    // get_parameters() substitutes while a params block is being written.
++    const SceNgsEnvelopeParams *params = data.get_parameters<SceNgsEnvelopeParams>(mem);
++    if (!params || params->desc.id != SCE_NGS_ENVELOPE_PARAMS_STRUCT_ID
++        || params->uNumPoints == 0 || params->uNumPoints > SCE_NGS_ENVELOPE_MAX_POINTS) {
++        return false;
++    }
++
++    return true;
++}
++
+ void EnvelopeModule::on_state_change(const MemState &mem, ModuleData &data, const VoiceState previous) {
+     // Only on the transition into a fresh playback. Comparing against `previous` rather than just
+     // testing the current state matters: transition() is called for every state change, and clearing
+-- 
+2.56.0.windows.4.niugit
+

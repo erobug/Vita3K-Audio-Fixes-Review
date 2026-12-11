@@ -6,6 +6,80 @@
 
 ---
 
+## R38 —— 补上释放路径的 generation 不对称，并实测三条音频路径
+
+R37 推送 C42 之后，#4576 上只剩 2 条未解决 inline thread。这一轮处理其中的 line-380。
+
+### 触发原因
+
+`PRRT_kwDOBxl-xM7C9IWT`（`vita3k/ngs/src/ngs.cpp:380`，Minor，Functional Correctness）指出：
+读侧 `SceNgs.cpp:188/197` 用 `still_live(voice, generation)` 校验两端，**但退役侧只用宿主地址比较**。
+`PatchOwner` 早就存了 `source_generation` / `dest_generation`，却从来没被读过。
+
+实际后果比「写了个没用的字段」严重：目的端被释放后，owner 记录**刻意保留**（`ngs.cpp:365-369`
+写明是为了让已排队的音量仍可写入）。这个残留记录会匹配 guest 在该地址**后来新建**的 voice；
+释放这个替换者时，`ngs.cpp:380` 的地址比较成立，于是清掉仍然存活的源端路由槽；
+而 `Voice::patch()`（`:698`）**先激活槽位、后发布 owner 记录**（`:714-727`），
+所以在这个窗口里发生的释放会拆掉一个创建时刚刚报告成功的路由。
+
+### 修法
+
+在 `Voice::release_host_state()` 的 `patch_owners` 循环之前，从 `live_voices` 取 `self` 的
+generation（同一个 `host_tables_mutex` 下，安全——三个拆除点 `:1095/:1224/:1378` 都是
+先 `release_host_state` 后 `unregister_live`，所以记录还在）：
+
+```cpp
+uint32_t self_generation = 0;
+bool self_generation_known = false;
+if (const auto live_it = live_voices.find(k); live_it != live_voices.end()) {
+    self_generation = live_it->second.generation;
+    self_generation_known = true;
+}
+const auto is_this_voice = [&](const Voice *voice, uint32_t generation) {
+    return voice == self && (!self_generation_known || generation == self_generation);
+};
+```
+
+三处比较改为 `is_source` / `is_dest`，其中槽位退役要求
+`is_dest && owner.source && owner.source != self && ...`。查不到 generation 时退回原来的
+纯地址比较，所以行为不会比修复前更严格。音量暂存那条路径不读目的端，不受影响。
+
+### 验证
+
+| 项 | 结果 |
+|---|---|
+| `clang-format --dry-run --Werror vita3k/ngs/src/ngs.cpp` | ✅ 干净 |
+| 增量编译 `ngs.cpp.obj` | ✅ `INCEXIT=0` |
+| `patch_lifecycle_test` 第 13 节（新增 7 条断言） | ✅ `0 failure(s)` |
+| 全量干净重建 | ✅ `BUILD_EXIT=0` |
+
+第 13 节专门构造了这个场景：释放目的端 → 在同一地址新建替换者 → 用替换者的 generation
+做扫描。断言包含「纯地址扫描会错误地清掉刚激活的槽位」和「generation 感知的扫描不会」。
+
+### 顺带：三条音频路径的实测
+
+给 5 个位置加了临时探针（只在诊断分支，不进任何补丁），跑了三个标题：
+
+| | PCSG00786 | PCSG01183 | PCSH00054 |
+|---|---|---|---|
+| `libngs` | 否 | 是 | 是 |
+| `sceAudiodec` 建解码器 | 13（12 ATRAC9 + 1 AAC） | **0** | 18（5 ATRAC9 + 13 AAC） |
+
+这解释了「为什么有的游戏全程不触发 AAC 探针」：PCSG00786 的语音主体是 **ATRAC9**，
+而 PCSG01183 干脆把解码放在 **NGS 内部**（`atrac9.cpp:83` 直接 `make_unique<Atrac9DecoderState>`），
+绕过整个 `sceAudiodec` 导出层。三个标题里唯一都触发的是 `sceAudioOutOutput`。
+
+详细数据见 README「R38 音频路径实测」一节。
+
+### 遗留问题
+
+- C43 `7a823bea` **尚未推送上游**，等用户声明。
+- `#4577` 的 AAC Major 仍 open。探针已经测掉它的前提（三个标题全是 MAIN / 48000，从未出现
+  VOICE 端口），但按 README §七 的纪律，**不为了关线程而关**，等这条回复写好再定。
+- 诊断分支 `diag-aac-port`（`b85f193d`）**不推送任何地方**。
+
+---
+
 ## R37 —— 修掉 CodeRabbit 反证的两处缺陷
 
 R36 我把 9 条 inline thread 全部标成 resolved 并逐条回复。CodeRabbit 对其中 3 条不认可，

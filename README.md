@@ -1,7 +1,7 @@
 # Vita3K NGS / AAC 音频修复 —— PR 预审阅分支
 
 [![upstream](https://img.shields.io/badge/upstream-f58ed333-blue)]()
-[![pr](https://img.shields.io/badge/PR%20%234577%20%2F%20%234576-pushed%20A15%20%2B%20C42-brightgreen)]()
+[![pr](https://img.shields.io/badge/PR%20%234577%20%2F%20%234576-pushed%20A15%20%2B%20C42%2C%20C43%20local-brightgreen)]()
 [![build](https://img.shields.io/badge/build-BUILD%3D0%20(A%20%2B%20C%20%2B%20A%2BC)-brightgreen)]()
 [![runtime](https://img.shields.io/badge/runtime-R37%20C%20%2B%20A%2BC%20verified%20in--game-brightgreen)]()
 
@@ -64,8 +64,9 @@ C 线 head `1ded0f91`（42 提交）。
 - **每轮都要有实机验证的二进制**，用干净全量构建（不是增量），两个配置分别构建、分别交付。
 - **实机结论只写进本仓库**（README / CHANGELOG / build-logs），不提前写进 PR 描述。
 
-当前所处位置：**预审阶段，R37**。A 15 个提交、C 42 个提交，**两者均已推送上游**
-（#4577 = A15 `c501be38`，#4576 = C42 `1ded0f91`）。
+当前所处位置：**预审阶段，R38**。A 15 个提交、C 43 个提交，**两者均已推送上游**
+（#4577 = A15 `c501be38`，#4576 = C42 `1ded0f91`；C43 `7a823bea` 已在本地提交，
+按流程等声明后再推）。
 
 三个状态分别构建，全部 `BUILD_EXIT=0`：
 
@@ -121,7 +122,7 @@ cd vita3k && git checkout f58ed333
 git checkout -b pr-a-aac f58ed333
 git am ../patches/commits/a-codec/*.patch
 
-# 应用 PR C（42 个提交，另起分支，同样基于 f58ed333）
+# 应用 PR C（43 个提交，另起分支，同样基于 f58ed333）
 git checkout -b pr-c-ngs f58ed333
 git am ../patches/commits/c-ngs/*.patch
 ```
@@ -133,7 +134,7 @@ git am ../patches/commits/c-ngs/*.patch
 | 文件 | 大小 | SHA-256 |
 |---|---|---|
 | `patches/fix-a-aac.patch` | 82,723 B | `6CE40D7E55FB1469ECE61D5B1B6E312A8295AB684BB44557DC883A68F004F141` |
-| `patches/fix-ngs-state-dsp.patch` | 249,838 B | `A7671002292C0B1D375C61C68F1F48A4578D15717C1821F3579D170B429DCF5A` |
+| `patches/fix-ngs-state-dsp.patch` | 251,709 B | `1B12CAF168D03B09199F40FFB2FB71E492C862630C9C21DF9EAA6A505499E770` |
 
 补丁用 `eol=lf` 固定换行（见 `.gitattributes`），因此这些哈希在任何检出下都一致。
 
@@ -155,6 +156,60 @@ PR A 单独   → 无法运行                 ← 上游已崩溃（测试依�
 | **PR A 单独** | ✅ | ❌ 上游已崩溃 |
 | **PR C 单独** | ✅ | ✅ 正常启动，语音半速（R19 exe `AEFEE434`）|
 | **PR A + C** | ✅ | ✅ **语音、BGM、音效全部正常**（R19 `9D820F59`；**R21 `78349ACD` 复测仍正常**）|
+
+### R38 最新验证状态
+
+**C43 `7a823bea`（本地，未推）** 修掉 #4576 那条 line-380 的评论所指的不对称：释放一个 voice 时，
+`release_host_state` 只用宿主地址比较 patch owner，而读侧 `SceNgs.cpp:188/197` 一直在比对 generation。
+后果是目的端被释放后留下的 owner 记录（刻意保留，让已排队的音量仍可写入）会匹配 guest
+在该地址**后来新建**的 voice；释放这个替换者就会清掉仍然存活的源端路由槽，而
+`Voice::patch()` 是先激活槽位、后发布 owner 记录，所以在这个窗口里的释放会拆掉一个
+创建时刚刚报告成功的路由。
+
+修复内容：从 `live_voices` 读 `self` 的 generation（在同一个 `host_tables_mutex` 下，安全，
+因为三个拆除点都是先 `release_host_state` 后 `unregister_live`），要求
+`dest == self && dest_generation == self_generation` 才退役槽位。音量暂存那条路径
+（`ngs.cpp:365-369`）不读目的端，因此不受影响。
+
+| 项 | 结果 |
+|---|---|
+| 增量编译 `ngs.cpp.obj` | ✅ `INCEXIT=0` |
+| `clang-format --dry-run --Werror` | ✅ 干净 |
+| `patch_lifecycle_test` 第 13 节 | ✅ 7 条断言全过，`0 failure(s)` |
+| 全量干净重建 | ✅ `BUILD_EXIT=0` |
+| 实机 | ⚠️ 未单独测 C43；C 线 `4592-1ded0f91` 与 A+C `4608-0a95306a` 均已通过 |
+
+### 音频路径实测：三个标题，三条不同的路
+
+这一轮给 5 个位置加了临时探针（**只存在于诊断分支 `diag-aac-port`，不在任何补丁里**），
+用来回答「某标题的语音为什么没有经过 AAC 探针」。实测日志
+`Vita3K_DIAG_AUDIOPATH2`（`4612-b85f193d-erobug/diag-aac-port`，3599 行）。
+
+| | PCSG00786<br>ご注文はうさぎですか | PCSG01183<br>メモリーズオフ | PCSH00054<br>無雙OROCHI 2 |
+|---|---|---|---|
+| `libngs` 加载 | **否** | 是 | 是 |
+| `sceNgsSystemInit` | **0** | 1 | 1 |
+| `sceAudiodec` 建解码器 | **13** | **0** | 18 |
+| ├ ATRAC9（`0x1003` = 4099） | **12** | 0 | 5 |
+| └ AAC（`0x1005` = 4101） | 1 | 0 | 13 |
+| 音频端口 | 1 个（len 256） | 1 个（len 512） | 8 个（512 / 1024） |
+
+结论分两层，缺一层就会得出上次那个错误印象：
+
+1. **PCSG00786 的声音主体是 ATRAC9，不是 AAC。** 上一版探针只埋在 `AacDecoderState`，
+   所以那 12 次 ATRAC9 解码完全不可见，看起来「探针没触发」。
+2. **PCSG01183 连一个 `sceAudiodec` 解码器都不建。** 它加载 `libngs`，语音由 NGS 内部
+   `Atrac9Module::decode_more_data` 直接 `make_unique<Atrac9DecoderState>` 解码
+   （`vita3k/ngs/src/modules/atrac9.cpp:83`），绕过整个 `sceAudiodec` 导出层。
+
+**唯一在三个标题里都触发的探针是 `sceAudioOutOutput`**（`PROBE audio out`，78 次，全部
+`buf=data silent=0`），这验证了「所有音频路径最终汇聚到这一个导出」的假设
+（`audio_output()` 在生产代码里只有 `SceAudio.cpp:231` 一处调用）。
+
+对 #4577 AAC 那条 Major 的意义：三个标题、8 个以上音频端口，**全部 `type=0`（MAIN）、
+`freq=48000`**，从未出现 `type=2`（VOICE）端口；14 次 AAC 解码全部报 `declared=48000 Hz`。
+而 `SceAudio.cpp:162` 又强制 MAIN 必须 48000，`sceAudioOutOutput` 本身不带频率参数。
+**「guest 把解码器报告的 24000 当作播放时钟」这个前提，在三个标题里都不成立。**
 
 ### R37 最新验证状态
 
@@ -389,7 +444,7 @@ R19 日志 `_log_c2.txt` 是 181,628 行。A+C 那一行同样没有留存日志
 │   └── build-logs/                全量构建摘要（R17 … R34，含日志指纹与复算命令）
 ├── patches/
 │   ├── fix-a-aac.patch            PR A 合并补丁（82,723 B）
-│   ├── fix-ngs-state-dsp.patch    PR C 合并补丁（249,838 B）
+│   ├── fix-ngs-state-dsp.patch    PR C 合并补丁（251,709 B）
 │   ├── fix-ngs-state-dsp.patch    PR C 合并补丁（222.5 KB）
 │   └── commits/                   分提交补丁（56 个：A 15 + C 41，供 git am）
 ├── tests/                         专项测试源码与运行脚本

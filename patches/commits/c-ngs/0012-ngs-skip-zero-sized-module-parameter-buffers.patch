@@ -1,7 +1,7 @@
 From a316430883edbc1da57f74663da4c97d917ccd76 Mon Sep 17 00:00:00 2001
 From: vita3k-fix <fix@local>
 Date: Wed, 9 Dec 2026 16:46:41 +0800
-Subject: [PATCH 12/41] ngs: skip zero-sized module parameter buffers
+Subject: [PATCH] ngs: skip zero-sized module parameter buffers
 
 Review asked for the rack init path to roll back when a later allocation fails, and
 adding that check exposed a latent bug in how this code has always handled modules with

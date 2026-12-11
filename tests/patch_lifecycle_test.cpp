@@ -181,6 +181,45 @@ static void patch_forget_all_for(Reg *r, void *voice_guest) {
         }
 }
 
+// The address-only retirement check, i.e. the shape before the generation comparison was added.
+//
+// It matches on `owner.source == self || owner.dest == self` and therefore cannot tell the voice being
+// released from a replacement the guest later constructed at the same address.
+static void patch_retire_by_address(Reg *r, void *voice_guest) {
+    for (int i = 0; i < MAX_SLOTS; i++) {
+        if (!r->patches[i].present)
+            continue;
+        if (r->patches[i].source_guest != voice_guest && r->patches[i].dest_guest != voice_guest)
+            continue;
+        // Retiring the surviving end's slot: mark it reusable, keep the record for volume staging.
+        r->patches[i].output_sub_index = -1;
+        if (r->patches[i].source_guest == voice_guest) {
+            r->patches[i].present = 0;
+            r->owner_refs--;
+        }
+    }
+}
+
+// The current shape: the same sweep, but a match also requires the recorded generation to equal the
+// generation of the voice actually being released.
+static void patch_retire_by_generation(Reg *r, void *voice_guest, uint32_t voice_generation) {
+    for (int i = 0; i < MAX_SLOTS; i++) {
+        if (!r->patches[i].present)
+            continue;
+        const int is_source = r->patches[i].source_guest == voice_guest
+            && r->patches[i].source_generation == voice_generation;
+        const int is_dest = r->patches[i].dest_guest == voice_guest
+            && r->patches[i].dest_generation == voice_generation;
+        if (!is_source && !is_dest)
+            continue;
+        r->patches[i].output_sub_index = -1;
+        if (is_source) {
+            r->patches[i].present = 0;
+            r->owner_refs--;
+        }
+    }
+}
+
 // acquire: keyed by patch address only, matching on that key; never touches the patch object itself.
 static int patch_acquire(Reg *r, void *patch_key, PatchRecord *out) {
     for (int i = 0; i < MAX_SLOTS; i++)
@@ -738,6 +777,92 @@ int main(void) {
                   !patch_term_refuses(ceiling / sizeof_patch, 1ULL));
         checkCase("one past the boundary is refused",
                   patch_term_refuses(ceiling / sizeof_patch + 1ULL, 1ULL));
+    }
+
+    printf("\n=== 13. a replacement at the destination's address is not the released voice ===\n");
+    {
+        // Releasing a destination leaves its owner record in place so a staged volume stays writable,
+        // and retires the source's slot to -1 so the allocation can be reused. The record therefore
+        // keeps naming a guest address that no longer belongs to it.
+        //
+        // Voice::patch() marks the slot active (output_sub_index = subindex) BEFORE it publishes the
+        // owner record. So when the guest builds a new voice at that same address and routes to it,
+        // there is a window where the slot is active but the record still describes the previous
+        // destination. Releasing the new voice inside that window is what an address-only sweep gets
+        // wrong: it matches on the address the record still holds, clears the slot the route creation
+        // just took, and the route then receives no audio while still reporting success.
+        //
+        // The recorded destination generation is what separates the two voices, and the read side
+        // already compares exactly that (still_live(dest, dest_generation)).
+        Reg r; reg_init(&r);
+        void *so = (void *)0xA0;
+        void *src = (void *)0x100, *dst = (void *)0x200;
+        voice_add(&r, src, so);
+        voice_add(&r, dst, so);
+        uint32_t sg = 0, dg = 0;
+        for (int i = 0; i < MAX_SLOTS; i++) {
+            if (r.voices[i].guest == src) sg = r.voices[i].generation;
+            if (r.voices[i].guest == dst) dg = r.voices[i].generation;
+        }
+        patch_add(&r, (void *)0x900, src, sg, dst, dg, so);
+        r.patches[0].output_sub_index = 0; // routed and active
+
+        // The destination is released: record kept, slot retired to reusable.
+        voice_remove(&r, dst);
+        patch_retire_by_generation(&r, dst, dg);
+        PatchRecord rec;
+        checkCase("releasing the destination keeps the record", patch_acquire(&r, (void *)0x900, &rec) == 1);
+        checkCase("and retires the source's slot to reusable", rec.output_sub_index == -1);
+
+        // The guest reuses the address for a new voice, which has its own generation.
+        voice_add(&r, dst, so);
+        uint32_t new_dg = 0;
+        for (int i = 0; i < MAX_SLOTS; i++)
+            if (r.voices[i].guest == dst) new_dg = r.voices[i].generation;
+        checkCase("the replacement has a different generation", new_dg != dg);
+
+        // The window: route creation has activated the slot, the record still names the old
+        // destination. Modelling that is setting the slot active without rewriting the record.
+        r.patches[0].output_sub_index = 0;
+
+        // Releasing the replacement must not retire a slot that describes a different route.
+        patch_retire_by_generation(&r, dst, new_dg);
+        checkCase("retiring the replacement leaves the record", patch_acquire(&r, (void *)0x900, &rec) == 1);
+        checkCase("and leaves the freshly activated slot active", rec.output_sub_index == 0);
+
+        // The address-only sweep is the shape the fix replaced, shown here for the contrast.
+        Reg r2; reg_init(&r2);
+        voice_add(&r2, src, so);
+        voice_add(&r2, dst, so);
+        patch_add(&r2, (void *)0x900, src, sg, dst, dg, so);
+        r2.patches[0].output_sub_index = 0;
+        // Release the real destination, then reuse its address for a new voice.
+        voice_remove(&r2, dst);
+        voice_add(&r2, dst, so);
+        uint32_t r2_new_dg = 0;
+        for (int i = 0; i < MAX_SLOTS; i++)
+            if (r2.voices[i].guest == dst) r2_new_dg = r2.voices[i].generation;
+        r2.patches[0].output_sub_index = 0; // the window: slot active, record still names the old dest
+        // Releasing the replacement: an address-only sweep cannot tell it from the old destination.
+        patch_retire_by_address(&r2, dst);
+        PatchRecord stale;
+        checkCase("the address-only sweep wrongly clears the active slot",
+                  patch_acquire(&r2, (void *)0x900, &stale) == 1 && stale.output_sub_index == -1);
+        // The generation-aware sweep, given the replacement's own generation, leaves it alone.
+        Reg r3; reg_init(&r3);
+        voice_add(&r3, src, so);
+        voice_add(&r3, dst, so);
+        patch_add(&r3, (void *)0x900, src, sg, dst, dg, so);
+        voice_remove(&r3, dst);
+        voice_add(&r3, dst, so);
+        uint32_t r3_new_dg = 0;
+        for (int i = 0; i < MAX_SLOTS; i++)
+            if (r3.voices[i].guest == dst) r3_new_dg = r3.voices[i].generation;
+        r3.patches[0].output_sub_index = 0;
+        patch_retire_by_generation(&r3, dst, r3_new_dg);
+        PatchRecord kept;
+        checkCase("the generation-aware sweep leaves the active slot alone",
+                  patch_acquire(&r3, (void *)0x900, &kept) == 1 && kept.output_sub_index == 0);
     }
 
     printf("\n=== summary: %d failure(s) ===\n", failures);

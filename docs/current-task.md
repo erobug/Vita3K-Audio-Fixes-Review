@@ -4,7 +4,31 @@
 
 ---
 
-## R37（当前）——修掉 CodeRabbit 反证的两处缺陷
+## R38（当前）——补上释放路径的 generation 不对称
+
+R37 推送 C42 后，#4576 剩 2 条未解决 inline thread。本轮处理
+`PRRT_kwDOBxl-xM7C9IWT`（`vita3k/ngs/src/ngs.cpp:380`，Minor，Functional Correctness）。
+
+| # | 位置 | 缺陷 | 谁对 |
+|---|---|---|---|
+| 1 | `ngs.cpp:380` `Voice::release_host_state()` | 退役侧只比宿主地址；`PatchOwner::dest_generation` 存了却从来没读 | CodeRabbit 对 |
+
+**为什么是真缺陷而不是洁癖。** 目的端释放后 owner 记录刻意保留（`:365-369`，为让已排队的
+音量仍可写）。这个残留记录会匹配 guest 后来在**同一地址**新建的 voice；释放替换者时地址比较
+成立，于是清掉仍然存活的源端路由槽。而 `Voice::patch()` 是先激活槽位（`:698`）、后发布 owner
+记录（`:714-727`），所以这个窗口内的释放会拆掉一个刚报告成功的路由。
+
+**修法。** 从 `live_voices` 取 `self` 的 generation，要求
+`dest == self && dest_generation == self_generation` 才退役槽位；取不到时退回纯地址比较。
+
+**验证。** `clang-format` 干净、增量编译 `INCEXIT=0`、`patch_lifecycle_test` 新增第 13 节
+（7 条断言，含「纯地址扫描会误清刚激活的槽位」）、全量重建 `BUILD_EXIT=0`。
+
+**状态：** C43 `7a823bea` 已本地提交，**未推送上游**（等用户声明）。
+
+---
+
+## R37 ——修掉 CodeRabbit 反证的两处缺陷
 
 R36 我把 9 条 inline thread 全标成 resolved 并逐条回复。CodeRabbit 不接受其中 3 条，
 并给出了具体反证。本轮**承认并修掉**其中两处真缺陷，第三处维持原判断（理由见下）。

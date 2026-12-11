@@ -1,0 +1,100 @@
+From 791e7a6e73987529e9c2b174792e64fba81c7ba1 Mon Sep 17 00:00:00 2001
+From: erobug <289409326@qq.com>
+Date: Thu, 10 Dec 2026 06:52:53 +0800
+Subject: [PATCH] ngs: keep the reverb wet path alive at its two degenerate
+ endpoints
+
+Two endpoints of the reverb produced broken output.
+
+A zero wet level returned early from process(). That skipped the dry path with
+it, so a voice with wet at zero came out silent instead of passing its dry
+signal -- and it also stopped advancing the delay lines, so the comb buffers
+froze at whatever they held. The dry signal is independent of the wet level, and
+the delay lines have to keep running for the reverb to be in a sane state when
+the level comes back. Attenuate the wet path to zero instead of returning.
+
+Separately, Comb::init was given dampening == 1.0 at the diffusion == 0 endpoint,
+because the mapping is 1 - diffusion * 0.6. The one-pole is
+
+    filter_store = output * (1 - damp) + filter_store * damp;
+
+so damp == 1 makes the first line a no-op and pins filter_store at its initial
+zero for ever: the feedback path is dead and an impulse is erased on its first
+trip round the buffer. Clamp damp below 1 in init().
+
+The clamp deliberately lives in init() and not at the mapping expression. The
+mapping is left exactly as it was, so the reverb character that was signed off
+in R19 is unchanged everywhere except the degenerate endpoint that did not work.
+
+Found in review R20 (C-5, C-6). tests/module_pass_test.cpp covers the dry
+passthrough, the delay lines still advancing, the raw mapping really reaching
+1.0, and the clamped value letting an impulse recirculate.
+---
+ vita3k/ngs/src/modules/reverb.cpp | 30 +++++++++++++++++++++++++-----
+ 1 file changed, 25 insertions(+), 5 deletions(-)
+
+diff --git a/vita3k/ngs/src/modules/reverb.cpp b/vita3k/ngs/src/modules/reverb.cpp
+index 78c1e0b4..2f6dbc4a 100644
+--- a/vita3k/ngs/src/modules/reverb.cpp
++++ b/vita3k/ngs/src/modules/reverb.cpp
+@@ -41,7 +41,14 @@ void ReverbModuleState::Comb::init(int length, float fb, float dampening) {
+     buffer.assign(static_cast<size_t>(length), 0.0f);
+     index = 0;
+     feedback = fb;
+-    damp = dampening;
++    // Clamped below 1 here, not only at the call site, because damp is a one-pole coefficient rather
++    // than a plain amount: process() computes `filter_store = output*(1-damp) + filter_store*damp`,
++    // and damp == 1 makes that `filter_store = filter_store`, i.e. the loop filter stops accepting new
++    // input entirely. filter_store starts at 0, so it then stays 0 for the lifetime of the line and
++    // `buffer[index] = input + 0` writes the dry signal straight back with no recirculation -- the
++    // comb degenerates into a fixed delay and the tail never decays or builds. Keeping the ceiling
++    // here means no caller can reintroduce that by computing a damp of 1.
++    damp = std::clamp(dampening, 0.0f, 0.95f);
+     filter_store = 0.0f;
+ }
+ 
+@@ -158,9 +165,14 @@ bool ReverbModule::process(KernelState &kern, const MemState &mem, const SceUID
+     const float dry_trim = std::clamp(params->fDryMB, 0.0f, 1.0f);
+     const float dry = clamp01(1.0f - dry_trim * 0.5f);
+ 
+-    if (wet <= 0.0001f) {
+-        return false;
+-    }
++    // A zero wet level silences the reverb, not the module.
++    //
++    // Returning here used to skip everything below, and that took the dry path down with it: with
++    // fReverb at or below the floor the voice went completely silent instead of passing through
++    // dry-only, which is what a mixer slider pulled to the bottom has to sound like. It also froze
++    // the delay lines, so raising fReverb again resumed a tail that had been recorded minutes of
++    // audio ago, at whatever state it was abandoned in.
++    const bool wet_silent = wet <= 0.0001f;
+ 
+     if (!data.runtime_state) {
+         data.runtime_state = std::make_unique<ReverbModuleState>();
+@@ -197,6 +209,11 @@ bool ReverbModule::process(KernelState &kern, const MemState &mem, const SceUID
+         const float decay = desired_decay;
+         const float scale = sample_rate / 48000.0f;
+         const float feedback = std::clamp(std::pow(10.0f, -3.0f * 1.0f / (decay * 10.0f)), 0.0f, 0.98f);
++        // Note the endpoints: this is 1.0 exactly at diffusion 0, and Comb::init() is what keeps that
++        // from becoming a dead loop filter. The mapping is left as it is deliberately -- it produces
++        // the reverb character that has been listened to and signed off, and only the degenerate
++        // endpoint changes -- so the ceiling belongs in init() where it also protects every other
++        // caller, rather than being folded into this expression.
+         const float damping = clamp01(1.0f - desired_diffusion * 0.6f);
+ 
+         for (int c = 0; c < kCombCount; ++c) {
+@@ -227,7 +244,10 @@ bool ReverbModule::process(KernelState &kern, const MemState &mem, const SceUID
+             summed = state->allpasses[0][ch].process(summed);
+             summed = state->allpasses[1][ch].process(summed);
+ 
+-            samples[i * 2 + ch] = std::clamp(input * dry + summed * wet, -1.0f, 1.0f);
++            // The wet term is scaled to nothing rather than skipped, so the delay lines above keep
++            // advancing and stay in step with the dry signal.
++            samples[i * 2 + ch] = std::clamp(input * dry + summed * (wet_silent ? 0.0f : wet),
++                -1.0f, 1.0f);
+         }
+     }
+ 
+-- 
+2.56.0.windows.4.niugit
+

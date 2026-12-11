@@ -1,0 +1,278 @@
+From ee5d5ed3b69805f020a3f782864ad09f1a22f798 Mon Sep 17 00:00:00 2001
+From: vita3k-fix <fix@local>
+Date: Thu, 10 Dec 2026 02:13:06 +0800
+Subject: [PATCH] ngs: keep a keyed-off voice queued while its release is still
+ ramping
+
+Review of the release work found that it was effectively inert: with 48 kHz and 256-frame
+blocks, a 100 ms release still has about 95 ms left after its first block, and the
+scheduler's fallback read the same state as completion and called stop().
+
+The fallback could not tell the two cases apart. An envelope midway through its ramp
+returns false and leaves Voice::is_releasing set, which is exactly what a chain with no
+envelope at all looks like. Modules now say whether they perform the release
+(Module::owns_release, true for the envelope), and the fallback only runs when nothing in
+the chain claims it. A bypassed envelope does not count as claiming it.
+
+Two related corrections in the same pass:
+
+The module walk is gated on the voice's entry state rather than on whether a module has
+already reported completion. Stopping at the first true skipped the modules downstream of
+it on exactly the block where a player publishes its final partial output and reports
+completion in the same call, so a voice the envelope had muted was audible for one more
+block. A voice that entered the pass already finishing still runs nothing, as before.
+
+A nested update is refused while one is running. The outer pass drops the mutex to run a
+voice's finished callback, and that callback can call sceNgsSystemUpdate again; accepting
+the nested pass let it complete and clear is_updating while the outer pass still held its
+queue copy and per-voice locks, after which a release could destroy those voices. update()
+now returns UpdateResult so the export can distinguish closing from busy.
+
+The companion harness covers all of it, including the case that was missed before: five
+consecutive blocks of a ramping release must leave the voice queued.
+---
+ vita3k/ngs/include/ngs/modules/envelope.h |  3 +
+ vita3k/ngs/include/ngs/scheduler.h        | 26 ++++++--
+ vita3k/ngs/include/ngs/system.h           | 16 ++++-
+ vita3k/ngs/src/scheduler.cpp              | 80 ++++++++++++++++-------
+ 4 files changed, 98 insertions(+), 27 deletions(-)
+
+diff --git a/vita3k/ngs/include/ngs/modules/envelope.h b/vita3k/ngs/include/ngs/modules/envelope.h
+index e6eb7e79..2af1d735 100644
+--- a/vita3k/ngs/include/ngs/modules/envelope.h
++++ b/vita3k/ngs/include/ngs/modules/envelope.h
+@@ -84,6 +84,9 @@ public:
+         return std::make_unique<EnvelopeLogicalState>();
+     }
+ 
++    /// The envelope is the module that ramps a keyed-off voice down.
++    bool owns_release() const override { return true; }
++
+     /**
+      * @brief Drop per-playback release state when a voice starts playing again.
+      *
+diff --git a/vita3k/ngs/include/ngs/scheduler.h b/vita3k/ngs/include/ngs/scheduler.h
+index 674ab489..7446c49e 100644
+--- a/vita3k/ngs/include/ngs/scheduler.h
++++ b/vita3k/ngs/include/ngs/scheduler.h
+@@ -22,7 +22,7 @@
+ #include <mem/ptr.h>
+ 
+ #include <condition_variable>
+-#include <queue>
++#include <deque>
+ #include <vector>
+ 
+ struct MemState;
+@@ -50,6 +50,13 @@ struct OperationPending {
+         struct {
+             State *state;
+             Rack *rack;
++            /// Registration stamp captured when the release was queued.
++            ///
++            /// Two callback-based releases for the same rack can both be queued during one update;
++            /// without this the scheduler destroys the rack for the first entry and then hands the
++            /// same dead rack to release_rack for the second. The stamp is re-checked before the
++            /// queued operation touches the rack, and duplicates for one stamp are dropped.
++            uint32_t rack_generation;
+             // can't use a ptr, otherwise the default constructor is deleted
+             Address callback;
+         } release_data;
+@@ -58,7 +65,8 @@ struct OperationPending {
+ 
+ struct VoiceScheduler {
+     std::vector<Voice *> queue;
+-    std::queue<OperationPending> operations_pending;
++    /// Deque rather than queue so a caller can look for an entry it is about to duplicate.
++    std::deque<OperationPending> operations_pending;
+ 
+     std::recursive_mutex mutex;
+     std::condition_variable_any condvar;
+@@ -102,12 +110,22 @@ public:
+      */
+     bool requeue_active(const MemState &mem, Voice *voice);
+ 
++    /// Outcome of one scheduler pass.
++    enum class UpdateResult {
++        Ok, ///< the pass ran
++        Closing, ///< teardown has begun; nothing was processed
++        Busy, ///< another pass is in progress (a guest callback is running); nothing was processed
++    };
++
+     /**
+      * @brief Run one scheduler pass.
+      *
+-     * @return false when the system is already closing, in which case nothing was processed.
++     * Busy is possible because a pass drops the mutex to run a voice's finished callback, and that
++     * callback can call back into this export. Accepting the nested pass would let it finish and clear
++     * is_updating while the outer pass still holds its voice snapshot, after which a release could
++     * destroy those voices underneath it.
+      */
+-    bool update(KernelState &kern, const MemState &mem, const SceUID thread_id);
++    UpdateResult update(KernelState &kern, const MemState &mem, const SceUID thread_id);
+ 
+     Ptr<Patch> patch(const MemState &mem, SceNgsPatchSetupInfo *info);
+ };
+diff --git a/vita3k/ngs/include/ngs/system.h b/vita3k/ngs/include/ngs/system.h
+index 65938b53..55e68800 100644
+--- a/vita3k/ngs/include/ngs/system.h
++++ b/vita3k/ngs/include/ngs/system.h
+@@ -234,6 +234,20 @@ public:
+     virtual std::unique_ptr<ModuleLogicalState> create_logical_state() const { return nullptr; }
+     virtual std::unique_ptr<ModuleRuntimeState> create_runtime_state() const { return nullptr; }
+     virtual void on_state_change(const MemState &mem, ModuleData &v, const VoiceState previous) {}
++
++    /**
++     * @brief Whether this module performs the voice's release ramp when the voice is keyed off.
++     *
++     * The scheduler keeps a FINALIZING voice queued while Voice::is_releasing is set, and stops it as
++     * soon as a module reports completion. If no module in the chain takes responsibility for the
++     * release, nothing would ever clear the flag, so the scheduler stops the voice itself on its first
++     * pass -- the behaviour before the release ramp existed.
++     *
++     * Told to the scheduler explicitly rather than inferred from "no module returned true": an
++     * envelope still ramping also returns false, and treating that as "nobody handles this" is what
++     * cut every release off after a single audio block.
++     */
++    virtual bool owns_release() const { return false; }
+     virtual void on_param_change(const MemState &mem, ModuleData &data) {}
+     virtual void cleanup_voice_state(ModuleData &data) {}
+ 
+@@ -373,7 +387,7 @@ struct Voice {
+      * key matches the one the accessors use -- see the definition for why the guest Ptr would
+      * not.
+      */
+-    static void release_host_state(const Voice *self);
++    static void release_host_state(const Voice *self, const MemState &mem);
+ 
+     /**
+      * @brief Reads this voice's liveness stamp and its owning system state, or false if not live.
+diff --git a/vita3k/ngs/src/scheduler.cpp b/vita3k/ngs/src/scheduler.cpp
+index fe3a6598..5b671695 100644
+--- a/vita3k/ngs/src/scheduler.cpp
++++ b/vita3k/ngs/src/scheduler.cpp
+@@ -162,7 +162,7 @@ bool VoiceScheduler::off(const MemState &mem, Voice *voice) {
+     return true;
+ }
+ 
+-bool VoiceScheduler::update(KernelState &kern, const MemState &mem, const SceUID thread_id) {
++VoiceScheduler::UpdateResult VoiceScheduler::update(KernelState &kern, const MemState &mem, const SceUID thread_id) {
+     std::unique_lock<std::recursive_mutex> scheduler_lock(mutex);
+ 
+     // Refuse once teardown has begun.
+@@ -173,7 +173,18 @@ bool VoiceScheduler::update(KernelState &kern, const MemState &mem, const SceUID
+     // acquisition here is also the one the callback path releases, so keeping the check inside it does
+     // not bring back the deadlock that holding an outer lock caused.
+     if (closing)
+-        return false;
++        return UpdateResult::Closing;
++
++    // Refuse a pass started from inside a running pass.
++    //
++    // The outer pass drops this mutex (recursively, so a same-thread re-entry would otherwise be
++    // granted) while it runs a voice's finished callback. That callback can deregister the system and
++    // call sceNgsSystemUpdate again; accepting the nested pass lets it complete and set is_updating to
++    // false while the outer pass still holds its queue_copy and per-voice locks. A release arriving
++    // afterwards then destroys those voices underneath the outer pass. The retained shared_ptr keeps
++    // the mutex alive, not the voices.
++    if (is_updating)
++        return UpdateResult::Busy;
+ 
+     is_updating = true;
+ 
+@@ -199,27 +210,44 @@ bool VoiceScheduler::update(KernelState &kern, const MemState &mem, const SceUID
+         std::unique_lock<std::mutex> voice_lock(*voice_mutex_owner);
+         memset(voice->products, 0, sizeof(voice->products));
+ 
+-        // A voice that is finishing normally stops running modules immediately. One that is releasing
+-        // keeps going: the envelope needs to keep scaling the audio down, and reports completion by
+-        // returning true.
+-        bool finished = voice->state == VOICE_STATE_FINALIZING && !voice->is_releasing;
++        // Whether this voice was already finishing when the pass started.
++        //
++        // Decided from the entry state, not from a module's return value: a player can publish a
++        // partial block and report completion on the same call, and the modules downstream of it still
++        // have to see that block. Stopping the walk early skipped the envelope on exactly that last
++        // block, so a voice the envelope had muted was audible again for one block at the end.
++        const bool entered_finalizing = voice->state == VOICE_STATE_FINALIZING && !voice->is_releasing;
++        bool finished = entered_finalizing;
+         uint32_t finished_module = 0;
+ 
+-        for (size_t i = 0; !finished && i < voice->rack->modules.size(); i++) {
+-            if (voice->rack->modules[i]) {
+-                if (voice->rack->modules[i]->process(kern, mem, thread_id, voice->datas()[i], scheduler_lock, voice_lock)) {
+-                    finished = true;
+-                    finished_module = voice->rack->modules[i]->module_id();
+-                }
++        // A module that owns the release is present and active.
++        //
++        // This is what decides whether a still-ramping release is left queued: an envelope midway
++        // through its ramp returns false and keeps Voice::is_releasing set, which is indistinguishable
++        // from "nobody here handles releases" unless the module says so up front.
++        bool release_owned = false;
++
++        // The walk is gated on the *entry* state, not on whether a module has already reported
++        // completion: stopping at the first true skipped the modules downstream of it on exactly the
++        // block where a player publishes its last partial output and reports completion in the same
++        // call, so a voice the envelope had muted was audible for one more block. A voice that was
++        // already finishing when the pass started still runs nothing, as before.
++        for (size_t i = 0; !entered_finalizing && i < voice->rack->modules.size(); i++) {
++            if (!voice->rack->modules[i])
++                continue;
++
++            if (voice->rack->modules[i]->owns_release() && !voice->datas()[i].is_bypassed)
++                release_owned = true;
++
++            if (voice->rack->modules[i]->process(kern, mem, thread_id, voice->datas()[i], scheduler_lock, voice_lock)) {
++                finished = true;
++                finished_module = voice->rack->modules[i]->module_id();
+             }
+         }
+ 
+-        // The envelope clears is_releasing when its ramp reaches zero; the loop above then sees it
+-        // return true and the voice stops below. If nothing cleared it -- no envelope module in the
+-        // chain, or the module is bypassed -- the voice would otherwise sit in FINALIZING for ever, so
+-        // it is stopped here instead. One pass through the chain has been spent by then, which is the
+-        // pre-release behaviour.
+-        if (voice->state == VOICE_STATE_FINALIZING && voice->is_releasing && !finished) {
++        // A chain with no release owner would sit in FINALIZING for ever, so the voice is stopped here.
++        // One pass through the chain has been spent by then, which is the pre-release behaviour.
++        if (voice->state == VOICE_STATE_FINALIZING && voice->is_releasing && !finished && !release_owned) {
+             voice->is_releasing = false;
+             finished = true;
+         }
+@@ -251,19 +279,27 @@ bool VoiceScheduler::update(KernelState &kern, const MemState &mem, const SceUID
+         OperationPending &op = operations_pending.front();
+ 
+         switch (op.type) {
+-        case PendingType::ReleaseRack:
+-            release_rack(*op.release_data.state, mem, op.system, op.release_data.rack);
++        case PendingType::ReleaseRack: {
++            // Re-check the registration stamp before touching the rack.
++            //
++            // Two callback-based releases for one rack can both be queued during a single update; the
++            // first destroys the rack, and without this the second would hand that dead pointer
++            // straight to release_rack and run its guest callback as if it had succeeded.
++            const bool live = Rack::still_live(op.release_data.rack, op.release_data.rack_generation);
++            if (live)
++                release_rack(*op.release_data.state, mem, op.system, op.release_data.rack);
+             // run callback (we know it is defined)
+             kern.get_thread(thread_id)->call_guest(op.release_data.callback, { Ptr<void>(op.release_data.rack, mem).address() });
+             break;
+         }
++        }
+ 
+-        operations_pending.pop();
++        operations_pending.pop_front();
+     }
+ 
+     is_updating = false;
+     condvar.notify_all();
+-    return true;
++    return UpdateResult::Ok;
+ }
+ 
+ int32_t VoiceScheduler::get_position(Voice *v) {
+-- 
+2.56.0.windows.4.niugit
+

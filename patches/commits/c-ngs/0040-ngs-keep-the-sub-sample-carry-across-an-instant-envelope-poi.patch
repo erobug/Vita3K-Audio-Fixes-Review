@@ -1,0 +1,53 @@
+From afee8bab9563750ed44c48e5cd19c06d6aa9a42a Mon Sep 17 00:00:00 2001
+From: erobug <erobug@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 14:18:18 +0800
+Subject: [PATCH] ngs: keep the sub-sample carry across an instant envelope
+ point
+
+process() clamps the sample counter against the current point's length at the head of
+every block. For a zero-length point that length is 0, and the clamp zeroed the counter --
+but the counter at that moment can still hold the fraction of a sample that carried past
+the previous segment's end, and that fraction belongs to the segment *after* the instant
+point.
+
+With linear points (74 ms, 1), (0 ms, 1), (1 ms, 0) at 44100 Hz, 74 ms is 3263.4 samples,
+so a block that begins right after that segment completes carries about 0.6 samples. At
+granularity 64 the clamp discarded it and the decay started at t = 0, gain 1.0, instead of
+0.986395. Granularity 128 happened to consume the instant point inside the block, which is
+why the difference depended on where the block boundary fell.
+
+Leave the counter alone for a zero-length point. The resting state clears it explicitly when
+the walk settles, so nothing keeps a stale position.
+
+envelope_segment_test.c case 8 seeds the counter at 0.6 samples on the instant point and
+renders one sample both ways: 0.986395 with the carry, 1.000000 without.
+---
+ vita3k/ngs/src/modules/envelope.cpp | 10 ++++++++--
+ 1 file changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/vita3k/ngs/src/modules/envelope.cpp b/vita3k/ngs/src/modules/envelope.cpp
+index eb8b816b..3e182ff5 100644
+--- a/vita3k/ngs/src/modules/envelope.cpp
++++ b/vita3k/ngs/src/modules/envelope.cpp
+@@ -215,10 +215,16 @@ bool EnvelopeModule::process(KernelState &kern, const MemState &mem, const SceUI
+         if (current_segment_ms > 0.0) {
+             logical->segment_samples_done = std::clamp(logical->segment_samples_done, 0.0,
+                 current_segment_ms / ms_per_sample_double);
++            state->fPosition = static_cast<float>(logical->segment_samples_done * ms_per_sample_double);
+         } else {
+-            logical->segment_samples_done = 0.0;
++            // A zero-length point is instantaneous, but the counter can still hold the fraction of a
++            // sample that carried past the end of the previous segment, and that fraction belongs to
++            // the segment *after* this point. Clearing it here lost the carry whenever an audio block
++            // happened to begin on the instant point -- audible as the next segment starting at its own
++            // t = 0 instead of where the previous one left off. The resting state clears the counter
++            // explicitly when the walk settles, so leaving it alone here is safe.
++            state->fPosition = 0.0f;
+         }
+-        state->fPosition = static_cast<float>(logical->segment_samples_done * ms_per_sample_double);
+     }
+ 
+     // Translate the voice's release request into the envelope's own state.
+-- 
+2.56.0.windows.4.niugit
+

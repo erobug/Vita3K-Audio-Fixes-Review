@@ -1,0 +1,100 @@
+From 4b192e9c404f7598d60b1543c6c60eddbf3eae07 Mon Sep 17 00:00:00 2001
+From: vita3k-fix <fix@local>
+Date: Thu, 10 Dec 2026 02:13:07 +0800
+Subject: [PATCH] ngs: restart the envelope segment on playback and steady an
+ instant loop
+
+Three behaviour corrections in the modules the release work touched.
+
+A non-looping envelope that ends at zero left nCurrentPoint, fPosition and fCurrentHeight
+on that endpoint. The release reset cleared only the release flags, so Stop then Play
+restarted the source while the envelope interpolated zero to zero and muted the replay for
+its whole duration. The segment is rewound on entering ACTIVE from another state; Pause and
+Resume do not change VoiceState, so they never reach that branch and a ramp in progress is
+left alone.
+
+A loop region made only of zero-duration points was entered wherever the previous sample
+stopped, so the gain alternated between those points' amplitudes instead of holding. On
+hitting the iteration bound the walk is rewound to the loop start, which makes it
+deterministic. Loops with any positive-duration point break out earlier and are unaffected.
+
+PlayerModule rewound to the configured start whenever the voice was keyed off. That was
+fine while key-off meant an immediate cut, but the voice now fades instead, so a SAS voice
+restarted its sample and then faded -- the release played from the beginning. The rewind is
+skipped while is_releasing is set, so the ramp runs over the audio the voice was already
+producing. The plain keyed-off path, where no module owns the release, still rewinds.
+---
+ vita3k/ngs/src/modules/envelope.cpp | 25 ++++++++++++++++++++++++-
+ vita3k/ngs/src/modules/player.cpp   | 12 +++++++++++-
+ 2 files changed, 35 insertions(+), 2 deletions(-)
+
+diff --git a/vita3k/ngs/src/modules/envelope.cpp b/vita3k/ngs/src/modules/envelope.cpp
+index 4e75f025..1ad4f3aa 100644
+--- a/vita3k/ngs/src/modules/envelope.cpp
++++ b/vita3k/ngs/src/modules/envelope.cpp
+@@ -75,6 +75,19 @@ void EnvelopeModule::on_state_change(const MemState &mem, ModuleData &data, cons
+     if (state) {
+         state->nReleasing = 0;
+         state->fReleaseScale = 1.0f;
++
++        // Rewind the point walk as well, but only for a playback that is actually starting.
++        //
++        // Resetting the release flags alone is not enough: a non-looping envelope whose final point is
++        // at zero leaves nCurrentPoint on that point, fPosition on its endpoint and fCurrentHeight at
++        // zero. The player restarts the source, the envelope then interpolates zero-to-zero, and the
++        // replay is silent for as long as it lasts. Pause and Resume do not change VoiceState, so they
++        // never reach this branch and a ramp in progress is left alone.
++        if (data.parent->state == VOICE_STATE_ACTIVE && previous != VOICE_STATE_ACTIVE) {
++            state->nCurrentPoint = 0;
++            state->fPosition = 0.0f;
++            state->fCurrentHeight = 0.0f;
++        }
+     }
+ 
+     if (EnvelopeLogicalState *logical = data.get_logical_state<EnvelopeLogicalState>()) {
+@@ -228,8 +241,18 @@ bool EnvelopeModule::process(KernelState &kern, const MemState &mem, const SceUI
+ 
+         // Hit the bound: the point list is a cycle of instant points and there is nothing further to
+         // derive this sample from, so hold the amplitude reached so far.
+-        if (!state->nReleasing && instant_steps >= num_points)
++        //
++        // The walk is also rewound to the loop start. Without that, each sample begins wherever the
++        // previous one stopped, so a loop region made only of zero-duration points is entered at a
++        // different point every sample and the gain alternates between their amplitudes (0.25, 0.75,
++        // 0.25, ...) instead of holding still. Starting from the same point every time makes the walk
++        // deterministic, which is what "instant" should sound like. Loops with any positive-duration
++        // point never reach this branch: the walk breaks out on `uMsecsToNextPoint > 0` first.
++        if (!state->nReleasing && instant_steps >= num_points) {
+             at_rest = true;
++            if (params->nLoopEnd > 0 && params->uLoopStart < params->uNumPoints)
++                state->nCurrentPoint = static_cast<int32_t>(params->uLoopStart);
++        }
+ 
+         const SceNgsEnvelopePoint &point = params->envelopePoints[state->nCurrentPoint];
+         const float segment_len = static_cast<float>(point.uMsecsToNextPoint);
+diff --git a/vita3k/ngs/src/modules/player.cpp b/vita3k/ngs/src/modules/player.cpp
+index 3fd0a6ce..41d0e7ab 100644
+--- a/vita3k/ngs/src/modules/player.cpp
++++ b/vita3k/ngs/src/modules/player.cpp
+@@ -48,7 +48,17 @@ void PlayerModule::on_state_change(const MemState &mem, ModuleData &data, const
+         logical->adpcm_buffer.clear();
+ 
+         std::memset(&logical->adpcm_history, 0, sizeof(logical->adpcm_history));
+-    } else if (data.parent->is_keyed_off) {
++    } else if (data.parent->is_keyed_off && !data.parent->is_releasing) {
++        // Rewind to the configured start -- but not while a release is being ramped.
++        //
++        // The scheduler now keeps a keyed-off voice running while its envelope fades it out, and the
++        // fade is only meaningful if it fades the audio that is currently playing. Rewinding here
++        // first made a SAS voice restart its sample and then fade, so the release played from the
++        // beginning instead of from the current position. With is_releasing set, the position is left
++        // exactly where it was and the ramp runs over the audio the voice was already producing.
++        //
++        // The plain keyed-off path (no envelope in the chain, so no release) still rewinds, which is
++        // the behaviour the voice had before the ramp existed.
+         state->current_buffer = params->start_buffer;
+         state->current_byte_position_in_buffer = params->start_bytes;
+         logical->current_loop_count = 0;
+-- 
+2.56.0.windows.4.niugit
+
