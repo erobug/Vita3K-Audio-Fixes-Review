@@ -36,11 +36,53 @@ guest 建解码器时声明 MPEG 版本，PCM 预算随之确定（MPEG-2/2.5 �
 
 `codec_partly_decode_test.cpp` 新增 `test_mp3_header_mismatch`，新旧两种形状并排：旧形状报成功、写 0 字节、报 1152 样本；新形状拒绝、不消耗、不报样本。匹配的包和更窄的包照常通过。
 
+### 4. clamp 的上界又被 float 截了一次（预审发现，我自己的修复里）
+
+第 1 条改完，`process()` 开头那段 clamp 仍然经过 float：
+
+```cpp
+const float current_segment_len = static_cast<float>(...uMsecsToNextPoint);
+std::clamp(logical->segment_samples_done, 0.0,
+    static_cast<double>(current_segment_len) / ms_per_sample_double);
+```
+
+`0x8000007F`（2147483775）转 float 是 2147483648，**比真实长度短 127 ms**。48 kHz 下是 6096 个样本。
+clamp 每个处理块开头都执行一次，而一块推进远小于 6096 个样本，于是计数器每次都被钉回这个截断值，
+位置永远到不了真正的终点——用「上界」把第 1 条刚修好的卡死又造了一遍。
+
+改成把原始 `uint32` 直接转 `double`，不经过 float。
+
+**为什么第 6 组没抓到**：它只反复调用 `advance_sample()`，没有模拟生产代码在每个处理块开头的
+clamp。这正是「测试模型漏掉一条生产路径」的又一次。新增第 7 组专门跑跨块路径：把计数器种在
+截断上界略下方，然后整块推进 64 次——float 上界永不完成，精确上界完成。实测打印：
+
+```text
+length 2147483775 ms, as float 2147483648 ms (short by 127 ms)
+that gap is 6096 samples at 48000 Hz
+after 64 blocks: exact completed=1, rounded completed=0
+```
+
+### 5. A10 的测试证据不够直接（预审指出）
+
+`test_mp3_header_mismatch()` 是纯模型，没有真正用真实帧头走一遍解析。补在
+`mp3_frame_size_test.cpp`——那个文件本来就在构造真实 MPEG 码流并用 FFmpeg 解码：
+
+- 把 `get_mp3_frame_samples()` 的映射（同样的校验、同样的表）套在 `frame_header()` 造出的**真实 4 字节头**上：
+  MPEG-1 → 1152、MPEG-2 → 576、MPEG-2.5 → 576、无同步字 → 0、3 字节 → 0。
+- 再用真实单声道 MPEG-1 码流测出实际解码结果：
+
+```text
+declared MPEG-2 (576, 1152 bytes): frames=8  max nb_samples=1152  admitted=0
+declared MPEG-1 (1152, 2304 bytes): frames=8  admitted=8
+```
+
+这就是缺的那一环：不是「假设会溢出」，而是 FFmpeg 确实解出 1152 个样本、声明式预算确实一个都不放行。
+
 ### 验证
 
 - A：`docs/build-logs/R31_build_summary.txt`，`BUILD_EXIT=0`，版本 `4560-072badf2`
-- C：同上，`BUILD_EXIT=0`，版本 `4588-d4d79ba0`（4588 − 4587 = 1，与新增的一个提交相符）
-- 测试：18 个套件、410 条断言，全过
+- C：同上，`BUILD_EXIT=0`，版本 `4589-58757cb5`（4589 − 4588 = 1，与 clamp 修复那一个提交相符）
+- 测试：18 个套件、427 条断言，全过
 - 格式：两个 PR 改到的 4 个文件 `clang-format --dry-run --Werror` 干净
 
 ### 遗留

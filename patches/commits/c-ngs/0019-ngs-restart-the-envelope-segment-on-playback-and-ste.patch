@@ -1,7 +1,7 @@
 From 4b192e9c404f7598d60b1543c6c60eddbf3eae07 Mon Sep 17 00:00:00 2001
 From: vita3k-fix <fix@local>
 Date: Thu, 10 Dec 2026 02:13:07 +0800
-Subject: [PATCH 19/38] ngs: restart the envelope segment on playback and
+Subject: [PATCH 19/39] ngs: restart the envelope segment on playback and
  steady an instant loop
 
 Three behaviour corrections in the modules the release work touched.

@@ -1813,7 +1813,7 @@ index 6dbde123..d42f9b3b 100644
              LOG_WARN_ONCE("Game is using unimplemented distortion audio module");
          }
 diff --git a/vita3k/ngs/src/modules/envelope.cpp b/vita3k/ngs/src/modules/envelope.cpp
-index 2a3bd20e..8873ed92 100644
+index 2a3bd20e..eb8b816b 100644
 --- a/vita3k/ngs/src/modules/envelope.cpp
 +++ b/vita3k/ngs/src/modules/envelope.cpp
 @@ -1,4 +1,3 @@
@@ -1821,7 +1821,7 @@ index 2a3bd20e..8873ed92 100644
  // Copyright (C) 2026 Vita3K team
  //
  // This program is free software; you can redistribute it and/or modify
-@@ -18,16 +17,456 @@
+@@ -18,16 +17,463 @@
  #include <ngs/modules/envelope.h>
  #include <util/log.h>
  
@@ -2015,11 +2015,18 @@ index 2a3bd20e..8873ed92 100644
 +    //
 +    // The counter is authoritative and fPosition is its mirror: clamping the float and reading it back
 +    // would lose the sub-ulp part of a long segment's progress once per audio block.
++    //
++    // The upper bound is the raw uMsecsToNextPoint widened straight to double. Going through the float
++    // would round the *limit* itself: 0x8000007F ms becomes 2147483648, 127 ms short of the true length,
++    // and because this clamp runs at the start of every process() call it would pin the counter there
++    // forever. A block advances far less than 127 ms, so the position would never reach the real end and
++    // the segment would never complete -- the same freeze this counter exists to fix, reintroduced by
++    // the bound instead of the accumulator.
 +    {
-+        const float current_segment_len = static_cast<float>(params->envelopePoints[state->nCurrentPoint].uMsecsToNextPoint);
-+        if (current_segment_len > 0.0f) {
++        const double current_segment_ms = static_cast<double>(params->envelopePoints[state->nCurrentPoint].uMsecsToNextPoint);
++        if (current_segment_ms > 0.0) {
 +            logical->segment_samples_done = std::clamp(logical->segment_samples_done, 0.0,
-+                static_cast<double>(current_segment_len) / ms_per_sample_double);
++                current_segment_ms / ms_per_sample_double);
 +        } else {
 +            logical->segment_samples_done = 0.0;
 +        }

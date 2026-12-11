@@ -152,6 +152,31 @@ static DecodeStats decode_mp3(const uint8_t *data, int size, int channels,
     return st;
 }
 
+// A faithful copy of get_mp3_frame_samples() from codec/src/mp3.cpp: the same validity checks
+// over the same version/layer table. Kept identical on purpose -- the point of the R31 case is to
+// exercise the mapping on real header bytes, so any divergence here would defeat it.
+static uint32_t header_samples_mirror(const uint8_t *data, uint32_t size) {
+    static const uint16_t frame_samples_table[4][4] = {
+        //    Rsvd   3     2     1  < Layer  v Version
+        { 0, 576, 1152, 384 }, // 2.5
+        { 0, 0, 0, 0 },        // Reserved
+        { 0, 576, 1152, 384 }, // 2
+        { 0, 1152, 1152, 384 } // 1
+    };
+
+    if (!data || size < 4)
+        return 0;
+    if (((data[0] & 0xFF) != 0xFF)
+        || ((data[1] & 0xE0) != 0xE0)
+        || ((data[1] & 0x18) == 0x08)
+        || ((data[1] & 0x06) == 0x00))
+        return 0;
+
+    const uint8_t ver = (data[1] & 0x18) >> 3;
+    const uint8_t lyr = (data[1] & 0x06) >> 1;
+    return frame_samples_table[ver][lyr];
+}
+
 int main(void) {
     const int channels = 2;
     // What SceAudiodecUser.cpp sets as the per-channel PCM budget, doubled for stereo.
@@ -210,6 +235,67 @@ int main(void) {
         } else {
             printf("  [FAIL] could not build the MPEG-2 stream\n");
             failures++;
+        }
+    }
+
+    printf("\n=== R31: the header decides, and it really does not fit ===\n");
+    {
+        // header_samples_mirror() below is the production mapping; these are real header bytes.
+        uint8_t h[4];
+
+        // MPEG-1 Layer III: 1152 samples per frame.
+        frame_header(h, 3, bitrate_index(3, 128), sample_rate_index(3, 44100), 0, 1);
+        const uint32_t v1 = header_samples_mirror(h, sizeof(h));
+        check("a real MPEG-1 Layer III header reports 1152 samples", v1 == 1152);
+
+        // MPEG-2 and MPEG-2.5 Layer III: 576.
+        frame_header(h, 2, bitrate_index(2, 64), sample_rate_index(2, 22050), 0, 1);
+        const uint32_t v2 = header_samples_mirror(h, sizeof(h));
+        check("a real MPEG-2 Layer III header reports 576 samples", v2 == 576);
+
+        frame_header(h, 0, bitrate_index(0, 64), sample_rate_index(0, 11025), 0, 1);
+        const uint32_t v25 = header_samples_mirror(h, sizeof(h));
+        check("a real MPEG-2.5 Layer III header reports 576 samples", v25 == 576);
+
+        // An unusable header reports nothing, so a caller cannot act on garbage.
+        frame_header(h, 3, bitrate_index(3, 128), sample_rate_index(3, 44100), 0, 1);
+        h[0] = 0x00;
+        check("a header without sync reports 0", header_samples_mirror(h, sizeof(h)) == 0);
+        check("a 3-byte buffer reports 0", header_samples_mirror(h, 3) == 0);
+
+        // The decision send() now makes, on the real mapping.
+        check("a 576-sample handle refuses a 1152-sample header", v1 > 576);
+        check("and accepts the 576-sample one", v2 <= 576);
+
+        // Now measure it. A real mono MPEG-1 stream, decoded under the budget an MPEG-2 mono
+        // declaration would have produced: 576 samples, so 1152 bytes of PCM.
+        uint8_t *stream = NULL;
+        MpegSpec mono_v1 = { "MPEG-1 44100 Hz mono", 3, 44100, 128000, 1152 };
+        const int n = build_mp3_stream(mono_v1, 8, &stream);
+        if (n <= 0) {
+            printf("  [FAIL] could not build a mono MPEG-1 stream\n");
+            failures++;
+        } else {
+            const int channels = 1;
+            const uint32_t declared = 576;                      // what the guest would have declared
+            const uint32_t budget = declared * channels * 2;    // 1152 bytes
+
+            DecodeStats wrong = decode_mp3(stream, n, channels, declared, budget);
+            printf("  declared MPEG-2 (576, %u bytes): frames=%d  max nb_samples=%d  admitted=%d\n",
+                   budget, wrong.frames, wrong.max_nb_samples, wrong.admitted);
+            check("FFmpeg decodes the stream regardless of the declaration", wrong.frames > 0);
+            check("the decoded frame is 1152 samples, not the declared 576",
+                  wrong.max_nb_samples == 1152);
+            check("it needs 2304 bytes", (uint32_t)wrong.max_nb_samples * channels * 2 == 2304);
+            check("so the declared budget never admits it", wrong.admitted == 0);
+
+            // With the declaration matching the stream, everything fits.
+            DecodeStats right = decode_mp3(stream, n, channels, 1152, 1152u * channels * 2);
+            printf("  declared MPEG-1 (1152, %u bytes): frames=%d  admitted=%d\n",
+                   1152u * channels * 2, right.frames, right.admitted);
+            check("a matching declaration admits every frame", right.admitted == right.frames);
+
+            free(stream);
         }
     }
 

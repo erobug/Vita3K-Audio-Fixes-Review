@@ -1,0 +1,54 @@
+From 58757cb5f3aee32a701722c255cd9d9c85164dc6 Mon Sep 17 00:00:00 2001
+From: erobug <erobug@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 12:23:57 +0800
+Subject: [PATCH 39/39] ngs: derive the segment clamp bound from the raw
+ length, not through float
+
+The clamp at the head of process() bounded the sample counter by
+static_cast<double>(static_cast<float>(uMsecsToNextPoint)) / ms_per_sample.
+
+That rounds the limit itself. 0x8000007F ms (2147483775) becomes 2147483648 as a float:
+127 ms short, which is 6096 samples at 48 kHz. Because the clamp runs once per audio block
+and a block advances far less than 127 ms, the counter was pinned at the rounded bound on
+every call and the position never reached the real end. A segment that length could never
+complete -- the same freeze the counter was introduced to remove, re-entering through the
+bound instead of the accumulator.
+
+Widen the raw uint32 straight to double. The fix is one line of arithmetic; the reason it
+was missed is that the test modelled the per-sample advance but not the per-block clamp, so
+the bound was never exercised across calls. envelope_segment_test.c case 7 now seeds a
+counter just below the rounded bound and runs whole blocks both ways: the float-derived
+bound never completes, the exact one does.
+---
+ vita3k/ngs/src/modules/envelope.cpp | 13 ++++++++++---
+ 1 file changed, 10 insertions(+), 3 deletions(-)
+
+diff --git a/vita3k/ngs/src/modules/envelope.cpp b/vita3k/ngs/src/modules/envelope.cpp
+index 8873ed92..eb8b816b 100644
+--- a/vita3k/ngs/src/modules/envelope.cpp
++++ b/vita3k/ngs/src/modules/envelope.cpp
+@@ -203,11 +203,18 @@ bool EnvelopeModule::process(KernelState &kern, const MemState &mem, const SceUI
+     //
+     // The counter is authoritative and fPosition is its mirror: clamping the float and reading it back
+     // would lose the sub-ulp part of a long segment's progress once per audio block.
++    //
++    // The upper bound is the raw uMsecsToNextPoint widened straight to double. Going through the float
++    // would round the *limit* itself: 0x8000007F ms becomes 2147483648, 127 ms short of the true length,
++    // and because this clamp runs at the start of every process() call it would pin the counter there
++    // forever. A block advances far less than 127 ms, so the position would never reach the real end and
++    // the segment would never complete -- the same freeze this counter exists to fix, reintroduced by
++    // the bound instead of the accumulator.
+     {
+-        const float current_segment_len = static_cast<float>(params->envelopePoints[state->nCurrentPoint].uMsecsToNextPoint);
+-        if (current_segment_len > 0.0f) {
++        const double current_segment_ms = static_cast<double>(params->envelopePoints[state->nCurrentPoint].uMsecsToNextPoint);
++        if (current_segment_ms > 0.0) {
+             logical->segment_samples_done = std::clamp(logical->segment_samples_done, 0.0,
+-                static_cast<double>(current_segment_len) / ms_per_sample_double);
++                current_segment_ms / ms_per_sample_double);
+         } else {
+             logical->segment_samples_done = 0.0;
+         }
+-- 
+2.56.0.windows.4.niugit
+

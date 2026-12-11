@@ -53,6 +53,9 @@ typedef struct {
     // one ulp above 524288 ms is 0.0625 ms, so adding to the float rounds back to the same value.
     double seg_samples_done;
 
+    // Set once a segment has ever completed, so a block loop can tell "still ramping" from "arrived".
+    bool completed_once;
+
     // voice
     VoiceState state;
     bool is_releasing;
@@ -205,6 +208,7 @@ static float advance_sample(Env *e, int sample_rate) {
         e->fPosition = (float)position_ms;
         if (position_ms >= segment_len) {
             e->fCurrentHeight = p->amplitude;
+            e->completed_once = true;
             // Carry the overshoot, as the float subtraction used to.
             e->seg_samples_done -= segment_len * (double)sample_rate / 1000.0;
             if (e->seg_samples_done < 0.0) e->seg_samples_done = 0.0;
@@ -249,6 +253,25 @@ static float advance_sample_legacy(Env *e, int sample_rate, const float *shared_
         }
     }
     return height;
+}
+
+// ---- one audio block, with the clamp process() performs at its head ---------
+//
+// `exact_bound` chooses how the clamp's upper limit is derived:
+//   true  -- raw uMsecsToNextPoint widened to double (what the code does now)
+//   false -- the same value rounded through float first (what it did before this fix)
+static void advance_block(Env *e, int sample_rate, int granularity, bool exact_bound) {
+    const uint32_t len_ms = e->points[e->nCurrentPoint].msecs;
+    const double bound_ms = exact_bound ? (double)len_ms : (double)(float)len_ms;
+    const double bound_samples = bound_ms * (double)sample_rate / 1000.0;
+
+    if (e->seg_samples_done > bound_samples)
+        e->seg_samples_done = bound_samples;
+    if (e->seg_samples_done < 0.0)
+        e->seg_samples_done = 0.0;
+
+    for (int i = 0; i < granularity; i++)
+        advance_sample(e, sample_rate);
 }
 
 int main(void) {
@@ -445,6 +468,60 @@ int main(void) {
             short_fixed.fCurrentHeight == 1.0f);
         checkCase("and it completed before the fix too",
             short_legacy.fCurrentHeight == 1.0f);
+    }
+
+    printf("\n=== 7. the clamp bound is not rounded through float (#R31b) ===\n");
+    {
+        // 0x8000007F ms: the first length whose float rounding loses a whole 127 ms.
+        const uint32_t len_ms = 0x8000007Fu;
+        const int sample_rate = 48000;
+        const int granularity = 256;
+
+        const double float_bound_ms = (double)(float)len_ms;
+        printf("  length %u ms, as float %.0f ms (short by %.0f ms)\n",
+            len_ms, float_bound_ms, (double)len_ms - float_bound_ms);
+        printf("  that gap is %.0f samples at %d Hz\n",
+            ((double)len_ms - float_bound_ms) * sample_rate / 1000.0, sample_rate);
+
+        // Seed both just below the rounded bound, then run whole blocks. A block is 5.33 ms, far
+        // less than the 127 ms the rounding dropped, so the float bound can never be crossed.
+        const double seed_ms = float_bound_ms - 1.0;
+
+        Env exact = {0};
+        exact.num_points = 1;
+        exact.points[0] = (Point){ 1.0f, len_ms };
+        exact.state = ACTIVE;
+        exact.seg_samples_done = seed_ms * sample_rate / 1000.0;
+
+        Env rounded = exact;   // same seed, same parameters
+        rounded.seg_samples_done = seed_ms * sample_rate / 1000.0;
+
+        for (int b = 0; b < 64; b++) {
+            advance_block(&exact, sample_rate, granularity, true);
+            advance_block(&rounded, sample_rate, granularity, false);
+        }
+
+        printf("  after 64 blocks: exact completed=%d, rounded completed=%d\n",
+            (int)exact.completed_once, (int)rounded.completed_once);
+
+        checkCase("the float-derived bound never lets the segment finish", !rounded.completed_once);
+        checkCase("the exact bound finishes it", exact.completed_once);
+
+        // And the rounding really is short of the true length, so the gap above is not imaginary.
+        checkCase("the float bound is below the true length", float_bound_ms < (double)len_ms);
+
+        // A block loop over a normal length must complete either way.
+        Env normal_exact = {0};
+        normal_exact.num_points = 1;
+        normal_exact.points[0] = (Point){ 1.0f, 100 };
+        normal_exact.state = ACTIVE;
+        Env normal_rounded = normal_exact;
+        for (int b = 0; b < 20; b++) {
+            advance_block(&normal_exact, sample_rate, granularity, true);
+            advance_block(&normal_rounded, sample_rate, granularity, false);
+        }
+        checkCase("a 100 ms segment completes with the exact bound", normal_exact.completed_once);
+        checkCase("and it completed with the rounded bound too", normal_rounded.completed_once);
     }
 
     printf("\n=== summary: %d failure(s) ===\n", failures);

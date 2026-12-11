@@ -1,7 +1,7 @@
 From 106d36245b38a74fa54d71a980489e10a33191c7 Mon Sep 17 00:00:00 2001
 From: erobug <erobug@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 21:23:44 +0800
-Subject: [PATCH 37/38] ngs: keep the release duration wide, and drop two stale
+Subject: [PATCH 37/39] ngs: keep the release duration wide, and drop two stale
  gates
 
 Three fixes from the round that reviewed the previous round's own new code.

@@ -14,20 +14,30 @@ PR A  (Codec output sizing and frame length)
 
 PR C  (NGS state lifecycle + DSP)
   branch   pr-c-ngs
-  commit   d4d79ba0  "ngs: count segment progress instead of accumulating in the float position"
-  commits  38 since f58ed333
-  version  4588-d4d79ba0-erobug/pr-c-ngs
-  log      R31c2_build.log
+  commit   58757cb5  "ngs: derive the segment clamp bound from the raw length, not through float"
+            (on top of d4d79ba0, "ngs: count segment progress instead of accumulating in the
+            float position")
+  commits  39 since f58ed333
+  version  4589-58757cb5-erobug/pr-c-ngs
+  log      R31c3_build.log
   result   BUILD_EXIT=0
 
   The version count is a cheap self-check that the binary came from the head and not from
-  a stale object: the previous C build was 4587-106d3624 and this round added exactly one
-  commit, so the count has to move by one. 4588 - 4587 = 1.
+  a stale object: the previous C build was 4588-d4d79ba0 and this round added exactly one
+  commit, so the count has to move by one. 4589 - 4588 = 1.
+
+A + C combined (test build, not a PR branch)
+  branch   r31ac   (merge of pr-a-aac and pr-c-ngs)
+  commits  51 since f58ed333
+  version  4601-80623185-erobug/r31ac
+  log      R31ac2_build.log
+  result   BUILD_EXIT=0
 
 Packages
 --------
-  Vita3K_R31_C_D4D79BA0    138 files,  96,636,861 bytes
-  Vita3K_R31_A_072BADF2    138 files,  96,570,813 bytes
+  Vita3K_R31_A_072BADF2      138 files,  96,570,813 bytes
+  Vita3K_R31_C_58757CB5      138 files,  96,636,861 bytes
+  Vita3K_R31_AC_80623185     138 files,  96,647,613 bytes
 
   Both are built from the build output directory, never from a previous package, and both
   were checked against it: the packaged Vita3K.exe has the same SHA-256 as the one the build
@@ -39,10 +49,14 @@ Packages
 
 Tests
 -----
-  18 suites, 410 assertions, all passing.
+  18 suites, 427 assertions, all passing.
 
-  envelope_segment_test   16  (was 12 -- case 6 runs the pre-fix float accumulation next
-                               to the counter model over a 1000000 ms segment)
+  envelope_segment_test   21  (was 12 -- case 6 runs the pre-fix float accumulation next to
+                               the counter model over a 1000000 ms segment; case 7 runs the
+                               per-block clamp with a float-derived bound and an exact one)
+  mp3_frame_size_test     29  (was 17 -- the header-to-sample-count mapping applied to real
+                               header bytes, plus a measured mismatch on a real mono MPEG-1
+                               stream decoded under an MPEG-2 declaration)
   codec_partly_decode     54  (was 40 -- test_mp3_header_mismatch models both the old
                                reported-success-with-no-PCM shape and the new rejection)
 
@@ -59,3 +73,9 @@ Notes
 Finding 1 is the same float-precision floor the release ramp hit in R30, in the same
 file. Fixing the ramp did not prompt a look for the same shape elsewhere in the
 segment walk; that is the lesson to carry forward.
+
+The clamp follow-up shows the same lesson from the other side: the first fix widened the
+accumulator to double but left the *bound* going through float, so the freeze came back
+through the limit instead of the sum. The test that should have caught it modelled the
+per-sample advance but not the per-block clamp, so the bound was never exercised across
+calls. Both are now covered.

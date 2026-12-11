@@ -1,7 +1,7 @@
 From c17878a4229829c2f4bc341c676c75ece4745685 Mon Sep 17 00:00:00 2001
 From: erobug <289409326@qq.com>
 Date: Thu, 10 Dec 2026 06:52:26 +0800
-Subject: [PATCH 22/38] ngs: key the patch table on the voice pointer, not on a
+Subject: [PATCH 22/39] ngs: key the patch table on the voice pointer, not on a
  Ptr round trip
 
 Three lookups built a key by wrapping a raw Voice* back into a Ptr<Voice> and
