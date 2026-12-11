@@ -56,7 +56,7 @@ const auto is_this_voice = [&](const Voice *voice, uint32_t generation) {
 第 13 节专门构造了这个场景：释放目的端 → 在同一地址新建替换者 → 用替换者的 generation
 做扫描。断言包含「纯地址扫描会错误地清掉刚激活的槽位」和「generation 感知的扫描不会」。
 
-### 追加：C44 把 fallback 去掉（`3072be07`，本地未推）
+### 追加：C44 把 fallback 去掉（`5fc1d202`，本地未推）
 
 C43 还有一个不干净的地方：generation 读不到时退回按地址比较。而「按地址比较」正是 C43 要消灭的
 匹配错误，保留它等于给不变量留一个后门。用户指出这一点后，改成 fail-closed：读不到 generation
@@ -77,11 +77,20 @@ C43 还有一个不干净的地方：generation 读不到时退回按地址比�
 异常因此必然穿出线程体 → `std::terminate` → `terminate_handler`（`util/src/logging.cpp:61-78`）
 记录后 `std::abort()`。所以「继续运行且 `constructed_voices` 未增」的状态不成立。
 
-这是静态追踪当前调用图的结果，不是动态观测；也没有做异常注入实验。读侧 generation 比较是独立的
-第二道防线，若将来有捕获并继续的路径，悬挂登记仍会被拒绝。
+这是静态追踪当前调用图的结果，不是动态观测；也没有做异常注入实验。
 
-**没有加 RAII 登记回滚**：`abort` 前不会执行析构，加了也永远不会跑；真正要防的是调用图变化
-（引入捕获并继续），那该改成登记+提交两段式，而不是预置一层死代码。
+**读侧的作用被 R39 订正过。** 此前写「悬挂登记即使存在也会被读侧拒绝」，这个无条件说法是错的。
+`still_live()` 只查地址在不在 `live_voices`、generation 相不相等，而 `VoiceLiveness` 没有
+「初始化完成」标志。所以地址复用（generation 不符）读侧能拒绝；**原地址 + 原 generation 但
+`init()` 未完成时，读侧返回 true**。generation 防的是地址复用误认，不是初始化是否成功。
+
+当前调用图下后者不会出现（无 catch → `abort`）。真实结构是：读侧覆盖地址复用，「未完成初始化」
+靠调用图排除，不能指望读侧兜底。
+
+**没有加 RAII 登记回滚**：当前路径 `abort` 前不会执行析构，加了不会跑。但此前「RAII 对未来
+catch-and-continue 无效」的说法**也是错的**——catch 在 guard 作用域**之外**时，异常离开 `init()`
+会触发栈展开执行 guard，注销发生在 catch 之前，RAII 确实有效；只有 catch 位于 guard 作用域**之内**
+且未离开该作用域时才失效。真引入捕获并继续时，`init()` 拆成登记+提交两段式比 RAII 更彻底。
 
 顺带删掉 `owner.source == nullptr` 分支：`register_patch_owner()` 只在两端 `acquire_owner` 都成功时
 调用，而 `acquire_owner` 对 null 返回 false，记录一定有 source。新语义下前一个 `continue` 已跳过它，

@@ -3196,10 +3196,10 @@ index 067be288..e268210d 100644
 +
  } // namespace ngs
 diff --git a/vita3k/ngs/src/ngs.cpp b/vita3k/ngs/src/ngs.cpp
-index 89e0eeb9..eae7a95c 100644
+index 89e0eeb9..323aab05 100644
 --- a/vita3k/ngs/src/ngs.cpp
 +++ b/vita3k/ngs/src/ngs.cpp
-@@ -23,12 +23,525 @@
+@@ -23,12 +23,534 @@
  #include <ngs/system.h>
  #include <util/lock_and_find.h>
  
@@ -3589,9 +3589,18 @@ index 89e0eeb9..eae7a95c 100644
 +    //
 +    // Note the limit of this argument: it is a claim about today's call graph, established by
 +    // reading every frame between init() and the run loop. If someone later wraps an export in a
-+    // catch and continues, this reasoning stops holding. That is why the invariant is also enforced
-+    // on the read side (still_live() compares generations), so a stranded entry stays refused
-+    // rather than becoming reachable.
++    // catch and continues, this reasoning stops holding.
++    //
++    // Do not lean on the read side to cover that case. still_live() checks only that the address is
++    // in live_voices and that its generation equals the one passed in, and VoiceLiveness carries no
++    // "initialization finished" flag. So it refuses a reused address (generation mismatch) but
++    // returns true for an entry registered at the original address with its original generation
++    // whose init() never completed. Generations distinguish re-registrations, not readiness.
++    //
++    // Today that gap is closed by the call graph, not by the map: the exception aborts before
++    // anything could resume. A future catch-and-continue would need its own design -- a
++    // register-then-commit split in init() makes an unfinished entry invisible to the read side,
++    // which is stronger than a rollback guard because it leaves no window at all.
 +    uint32_t self_generation = 0;
 +    bool self_generation_known = false;
 +    if (const auto live_it = live_voices.find(k); live_it != live_voices.end()) {
@@ -3726,7 +3735,7 @@ index 89e0eeb9..eae7a95c 100644
  
  System::System(const Ptr<void> memspace, const uint32_t memspace_size)
      : MempoolObject(memspace, memspace_size)
-@@ -115,14 +628,26 @@ ModuleData::ModuleData()
+@@ -115,14 +637,26 @@ ModuleData::ModuleData()
  }
  
  SceNgsBufferInfo *ModuleData::lock_params(const MemState &mem) {
@@ -3754,7 +3763,7 @@ index 89e0eeb9..eae7a95c 100644
      last_info.resize(info.size);
      memcpy(last_info.data(), current_data, info.size);
  
-@@ -132,7 +657,7 @@ SceNgsBufferInfo *ModuleData::lock_params(const MemState &mem) {
+@@ -132,7 +666,7 @@ SceNgsBufferInfo *ModuleData::lock_params(const MemState &mem) {
  }
  
  bool ModuleData::unlock_params(const MemState &mem) {
@@ -3763,7 +3772,7 @@ index 89e0eeb9..eae7a95c 100644
  
      parent->rack->modules[index]->on_param_change(mem, *this);
  
-@@ -152,53 +677,91 @@ void ModuleData::invoke_callback(KernelState &kernel, const MemState &mem, const
+@@ -152,53 +686,91 @@ void ModuleData::invoke_callback(KernelState &kernel, const MemState &mem, const
  
  void Voice::init(Rack *mama) {
      rack = mama;
@@ -3869,7 +3878,7 @@ index 89e0eeb9..eae7a95c 100644
  
      patch->output_sub_index = subindex;
      patch->output_index = index;
-@@ -206,19 +769,55 @@ Ptr<Patch> Voice::patch(const MemState &mem, const int32_t index, int32_t subind
+@@ -206,19 +778,55 @@ Ptr<Patch> Voice::patch(const MemState &mem, const int32_t index, int32_t subind
      patch->dest = dest;
      patch->source = source;
  
@@ -3931,7 +3940,7 @@ index 89e0eeb9..eae7a95c 100644
          if (std::ranges::contains(patches_1, patch)) {
              found = true;
              break;
-@@ -234,19 +833,19 @@ bool Voice::remove_patch(const MemState &mem, const Ptr<Patch> patch) {
+@@ -234,19 +842,19 @@ bool Voice::remove_patch(const MemState &mem, const Ptr<Patch> patch) {
  }
  
  ModuleData *Voice::module_storage(const uint32_t index) {
@@ -3955,7 +3964,7 @@ index 89e0eeb9..eae7a95c 100644
      }
  }
  
-@@ -342,13 +941,157 @@ uint32_t System::get_required_memspace_size(SceNgsSystemInitParams *parameters)
+@@ -342,13 +950,157 @@ uint32_t System::get_required_memspace_size(SceNgsSystemInitParams *parameters)
      return sizeof(System);
  }
  
@@ -4118,7 +4127,7 @@ index 89e0eeb9..eae7a95c 100644
  }
  
  bool init(State &ngs, MemState &mem) {
-@@ -359,7 +1102,8 @@ bool init(State &ngs, MemState &mem) {
+@@ -359,7 +1111,8 @@ bool init(State &ngs, MemState &mem) {
  
  void deinit(State &ngs, MemState &mem) {
      while (!ngs.systems.empty()) {
@@ -4128,7 +4137,7 @@ index 89e0eeb9..eae7a95c 100644
      }
  
      Atrac9Module::free_swr_contexts();
-@@ -372,45 +1116,197 @@ bool init_system(State &ngs, const MemState &mem, SceNgsSystemInitParams *parame
+@@ -372,45 +1125,197 @@ bool init_system(State &ngs, const MemState &mem, SceNgsSystemInitParams *parame
      System *sys = memspace.cast<System>().get(mem);
      sys = new (sys) System(memspace, memspace_size);
  
@@ -4338,7 +4347,7 @@ index 89e0eeb9..eae7a95c 100644
          return false;
      }
  
-@@ -428,56 +1324,145 @@ bool init_rack(State &ngs, const MemState &mem, System *system, SceNgsBufferInfo
+@@ -428,56 +1333,145 @@ bool init_rack(State &ngs, const MemState &mem, System *system, SceNgsBufferInfo
      rack->voices.resize(description->voice_count);
      rack->vdef = description->definition.get(mem);
  

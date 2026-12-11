@@ -1,4 +1,4 @@
-From 3072be07b5ac52f12d7072c8aa088b1809def95b Mon Sep 17 00:00:00 2001
+From 5fc1d20264e2413d86abdf7a9ba310597e7dad1e Mon Sep 17 00:00:00 2001
 From: erobug <erobug@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 01:47:51 +0800
 Subject: [PATCH] ngs: require a generation to retire a patch owner rather than
@@ -24,14 +24,14 @@ invariant now strands a record rather than tearing down a live route. The
 unsourced record branch is dropped with it: registration only happens when
 both ends resolve an owner, so a record always has a source.
 ---
- vita3k/ngs/src/ngs.cpp | 56 +++++++++++++++++++++++++++++++++++-------
- 1 file changed, 47 insertions(+), 9 deletions(-)
+ vita3k/ngs/src/ngs.cpp | 65 ++++++++++++++++++++++++++++++++++++------
+ 1 file changed, 56 insertions(+), 9 deletions(-)
 
 diff --git a/vita3k/ngs/src/ngs.cpp b/vita3k/ngs/src/ngs.cpp
-index 0eaad4d3..eae7a95c 100644
+index 0eaad4d3..323aab05 100644
 --- a/vita3k/ngs/src/ngs.cpp
 +++ b/vita3k/ngs/src/ngs.cpp
-@@ -381,6 +381,36 @@ void Voice::release_host_state(const Voice *self, const MemState &mem) {
+@@ -381,6 +381,45 @@ void Voice::release_host_state(const Voice *self, const MemState &mem) {
      // alone is not enough: a released voice leaves its owner record behind (see below), and once the
      // guest reuses that address for a new voice the record names an address that is now somebody
      // else. Acting on that match would retire a route that the new voice has just created.
@@ -62,13 +62,22 @@ index 0eaad4d3..eae7a95c 100644
 +    //
 +    // Note the limit of this argument: it is a claim about today's call graph, established by
 +    // reading every frame between init() and the run loop. If someone later wraps an export in a
-+    // catch and continues, this reasoning stops holding. That is why the invariant is also enforced
-+    // on the read side (still_live() compares generations), so a stranded entry stays refused
-+    // rather than becoming reachable.
++    // catch and continues, this reasoning stops holding.
++    //
++    // Do not lean on the read side to cover that case. still_live() checks only that the address is
++    // in live_voices and that its generation equals the one passed in, and VoiceLiveness carries no
++    // "initialization finished" flag. So it refuses a reused address (generation mismatch) but
++    // returns true for an entry registered at the original address with its original generation
++    // whose init() never completed. Generations distinguish re-registrations, not readiness.
++    //
++    // Today that gap is closed by the call graph, not by the map: the exception aborts before
++    // anything could resume. A future catch-and-continue would need its own design -- a
++    // register-then-commit split in init() makes an unfinished entry invisible to the read side,
++    // which is stronger than a rollback guard because it leaves no window at all.
      uint32_t self_generation = 0;
      bool self_generation_known = false;
      if (const auto live_it = live_voices.find(k); live_it != live_voices.end()) {
-@@ -388,12 +418,21 @@ void Voice::release_host_state(const Voice *self, const MemState &mem) {
+@@ -388,12 +427,21 @@ void Voice::release_host_state(const Voice *self, const MemState &mem) {
          self_generation_known = true;
      }
  
@@ -95,7 +104,7 @@ index 0eaad4d3..eae7a95c 100644
      };
  
      for (auto owners_it = patch_owners.begin(); owners_it != patch_owners.end();) {
-@@ -435,10 +474,9 @@ void Voice::release_host_state(const Voice *self, const MemState &mem) {
+@@ -435,10 +483,9 @@ void Voice::release_host_state(const Voice *self, const MemState &mem) {
              }
          }
  
