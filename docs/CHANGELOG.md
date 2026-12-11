@@ -56,6 +56,30 @@ const auto is_this_voice = [&](const Voice *voice, uint32_t generation) {
 第 13 节专门构造了这个场景：释放目的端 → 在同一地址新建替换者 → 用替换者的 generation
 做扫描。断言包含「纯地址扫描会错误地清掉刚激活的槽位」和「generation 感知的扫描不会」。
 
+### 追加：C44 把 fallback 去掉（`b83ff5ab`，本地未推）
+
+C43 还有一个不干净的地方：generation 读不到时退回按地址比较。而「按地址比较」正是 C43 要消灭的
+匹配错误，保留它等于给不变量留一个后门。用户指出这一点后，改成 fail-closed：读不到 generation
+就判定不匹配，什么都不退役。
+
+三条支撑条件（写进代码注释，并在模型测试各有一条断言）：
+
+| 条件 | 事实 |
+|---|---|
+| 1 | `register_live()` 无条件设 `entry.generation = next_voice_generation++`，计数器从 1 起 |
+| 2 | `Voice::init()` 第一条语句即 `register_live()`，无失败返回；`constructed_voices++` 在 `init()` **之后** |
+| 3 | `unregister_live()` 是唯一擦除 `live_voices` 的地方，三个拆除点都是先释放后注销 |
+
+条件 2 的窄窗口（登记后抛异常 → `constructed_voices` 未加 → 悬挂登记）也查了：项目装了
+`std::set_terminate`（`util/src/logging.cpp:139`），异常记录后终止进程，不会带悬挂登记继续跑。
+
+顺带删掉 `owner.source == nullptr` 分支：`register_patch_owner()` 只在两端 `acquire_owner` 都成功时
+调用，而 `acquire_owner` 对 null 返回 false，记录一定有 source。新语义下前一个 `continue` 已跳过它，
+留着是误导性死代码。
+
+验证：`CHK_EXIT=0`、`clang-format` 干净、`patch_lifecycle_test` 84 条断言全过、全量干净重建
+`BUILD_EXIT=0`（`4594-b83ff5ab-erobug/pr-c-ngs`）。**实机未测。**
+
 ### 顺带：三条音频路径的实测
 
 给 5 个位置加了临时探针（只在诊断分支，不进任何补丁），跑了三个标题：

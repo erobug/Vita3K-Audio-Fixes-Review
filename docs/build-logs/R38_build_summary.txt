@@ -1,0 +1,107 @@
+Vita3K audio fixes -- R38 build summary
+======================================
+
+What was built, what was tested, and what was actually played
+------------------------------------------------------------
+This round fed two commits into PR C: C43 adds the generation check on the release path, C44 removes
+the address-only fallback that C43 had kept for the unreachable case.
+
+  PR C           BUILT     commit 07543b9c (C44), version 4594-07543b9c-erobug/pr-c-ngs
+                            log build-R38-C44b.log, BUILD_EXIT=0
+                            44 commits over base f58ed333
+
+  PR A           NOT REBUILT. Head is still c501be38, unchanged since R37; its standalone build
+                 record (4565-c501be38, BUILD_EXIT=0) still stands because no file it touches moved.
+
+  A+C            NOT REBUILT. No combined-tree claim is made this round; the two branches have an
+                 empty file intersection, so nothing about C44 changes what A+C would build. That
+                 is an argument, not a measurement, and it is labelled as one.
+
+Build command and result
+------------------------
+  _fullbuild2.bat pr-c-ngs Release build-R38-C44b.log
+    wipes every .obj/.pdb/.lib under vita3k/ and tools/, then ninja -f build-Release.ninja
+
+    BUILD_EXIT=0
+    log 24,545,235 bytes, [512/512] targets
+    bin/Release/Vita3K.exe 33,350,656 bytes
+    version string: Vita3K v0.2.1 4594-07543b9c-erobug/pr-c-ngs
+
+The version string was read back out of the built executable with strings(1), not transcribed from
+the build log. The commit hash in it is the tree that was built; the tree was clean before and after.
+
+Patch set
+---------
+  patches/commits/c-ngs/    44 files, 0001- .. 0044-, four-digit zero padding
+  patches/commits/a-codec/  15 files
+  patches/fix-ngs-state-dsp.patch   253,429 bytes
+    SHA-256 BDA6938F875FB6E84C1FF3B35C93DF1B93938133397E4510CB9A803AF3EE1720
+  patches/fix-a-aac.patch           82,723 bytes, unchanged
+    SHA-256 6CE40D7E55FB1469ECE61D5B1B6E312A8295AB684BB44557DC883A68F004F141
+
+Replay check
+------------
+  A detached worktree at f58ed333 with all 44 c-ngs patches applied by git am:
+    am exit 0, 44 commits, tree identical to pr-c-ngs (zero diff lines)
+
+  That proves the per-commit series reconstructs the branch. It does not prove the branch is right.
+
+Probe scrubbing
+---------------
+  The five diagnostic probe strings were counted in fix-ngs-state-dsp.patch:
+    PROBE audio port 0, PROBE audio out 0, PROBE audiodec create 0, PROBE ngs init 0,
+    PROBE aac output 0
+
+  The probes live only on diag-aac-port and in the diagnostic packages. They are not part of the
+  official patch series and do not enter a PR.
+
+Tests
+-----
+  536 assertions / 15 positive suites / 0 failures.
+
+    boundary_math_test.c            84    module_pass_test.c             20
+    codec_partly_decode_test.cpp    67    mp3_frame_size_test.cpp        56
+    decoder_lock_drain_test.cpp     24    patch_lifecycle_test.cpp       84
+    envelope_lifecycle_test.cpp     14    rack_addressing_test.cpp       11
+    envelope_release_test.cpp       41    rack_release_wait_test.cpp     12
+    envelope_replay_test.cpp         9    scheduler_release_test.c       51
+    envelope_segment_test.c         32    lifecycle_test.cpp             14
+    lifecycle_order_test.cpp        17
+
+  negative_control_test is NOT one of the 15 and is not counted. It reverts two fixed models on
+  purpose and asserts that the tests fail: 76 assertions pass and 16 fail, all 16 inside the two
+  reverted models (scheduler 4, envelope 12). Its failures are the point of the suite.
+
+  mp3_frame_size_test needs FFDIR to point at a checkout with external/ffmpeg/include. Without it
+  the runner exits 1 with "ERROR: no FFmpeg headers". That is an unconfigured environment, not a
+  failing test; with FFDIR set it reports 56 passing.
+
+  What these tests can and cannot say
+    They are independently reimplemented models. They do not link against Vita3K's production code,
+    so the strongest claim available is "the model covers this counterexample". They are not, and
+    must not be described as, integration tests of the release path. Model drift shows up as PASS
+    while production differs. The production argument for C43/C44 is code reading plus the fact
+    that the tree compiles and links, and it is written up in docs/current-task.md.
+
+Hardware
+--------
+  NOT TESTED this round.
+
+    C42   Vita3K_R37_C_FIXES       PASS   historical, does not carry over to C43 or C44
+    A+C42 Vita3K_R37_AC_0A95306A   PASS   historical, same caveat
+    C43                            not run
+    C44                            not run
+
+  C43 and C44 only change how a released voice decides which patch-owner record is its own. Normal
+  playback never reaches that comparison; only a release does. That is why a regression is not
+  expected, and it is also why the absence of a hardware run cannot be waved through -- the claim
+  is "expected", not "observed".
+
+Upstream
+--------
+  pr-a-aac   c501be38   pushed, PR #4577
+  pr-c-ngs   7a823bea   pushed, PR #4576 (C43)
+  pr-c-ngs   07543b9c   local only (C44), not pushed
+
+  Pushing upstream needs an explicit declaration from the user. Review threads are left open until
+  the evidence for closing them exists; see docs/build-summary-r38.md section 八.

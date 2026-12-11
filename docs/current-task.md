@@ -19,12 +19,42 @@ R37 推送 C42 后，#4576 剩 2 条未解决 inline thread。本轮处理
 记录（`:714-727`），所以这个窗口内的释放会拆掉一个刚报告成功的路由。
 
 **修法。** 从 `live_voices` 取 `self` 的 generation，要求
-`dest == self && dest_generation == self_generation` 才退役槽位；取不到时退回纯地址比较。
+`dest == self && dest_generation == self_generation` 才退役槽位。
 
 **验证。** `clang-format` 干净、增量编译 `INCEXIT=0`、`patch_lifecycle_test` 新增第 13 节
 （7 条断言，含「纯地址扫描会误清刚激活的槽位」）、全量重建 `BUILD_EXIT=0`。
 
-**状态：** C43 `7a823bea` 已本地提交，**未推送上游**（等用户声明）。
+### R38 追加：C44 去掉 fallback（`b83ff5ab`）
+
+C43 初版在取不到 generation 时退回纯地址比较。这是不干净的：按地址比较正是 C43 要消灭的匹配
+错误，留着它等于承认不变量可能不成立。既然三个拆除点都先 `release_host_state` 后
+`unregister_live`，取不到 generation 本就不该发生；真发生了，应当**拒绝行动**而不是退回危险路径。
+
+改成 `voice == self && self_generation_known && generation == self_generation`。后果：不变量若被
+破坏，症状从「拆掉一条活着的路由」降级为「留下一条陈旧记录」——记录留在原地，读侧仍因 generation
+不符而拒绝它。
+
+支撑条件（已写进代码注释，模型测试各有一条断言）：
+
+| 条件 | 事实 | 核实位置 |
+|---|---|---|
+| 1 | 登记即分配，计数器从 1 起，永不为 0 | `ngs.cpp:253` |
+| 2 | `Voice::init()` 首语句即 `register_live()`，无失败返回；`constructed_voices++` 在 `init()` 之后 | `ngs.cpp:662-678`、`:1301-1330` |
+| 3 | `unregister_live()` 是唯一擦除点，三个拆除点都先释放后注销 | `ngs.cpp:262`、`:1152-1153`/`:1281-1282`/`:1435-1439` |
+
+条件 2 的窄窗口：`init()` 登记之后若抛异常，`constructed_voices` 未增，rollback 不会访问该 voice，
+`live_voices` 留下悬挂登记。查证结果：项目安装 `std::set_terminate`（`util/src/logging.cpp:139`），
+异常被记录后终止进程，不存在「带悬挂登记继续运行」的状态。
+
+顺带删除 `owner.source == nullptr` 分支：`register_patch_owner()` 仅在两端 `acquire_owner` 都成功时
+调用，而 `acquire_owner` 对 null 返回 false，故记录必有 source。新语义下该分支已被前一个 `continue`
+完全遮蔽，为死代码。
+
+**验证。** `CHK_EXIT=0`、`clang-format` 干净、`patch_lifecycle_test` 84 条断言全过、
+全量干净重建 `BUILD_EXIT=0`（`4594-b83ff5ab-erobug/pr-c-ngs`，33,350,656 B）。
+测试总数为 **536 断言 / 15 正向套件**。
+
+**状态：** C44 `b83ff5ab` 已本地提交，**未推送上游**（等用户声明）。**C43 与 C44 均无独立实机验证。**
 
 ---
 

@@ -1,7 +1,7 @@
 # Vita3K NGS / AAC 音频修复 —— PR 预审阅分支
 
 [![upstream](https://img.shields.io/badge/upstream-f58ed333-blue)]()
-[![pr](https://img.shields.io/badge/PR%20%234577%20%2F%20%234576-pushed%20A15%20%2B%20C42%2C%20C43%20local-brightgreen)]()
+[![pr](https://img.shields.io/badge/PR%20%234577%20%2F%20%234576-pushed%20A15%20%2B%20C42%2C%20C43%20C44%20local-brightgreen)]()
 [![build](https://img.shields.io/badge/build-BUILD%3D0%20(A%20%2B%20C%20%2B%20A%2BC)-brightgreen)]()
 [![runtime](https://img.shields.io/badge/runtime-R37%20C%20%2B%20A%2BC%20verified%20in--game-brightgreen)]()
 
@@ -64,9 +64,9 @@ C 线 head `1ded0f91`（42 提交）。
 - **每轮都要有实机验证的二进制**，用干净全量构建（不是增量），两个配置分别构建、分别交付。
 - **实机结论只写进本仓库**（README / CHANGELOG / build-logs），不提前写进 PR 描述。
 
-当前所处位置：**预审阶段，R38**。A 15 个提交、C 43 个提交，**两者均已推送上游**
-（#4577 = A15 `c501be38`，#4576 = C42 `1ded0f91`；C43 `7a823bea` 已在本地提交，
-按流程等声明后再推）。
+当前所处位置：**预审阶段，R38**。A 15 个提交、C 44 个提交。上游 head 仍是
+#4577 = A15 `c501be38`、#4576 = C42 `1ded0f91`；C43 `7a823bea` 与 C44 `b83ff5ab` 已在本地提交，
+按流程等声明后再推。
 
 三个状态分别构建，全部 `BUILD_EXIT=0`：
 
@@ -122,7 +122,7 @@ cd vita3k && git checkout f58ed333
 git checkout -b pr-a-aac f58ed333
 git am ../patches/commits/a-codec/*.patch
 
-# 应用 PR C（43 个提交，另起分支，同样基于 f58ed333）
+# 应用 PR C（44 个提交，另起分支，同样基于 f58ed333）
 git checkout -b pr-c-ngs f58ed333
 git am ../patches/commits/c-ngs/*.patch
 ```
@@ -134,7 +134,7 @@ git am ../patches/commits/c-ngs/*.patch
 | 文件 | 大小 | SHA-256 |
 |---|---|---|
 | `patches/fix-a-aac.patch` | 82,723 B | `6CE40D7E55FB1469ECE61D5B1B6E312A8295AB684BB44557DC883A68F004F141` |
-| `patches/fix-ngs-state-dsp.patch` | 251,709 B | `1B12CAF168D03B09199F40FFB2FB71E492C862630C9C21DF9EAA6A505499E770` |
+| `patches/fix-ngs-state-dsp.patch` | 253,429 B | `BDA6938F875FB6E84C1FF3B35C93DF1B93938133397E4510CB9A803AF3EE1720` |
 
 补丁用 `eol=lf` 固定换行（见 `.gitattributes`），因此这些哈希在任何检出下都一致。
 
@@ -178,6 +178,36 @@ PR A 单独   → 无法运行                 ← 上游已崩溃（测试依�
 | `patch_lifecycle_test` 第 13 节 | ✅ 7 条断言全过，`0 failure(s)` |
 | 全量干净重建 | ✅ `BUILD_EXIT=0` |
 | 实机 | ⚠️ 未单独测 C43；C 线 `4592-1ded0f91` 与 A+C `4608-0a95306a` 均已通过 |
+
+**C44 `b83ff5ab`（本地，未推）** 把 C43 留下的 fallback 去掉。C43 在 generation 读不到时退回
+按地址比较 —— 而正是「按地址比较」这件事本身，才是 C43 要消灭的匹配错误。既然 `release_host_state()`
+在三个拆除点都跑在 `unregister_live()` 之前，读不到 generation 就不该发生；真发生了，与其退回危险
+的地址比较，不如**判定不匹配、什么都不做**：owner 记录留在原地，读侧仍会因 generation 不符而拒绝它，
+于是不变量被破坏的后果从「拆掉一条活着的路由」降级成「留下一条陈旧记录」。
+
+判定依据（三条均写进代码注释，并在模型测试里各有一条断言）：
+
+1. `register_live()` 无条件把 `entry.generation` 设为 `next_voice_generation++`，计数器从 1 起；
+2. `Voice::init()` 的第一条语句就是 `register_live()`，且无失败返回；`init_rack()` 在
+   `new (v) Voice(); v->init(rack);` **之后**才 `constructed_voices++`，所以 rollback 循环访问到的
+   voice 一定登记过；
+3. `unregister_live()` 是唯一擦除 `live_voices` 的地方，三个拆除点都是先释放后注销。
+
+第 2 条里那个窄窗口（`init()` 登记之后抛异常 → `constructed_voices` 未加 → 悬挂登记）也查了：
+项目装了 `std::set_terminate`（`util/src/logging.cpp:139`），异常会记录后终止进程，不会带着悬挂
+登记继续跑。
+
+顺带删掉了 `owner.source == nullptr` 那条分支：`register_patch_owner()` 只在两端 `acquire_owner`
+都成功时调用，而 `acquire_owner` 对 null 返回 false，所以记录一定有 source。留着它在新语义下
+永远不可达（前一个 `continue` 已经跳过），是误导性死代码。
+
+| 项 | 结果 |
+|---|---|
+| 增量编译 `ngs.cpp.obj` | ✅ `CHK_EXIT=0` |
+| `clang-format --dry-run --Werror` | ✅ 干净 |
+| `patch_lifecycle_test` 第 13+14 节 | ✅ 84 条断言全过，`0 failure(s)` |
+| 全量干净重建 | ✅ `BUILD_EXIT=0`，`4594-b83ff5ab-erobug/pr-c-ngs` |
+| 实机 | ⚠️ **未测** |
 
 ### 音频路径实测：三个标题，三条不同的路
 
@@ -225,6 +255,9 @@ PR A 单独   → 无法运行                 ← 上游已崩溃（测试依�
 - 构建成功 ≠ 实机通过。上表分列，不合并表述。
 - 逐项证据（构建命令、`BUILD_EXIT`、508 条断言、`clang-format`、整树相等证明）
   见 [`docs/build-summary-r37.md`](docs/build-summary-r37.md)。
+
+**R38 的独立记录见 [`docs/build-summary-r38.md`](docs/build-summary-r38.md)**（C44 提交链、
+536 条断言、C43/C44 **无实机验证**）。R37 那份是 C42 轮次的历史记录，数字不覆盖、不合并。
 
 ### 历史实机记录（保留，不代表当前最新）
 
@@ -441,12 +474,11 @@ R19 日志 `_log_c2.txt` 是 181,628 行。A+C 那一行同样没有留存日志
 ├── docs/
 │   ├── CHANGELOG.md               每轮修订记录
 │   ├── current-task.md            本次任务完整说明（技术细节、逐项修复、证据）
-│   └── build-logs/                全量构建摘要（R17 … R34，含日志指纹与复算命令）
+│   └── build-logs/                全量构建摘要（R17 … R38，含日志指纹与复算命令）
 ├── patches/
 │   ├── fix-a-aac.patch            PR A 合并补丁（82,723 B）
-│   ├── fix-ngs-state-dsp.patch    PR C 合并补丁（251,709 B）
-│   ├── fix-ngs-state-dsp.patch    PR C 合并补丁（222.5 KB）
-│   └── commits/                   分提交补丁（56 个：A 15 + C 41，供 git am）
+│   ├── fix-ngs-state-dsp.patch    PR C 合并补丁（253,429 B）
+│   └── commits/                   分提交补丁（59 个：A 15 + C 44，供 git am）
 ├── tests/                         专项测试源码与运行脚本
 │   ├── .gitignore                     忽略 runner 编译产物
 │   ├── README.md                      测试说明与边界声明
@@ -460,7 +492,7 @@ R19 日志 `_log_c2.txt` 是 181,628 行。A+C 那一行同样没有留存日志
 │   ├── lifecycle_test.cpp             生命周期竞态（14 项）
 │   ├── module_pass_test.c             DSP 模块边界（20 项）
 │   ├── mp3_frame_size_test.cpp        MP3 三版本真实码流（56 项）
-│   ├── patch_lifecycle_test.cpp       Patch 两端与所有权（56 项）
+│   ├── patch_lifecycle_test.cpp       Patch 两端与所有权（84 项）
 │   ├── probe_pole_corner.c            实测各阻尼系数的低通转折（探测，无断言）
 │   ├── probe_tail_energy.c            实测各阻尼上限的尾音能量（探测，无断言）
 │   ├── rack_addressing_test.cpp       Rack 基址对齐与 Voice 键（11 项）

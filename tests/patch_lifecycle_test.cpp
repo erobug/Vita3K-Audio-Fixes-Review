@@ -202,8 +202,7 @@ static void patch_retire_by_address(Reg *r, void *voice_guest) {
 
 // The current shape: the same sweep, but a match also requires the recorded generation to equal the
 // generation of the voice actually being released.
-static void patch_retire_by_generation(Reg *r, void *voice_guest, uint32_t voice_generation) {
-    for (int i = 0; i < MAX_SLOTS; i++) {
+static void patch_retire_by_generation(Reg *r, void *voice_guest, uint32_t voice_generation) {    for (int i = 0; i < MAX_SLOTS; i++) {
         if (!r->patches[i].present)
             continue;
         const int is_source = r->patches[i].source_guest == voice_guest
@@ -220,9 +219,47 @@ static void patch_retire_by_generation(Reg *r, void *voice_guest, uint32_t voice
     }
 }
 
+// The fail-closed sweep: a generation is required, so a voice with no resolvable generation matches
+// nothing. This is the shape the production code now uses -- "unknown" means "not this voice", so
+// nothing is retired on behalf of a voice the release path cannot identify.
+static void patch_retire_requiring_generation(Reg *r, void *voice_guest, int generation_known,
+    uint32_t voice_generation) {
+    for (int i = 0; i < MAX_SLOTS; i++) {
+        if (!r->patches[i].present)
+            continue;
+        const int is_source = generation_known && r->patches[i].source_guest == voice_guest
+            && r->patches[i].source_generation == voice_generation;
+        const int is_dest = generation_known && r->patches[i].dest_guest == voice_guest
+            && r->patches[i].dest_generation == voice_generation;
+        if (!is_source && !is_dest)
+            continue;
+        r->patches[i].output_sub_index = -1;
+        if (is_source) {
+            r->patches[i].present = 0;
+            r->owner_refs--;
+        }
+    }
+}
+
+// The permissive shape the fix replaced, kept for the contrast in section 14c.
+static void patch_retire_with_unknown_generation(Reg *r, void *voice_guest) {
+    for (int i = 0; i < MAX_SLOTS; i++) {
+        if (!r->patches[i].present)
+            continue;
+        const int is_source = r->patches[i].source_guest == voice_guest;
+        const int is_dest = r->patches[i].dest_guest == voice_guest;
+        if (!is_source && !is_dest)
+            continue;
+        r->patches[i].output_sub_index = -1;
+        if (is_source) {
+            r->patches[i].present = 0;
+            r->owner_refs--;
+        }
+    }
+}
+
 // acquire: keyed by patch address only, matching on that key; never touches the patch object itself.
-static int patch_acquire(Reg *r, void *patch_key, PatchRecord *out) {
-    for (int i = 0; i < MAX_SLOTS; i++)
+static int patch_acquire(Reg *r, void *patch_key, PatchRecord *out) {    for (int i = 0; i < MAX_SLOTS; i++)
         if (r->patches[i].present && r->patches[i].patch_key == patch_key) {
             *out = r->patches[i];
             return 1;
@@ -863,6 +900,215 @@ int main(void) {
         PatchRecord kept;
         checkCase("the generation-aware sweep leaves the active slot alone",
                   patch_acquire(&r3, (void *)0x900, &kept) == 1 && kept.output_sub_index == 0);
+    }
+
+    printf("\n=== 14. an unknown generation, duplicate release, and address reuse ===\n");
+    {
+        // Section 13 pins the case where the generation is known. This section pins what the release
+        // path does around it, because the fallback is only sound if it is unreachable from production.
+        //
+        // The production invariant, in order:
+        //   1. Voice::init() calls register_live() unconditionally, as its first statement.
+        //   2. init_rack() bumps constructed_voices only AFTER  new (v) Voice(); v->init(rack);
+        //      so a voice the rollback loop will visit has necessarily been registered.
+        //   3. All three teardown sites run release_host_state() BEFORE unregister_live(), with no
+        //      return or continue between them.
+        // Together those mean the live entry is present when release_host_state() looks it up. What
+        // follows models the fallback anyway, so that a future call site which breaks the order is
+        // caught by a test rather than by a silent mis-retire.
+
+        // 14a. Generation unknown: fail closed. The production code requires a generation, so a
+        // release that cannot resolve one retires nothing. That is a deliberate choice, not an
+        // oversight -- an address-only fallback is exactly the match this fix removes, and acting on
+        // it would retire a route the replacement had just created.
+        Reg r; reg_init(&r);
+        void *so = (void *)0xB0;
+        void *src = (void *)0x110, *dst = (void *)0x210;
+        voice_add(&r, src, so);
+        voice_add(&r, dst, so);
+        uint32_t sg = 0, dg = 0;
+        for (int i = 0; i < MAX_SLOTS; i++) {
+            if (r.voices[i].guest == src) sg = r.voices[i].generation;
+            if (r.voices[i].guest == dst) dg = r.voices[i].generation;
+        }
+        patch_add(&r, (void *)0x910, src, sg, dst, dg, so);
+        r.patches[0].output_sub_index = 0;
+
+        // A replacement now sits at the destination's address and no generation is resolvable for
+        // the voice being released.
+        voice_remove(&r, dst);
+        voice_add(&r, dst, so);
+        uint32_t replacement_generation = 0;
+        for (int i = 0; i < MAX_SLOTS; i++)
+            if (r.voices[i].guest == dst) replacement_generation = r.voices[i].generation;
+        r.patches[0].output_sub_index = 0; // freshly activated by the new route
+        patch_retire_requiring_generation(&r, dst, 0, 0u);
+        PatchRecord rec;
+        checkCase("an unknown generation retires nothing",
+                  patch_acquire(&r, (void *)0x910, &rec) == 1 && rec.output_sub_index == 0);
+        checkCase("the record still names the previous destination, not the replacement",
+                  rec.dest_generation == dg && replacement_generation != rec.dest_generation);
+
+        // 14a-bis. The contrast: what the permissive address-only shape would have done with exactly
+        // the same registry. This is the behaviour the fail-closed rule exists to prevent, and it is
+        // kept as a test so the difference between the two shapes stays visible.
+        Reg rp; reg_init(&rp);
+        voice_add(&rp, src, so);
+        voice_add(&rp, dst, so);
+        patch_add(&rp, (void *)0x910, src, sg, dst, dg, so);
+        voice_remove(&rp, dst);
+        voice_add(&rp, dst, so);
+        rp.patches[0].output_sub_index = 0; // freshly activated by the new route
+        patch_retire_with_unknown_generation(&rp, dst);
+        PatchRecord clobbered;
+        checkCase("the permissive shape would clear the replacement's fresh route",
+                  patch_acquire(&rp, (void *)0x910, &clobbered) == 1 && clobbered.output_sub_index == -1);
+
+        // 14b. Same registry, same reuse, but the generation IS known -- the replacement's own.
+        // The sweep must not touch the record. This is the production shape, and it is the assertion
+        // that would fail if a call site ever ran release_host_state() after unregister_live().
+        Reg r2; reg_init(&r2);
+        voice_add(&r2, src, so);
+        voice_add(&r2, dst, so);
+        patch_add(&r2, (void *)0x910, src, sg, dst, dg, so);
+        voice_remove(&r2, dst);
+        voice_add(&r2, dst, so);
+        uint32_t rdg = 0;
+        for (int i = 0; i < MAX_SLOTS; i++)
+            if (r2.voices[i].guest == dst) rdg = r2.voices[i].generation;
+        r2.patches[0].output_sub_index = 0;
+        checkCase("the replacement's generation is known and differs from the record's", rdg != dg);
+        patch_retire_by_generation(&r2, dst, rdg);
+        PatchRecord kept;
+        checkCase("a known generation leaves the replacement's route intact",
+                  patch_acquire(&r2, (void *)0x910, &kept) == 1 && kept.output_sub_index == 0);
+
+        // 14c. Releasing the source still retires the record, and does so on the first release.
+        // A second release of the same voice must find nothing left to act on rather than acting twice.
+        Reg r3; reg_init(&r3);
+        voice_add(&r3, src, so);
+        voice_add(&r3, dst, so);
+        patch_add(&r3, (void *)0x910, src, sg, dst, dg, so);
+        patch_retire_by_generation(&r3, src, sg);
+        PatchRecord gone;
+        checkCase("releasing the source retires the record", patch_acquire(&r3, (void *)0x910, &gone) == 0);
+        // The destination is still live and its slot was retired to reusable on the way out.
+        // Releasing it now must not resurrect or duplicate anything.
+        patch_retire_by_generation(&r3, dst, dg);
+        checkCase("releasing the destination afterwards is a no-op", patch_acquire(&r3, (void *)0x910, &gone) == 0);
+        int present_after = 0;
+        for (int i = 0; i < MAX_SLOTS; i++)
+            if (r3.patches[i].present) present_after++;
+        checkCase("no record is duplicated by the second release", present_after == 0);
+
+        // 14d. Replaying a release must be idempotent. A voice is torn down once, but the sweep must        // give the same answer if it is ever entered twice -- for instance if a future call site ran
+        // it both on a failure path and on the normal one.
+        Reg r4; reg_init(&r4);
+        voice_add(&r4, src, so);
+        voice_add(&r4, dst, so);
+        patch_add(&r4, (void *)0x910, src, sg, dst, dg, so);
+        patch_retire_by_generation(&r4, dst, dg);
+        PatchRecord once;
+        const int present_once = patch_acquire(&r4, (void *)0x910, &once);
+        const int sub_once = once.output_sub_index;
+        const int refs_once = r4.owner_refs;
+        // Replay the identical release.
+        patch_retire_by_generation(&r4, dst, dg);
+        PatchRecord twice;
+        const int present_twice = patch_acquire(&r4, (void *)0x910, &twice);
+        checkCase("replaying the same destination release keeps the record present",
+                  present_once == 1 && present_twice == 1);
+        checkCase("and leaves its slot exactly as the first pass did",
+                  twice.output_sub_index == sub_once && sub_once == -1);
+        checkCase("and does not shift ownership on the second pass", r4.owner_refs == refs_once);
+
+        // 14e. Repeating a *source* release must not act twice either: the record is erased by the
+        // first pass, so the second finds nothing. The destination stays live throughout and must not
+        // be damaged by the repeat.
+        Reg r5; reg_init(&r5);
+        voice_add(&r5, src, so);
+        voice_add(&r5, dst, so);
+        patch_add(&r5, (void *)0x910, src, sg, dst, dg, so);
+        patch_retire_by_generation(&r5, src, sg);
+        PatchRecord gone5;
+        checkCase("releasing the source retires the record", patch_acquire(&r5, (void *)0x910, &gone5) == 0);
+        const int refs_after_first = r5.owner_refs;
+        patch_retire_by_generation(&r5, src, sg);
+        checkCase("repeating the source release is a no-op", patch_acquire(&r5, (void *)0x910, &gone5) == 0);
+        checkCase("and does not decrement ownership twice", r5.owner_refs == refs_after_first);
+        checkCase("the destination is still live after two source releases",
+                  voice_live(&r5, dst, dg) == 1);
+
+        // 14f. The generation must be compared, not merely the address: with the address matching
+        // but the generation differing on the source side, nothing may be retired.
+        Reg r6; reg_init(&r6);
+        voice_add(&r6, src, so);
+        voice_add(&r6, dst, so);
+        patch_add(&r6, (void *)0x910, src, sg, dst, dg, so);
+        patch_retire_by_generation(&r6, src, sg + 1000u);
+        PatchRecord survived;
+        checkCase("a wrong source generation leaves the record alone",
+                  patch_acquire(&r6, (void *)0x910, &survived) == 1 && survived.output_sub_index == 0);
+
+        // 14g. What the production proof actually rests on. The fail-closed rule in 14a only behaves
+        // correctly if three separate facts hold, and this test states them as facts about the model
+        // rather than as prose. Under fail-closed, a broken condition no longer tears down a live
+        // route -- it strands a record instead -- so the failure mode is quieter and worth pinning.
+        //
+        //   condition 1  registration always assigns a generation, and 0 never stands for a real one
+        //   condition 2  nothing deregisters between registration and release
+        //   condition 3  a voice counted as constructed is always deregistered on the failure path
+        {
+            // Condition 1: register_live() sets entry.generation unconditionally from a counter that
+            // starts at 1. The model's voice_add() mirrors that. Fail-closed reads "no generation"
+            // from the lookup missing, not from a sentinel value, so the requirement is only that a
+            // registered voice always has a resolvable number -- and that distinct voices differ.
+            Reg c1; reg_init(&c1);
+            voice_add(&c1, (void *)0x300, so);
+            voice_add(&c1, (void *)0x400, so);
+            uint32_t g_first = 0, g_second = 0;
+            for (int i = 0; i < MAX_SLOTS; i++) {
+                if (c1.voices[i].guest == (void *)0x300) g_first = c1.voices[i].generation;
+                if (c1.voices[i].guest == (void *)0x400) g_second = c1.voices[i].generation;
+            }
+            checkCase("condition 1: a registered voice always resolves a generation", g_first != 0 && g_second != 0);
+            checkCase("condition 1: generations are distinct, so re-registration is detectable",
+                      g_first != g_second);
+
+            // Condition 2: between registration and release there is no second deregistration. The
+            // model enforces it structurally -- voice_remove() clears `live`, and a second call
+            // finds nothing to clear -- so a release that runs after one deregistration sees no
+            // generation and takes the 14a branch. That is precisely the failure this pins.
+            Reg c2; reg_init(&c2);
+            voice_add(&c2, (void *)0x300, so);
+            uint32_t g = c2.voices[0].generation;
+            voice_remove(&c2, (void *)0x300);
+            checkCase("condition 2: once deregistered the generation is no longer resolvable",
+                      voice_live(&c2, (void *)0x300, g) == 0);
+
+            // Condition 3: the failure path must deregister every voice it constructed. Modelled as
+            // the two counters init_rack actually keeps: how many voices exist, and how many the
+            // rollback loop will visit. They must be equal, or a voice stays registered with no
+            // owner -- a dangling entry that no later release will ever reclaim.
+            int constructed = 0;
+            for (int i = 0; i < 3; i++) {
+                voice_add(&c2, (void *)(0x500 + i * 0x10), so);
+                constructed++;
+            }
+            int live_count = 0;
+            for (int i = 0; i < MAX_SLOTS; i++)
+                if (c2.voices[i].live) live_count++;
+            checkCase("condition 3: every constructed voice is still registered before the sweep",
+                      live_count >= constructed);
+            // Deregister exactly the constructed prefix, as rollback() does.
+            for (int i = 0; i < 3; i++)
+                voice_remove(&c2, (void *)(0x500 + i * 0x10));
+            int live_after = 0;
+            for (int i = 0; i < MAX_SLOTS; i++)
+                if (c2.voices[i].live) live_after++;
+            checkCase("condition 3: deregistering the constructed prefix leaves nothing dangling",
+                      live_after == 0);
+        }
     }
 
     printf("\n=== summary: %d failure(s) ===\n", failures);

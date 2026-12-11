@@ -3196,10 +3196,10 @@ index 067be288..e268210d 100644
 +
  } // namespace ngs
 diff --git a/vita3k/ngs/src/ngs.cpp b/vita3k/ngs/src/ngs.cpp
-index 89e0eeb9..0eaad4d3 100644
+index 89e0eeb9..7f5e16fa 100644
 --- a/vita3k/ngs/src/ngs.cpp
 +++ b/vita3k/ngs/src/ngs.cpp
-@@ -23,12 +23,487 @@
+@@ -23,12 +23,509 @@
  #include <ngs/system.h>
  #include <util/lock_and_find.h>
  
@@ -3562,6 +3562,20 @@ index 89e0eeb9..0eaad4d3 100644
 +    // alone is not enough: a released voice leaves its owner record behind (see below), and once the
 +    // guest reuses that address for a new voice the record names an address that is now somebody
 +    // else. Acting on that match would retire a route that the new voice has just created.
++    //
++    // Why the lookup below is not a guess. Three facts, each checkable here:
++    //
++    //   1. register_live() assigns entry.generation from next_voice_generation, which starts at 1 and
++    //      only increases, so a registered voice always resolves a number and no two voices share one.
++    //   2. Voice::init() calls register_live() as its first statement and unconditionally, and
++    //      init_rack() increments constructed_voices only after new (v) Voice(); v->init(rack);
++    //      returns. A voice the rollback loop visits has therefore been registered.
++    //   3. unregister_live() is the only place that erases live_voices, and each teardown site calls
++    //      it right after this function -- with only comments in between, no branch or early return.
++    //
++    // A throw escaping init() after registration would leave an entry behind, so it is worth naming:
++    // the project installs std::set_terminate, which logs and terminates rather than unwinding, so
++    // that path ends the process instead of continuing with a dangling registration.
 +    uint32_t self_generation = 0;
 +    bool self_generation_known = false;
 +    if (const auto live_it = live_voices.find(k); live_it != live_voices.end()) {
@@ -3569,12 +3583,21 @@ index 89e0eeb9..0eaad4d3 100644
 +        self_generation_known = true;
 +    }
 +
-+    // True only for the voice being released, not for a replacement at the same address. When the
-+    // generation is unknown the voice is not in the registry at all, so there is nothing to compare
-+    // against and the address is all that is left -- that case cannot arise from the call sites,
-+    // which all run before unregister_live().
++    // True only for the voice being released, not for a replacement at the same address.
++    //
++    // The generation is required, not optional. An unknown generation means this voice is not in the
++    // registry, which the call-site invariant forbids: Voice::init() calls register_live(), which
++    // assigns a generation from a counter starting at 1, before the voice can be reached through any
++    // export; init_rack() increments its constructed count only after that; and all three teardown
++    // sites run this function before unregister_live(), with no return or continue in between.
++    //
++    // So rather than falling back to an address comparison -- which is exactly the match this fix
++    // exists to remove -- treat "unknown" as "not this voice". Refusing to act leaves the record in
++    // place, and the read side still refuses it because still_live() compares generations. Nothing
++    // is retired on behalf of a voice we cannot identify, and if the invariant is ever broken the
++    // symptom is a stale record rather than a live route torn down by mistake.
 +    const auto is_this_voice = [&](const Voice *voice, uint32_t generation) {
-+        return voice == self && (!self_generation_known || generation == self_generation);
++        return voice == self && self_generation_known && generation == self_generation;
 +    };
 +
 +    for (auto owners_it = patch_owners.begin(); owners_it != patch_owners.end();) {
@@ -3616,10 +3639,9 @@ index 89e0eeb9..0eaad4d3 100644
 +            }
 +        }
 +
-+        // The source owns the allocation, so its release retires the ticket. A record with no source
-+        // cannot be validated by anyone and is retired too. A released *destination* leaves the
-+        // ticket in place for the reason above.
-+        if (is_source || owner.source == nullptr)
++        // The source owns the allocation, so its release retires the ticket. A released *destination*
++        // leaves the ticket in place for the reason above.
++        if (is_source)
 +            owners_it = patch_owners.erase(owners_it);
 +        else
 +            ++owners_it;
@@ -3688,7 +3710,7 @@ index 89e0eeb9..0eaad4d3 100644
  
  System::System(const Ptr<void> memspace, const uint32_t memspace_size)
      : MempoolObject(memspace, memspace_size)
-@@ -115,14 +590,26 @@ ModuleData::ModuleData()
+@@ -115,14 +612,26 @@ ModuleData::ModuleData()
  }
  
  SceNgsBufferInfo *ModuleData::lock_params(const MemState &mem) {
@@ -3716,7 +3738,7 @@ index 89e0eeb9..0eaad4d3 100644
      last_info.resize(info.size);
      memcpy(last_info.data(), current_data, info.size);
  
-@@ -132,7 +619,7 @@ SceNgsBufferInfo *ModuleData::lock_params(const MemState &mem) {
+@@ -132,7 +641,7 @@ SceNgsBufferInfo *ModuleData::lock_params(const MemState &mem) {
  }
  
  bool ModuleData::unlock_params(const MemState &mem) {
@@ -3725,7 +3747,7 @@ index 89e0eeb9..0eaad4d3 100644
  
      parent->rack->modules[index]->on_param_change(mem, *this);
  
-@@ -152,53 +639,91 @@ void ModuleData::invoke_callback(KernelState &kernel, const MemState &mem, const
+@@ -152,53 +661,91 @@ void ModuleData::invoke_callback(KernelState &kernel, const MemState &mem, const
  
  void Voice::init(Rack *mama) {
      rack = mama;
@@ -3789,14 +3811,14 @@ index 89e0eeb9..0eaad4d3 100644
 +    // -1 is the "allocate one for me" sentinel and has been resolved above; anything still
 +    // negative is a caller error. Checked before subindex indexes, not after.
 +    if (subindex < 0) {
++        return {};
++    }
++
++    if (subindex >= static_cast<int32_t>(ports[index].size())) {
          return {};
      }
  
 -    if (patches[index][subindex] && patches[index][subindex].get(mem)->output_sub_index != -1) {
-+    if (subindex >= static_cast<int32_t>(ports[index].size())) {
-+        return {};
-+    }
-+
 +    if (ports[index][subindex] && ports[index][subindex].get(mem)->output_sub_index != -1) {
          // You just hit an occupied subindex! You won't get to eat, stay in detention.
          return {};
@@ -3831,7 +3853,7 @@ index 89e0eeb9..0eaad4d3 100644
  
      patch->output_sub_index = subindex;
      patch->output_index = index;
-@@ -206,19 +731,55 @@ Ptr<Patch> Voice::patch(const MemState &mem, const int32_t index, int32_t subind
+@@ -206,19 +753,55 @@ Ptr<Patch> Voice::patch(const MemState &mem, const int32_t index, int32_t subind
      patch->dest = dest;
      patch->source = source;
  
@@ -3862,8 +3884,7 @@ index 89e0eeb9..0eaad4d3 100644
 +            LOG_WARN("NGS patch routing left unregistered: ends do not share a system.");
 +        }
 +    }
- 
--    return patches[index][subindex];
++
 +    // Initialize the matrix only for a patch that was just created.
 +    //
 +    // A reused slot may already carry volumes staged through the volume setters while the routing was
@@ -3872,7 +3893,8 @@ index 89e0eeb9..0eaad4d3 100644
 +    // the memset stays for the reused-but-never-configured path only.
 +    if (newly_allocated)
 +        memset(patch->volume_matrix, 0, sizeof(patch->volume_matrix));
-+
+ 
+-    return patches[index][subindex];
 +    return ports[index][subindex];
  }
  
@@ -3893,7 +3915,7 @@ index 89e0eeb9..0eaad4d3 100644
          if (std::ranges::contains(patches_1, patch)) {
              found = true;
              break;
-@@ -234,19 +795,19 @@ bool Voice::remove_patch(const MemState &mem, const Ptr<Patch> patch) {
+@@ -234,19 +817,19 @@ bool Voice::remove_patch(const MemState &mem, const Ptr<Patch> patch) {
  }
  
  ModuleData *Voice::module_storage(const uint32_t index) {
@@ -3917,7 +3939,7 @@ index 89e0eeb9..0eaad4d3 100644
      }
  }
  
-@@ -342,13 +903,157 @@ uint32_t System::get_required_memspace_size(SceNgsSystemInitParams *parameters)
+@@ -342,13 +925,157 @@ uint32_t System::get_required_memspace_size(SceNgsSystemInitParams *parameters)
      return sizeof(System);
  }
  
@@ -4080,7 +4102,7 @@ index 89e0eeb9..0eaad4d3 100644
  }
  
  bool init(State &ngs, MemState &mem) {
-@@ -359,7 +1064,8 @@ bool init(State &ngs, MemState &mem) {
+@@ -359,7 +1086,8 @@ bool init(State &ngs, MemState &mem) {
  
  void deinit(State &ngs, MemState &mem) {
      while (!ngs.systems.empty()) {
@@ -4090,7 +4112,7 @@ index 89e0eeb9..0eaad4d3 100644
      }
  
      Atrac9Module::free_swr_contexts();
-@@ -372,45 +1078,197 @@ bool init_system(State &ngs, const MemState &mem, SceNgsSystemInitParams *parame
+@@ -372,45 +1100,197 @@ bool init_system(State &ngs, const MemState &mem, SceNgsSystemInitParams *parame
      System *sys = memspace.cast<System>().get(mem);
      sys = new (sys) System(memspace, memspace_size);
  
@@ -4300,7 +4322,7 @@ index 89e0eeb9..0eaad4d3 100644
          return false;
      }
  
-@@ -428,56 +1286,145 @@ bool init_rack(State &ngs, const MemState &mem, System *system, SceNgsBufferInfo
+@@ -428,56 +1308,145 @@ bool init_rack(State &ngs, const MemState &mem, System *system, SceNgsBufferInfo
      rack->voices.resize(description->voice_count);
      rack->vdef = description->definition.get(mem);
  
