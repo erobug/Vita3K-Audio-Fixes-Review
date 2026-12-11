@@ -107,8 +107,10 @@ B 组该标志可由日志推导：`drainable=0` 且同行 `feedable=0`、`delay
 | `diff-audit.md` | §三 完整差异审计与冲突说明 |
 | `ab-diff.patch` | A/B 完整 diff（95 行） |
 | `test-procedure.md` | §四 操作步骤 + §五 日志采集 |
+| `../../tools/hardware-ab/analyse-ab-logs.py` | 从日志重算全部结论的脚本 |
 | `recording-template.md` | §七 录音与结果记录模板 |
 | `results-r1.md` | **第一轮实机结果与分析（PCSG01124）** |
+| `logs/A.log`、`logs/B.log` | 两份原始日志（完整会话，可复核） |
 
 ## 七、构建过程中遇到并已解决的问题
 

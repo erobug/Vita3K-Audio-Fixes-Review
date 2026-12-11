@@ -175,3 +175,59 @@ drain 候选 `98f79f4d` 是本地实验提交（`exp-aac-drain`），**从未推
 - 听感结论来自用户，主 Agent 只分析日志。
 - 未测 PCSH00275、PCSG00992。
 - 不能由本轮推出「drain 补丁有害」或「drain 补丁有效」——它根本没有被执行。
+
+## 八、证据与复现
+
+本报告的每条数字都可从原始日志重新算出，不需要采信结论。
+
+### 原始日志
+
+| 文件 | 大小 | SHA-256 |
+|:--|--:|:--|
+| `logs/A.log` | 299,029 B | `58949cc76e9c4da4b6d2caca7908f17c1390e9029b9659fc92ae23bc4f320f86` |
+| `logs/B.log` | 271,143 B | `ea145a8ad7c578e3709845b599725974f118850edf604c04144452d305d72744` |
+
+两份都是完整会话（首行 `config::init_config`，末行 `App session phase: Stopping -> Idle`），未截断。
+已扫描，不含凭据类内容。
+
+### 复现命令
+
+```bash
+python tools/hardware-ab/analyse-ab-logs.py docs/hardware-ab/logs/A.log docs/hardware-ab/logs/B.log
+```
+
+脚本输出：构建标识、`AAC stream` 配置、五个字段的取值分布、逐段会话表、
+断流判定、采样完整性提示，以及 A/B 逐段对比。
+
+### 脚本自行打印的关键判据
+
+```
+A: build 0.2.1 4615-cd268128-erobug/ab-base
+   produced==frames==fits on every call   True
+   calls with delay > 0                   0
+   calls with drainable == 1              0
+   sessions judged stalled (max gap > 2 s)   0
+   sampling_caveat  no - every session was logged call by call
+
+B: build 0.2.1 4616-c5f26ffb-erobug/ab-cand
+   produced==frames==fits on every call   True
+   calls with delay > 0                   0
+   calls with drainable == 1              0
+   sessions judged stalled (max gap > 2 s)   0
+   sampling_caveat  no - every session was logged call by call
+
+sessions identical in calls and samples: 9
+```
+
+`sampling_caveat` 为 `no` 很关键：诊断日志在每段会话的前 1000 次调用逐条输出，
+之后只按每 32 个 progress 采样一次。本轮最长会话只有 170 次调用，
+**所有调用都被逐条记录**，所以统计的是全集而不是抽样。
+
+`sessions identical in calls and samples: 9` 即第 3–11 段完全一致 —— 与听感结论对应。
+
+### 一个容易搞错的地方
+
+不能按 `stream=` 指针分组。解码器在每句对白之间被释放，地址会被复用，
+按指针分组会把不同解码器合并，`progress` 看起来还会倒退。
+脚本按「指针变化 或 progress 重置」切分会话，这才是新解码器的真实分界。
+本报告所有逐段数据都基于这个切分。
