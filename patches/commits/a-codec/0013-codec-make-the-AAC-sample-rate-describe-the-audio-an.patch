@@ -1,7 +1,7 @@
 From 0de85c93ccdf4076988fa89be609fc9df021703e Mon Sep 17 00:00:00 2001
 From: erobug <erobug@users.noreply.github.com>
 Date: Fri, 11 Dec 2026 18:57:56 +0800
-Subject: [PATCH 13/13] codec: make the AAC sample rate describe the audio, and
+Subject: [PATCH 13/14] codec: make the AAC sample rate describe the audio, and
  close two loss paths
 
 Three findings from the review of the R32 head.

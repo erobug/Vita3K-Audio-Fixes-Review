@@ -1,7 +1,7 @@
 From 62267fea824ce1ed78888e7ab8f24dc30ea8312a Mon Sep 17 00:00:00 2001
 From: erobug <erobug@users.noreply.github.com>
 Date: Fri, 11 Dec 2026 14:16:20 +0800
-Subject: [PATCH 11/13] codec: refuse an unopened AAC codec, and gate MP3
+Subject: [PATCH 11/14] codec: refuse an unopened AAC codec, and gate MP3
  packets by channel count
 
 Three findings from the R32 review of the A line.

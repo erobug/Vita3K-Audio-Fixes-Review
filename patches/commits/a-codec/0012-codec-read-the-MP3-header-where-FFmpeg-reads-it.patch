@@ -1,7 +1,7 @@
 From 7c90a40c0cf4d6c6129d82300370d74fc6d9ce04 Mon Sep 17 00:00:00 2001
 From: erobug <erobug@users.noreply.github.com>
 Date: Fri, 11 Dec 2026 18:30:40 +0800
-Subject: [PATCH 12/13] codec: read the MP3 header where FFmpeg reads it
+Subject: [PATCH 12/14] codec: read the MP3 header where FFmpeg reads it
 
 FFmpeg's MP3 decoder skips leading zero bytes before the frame header. The two validators added
 last round started at data[0], so a single 0x00 placed in front of a valid stereo frame made both
