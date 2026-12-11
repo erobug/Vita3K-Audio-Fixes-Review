@@ -85,17 +85,27 @@ Tests
 
 Hardware
 --------
-  NOT TESTED this round.
+  TESTED. Two packages, both passed by the user.
 
-    C42   Vita3K_R37_C_FIXES       PASS   historical, does not carry over to C43 or C44
+    R38 C only   Vita3K_R38_C_07543B9C   4594-07543b9c   PASS
+      PCSG00992 plays NGS audio correctly with C alone. It does not need PR A.
+      PCSG01124 is still half speed, which is expected: that one needs A.
+
+    R38 A+C      Vita3K_R38_AC_BE23005E  4610-be23005e   PASS
+      both titles normal; the merge did not regress anything.
+
+    C42   Vita3K_R37_C_FIXES       PASS   historical, not carried over
     A+C42 Vita3K_R37_AC_0A95306A   PASS   historical, same caveat
-    C43                            not run
-    C44                            not run
 
-  C43 and C44 only change how a released voice decides which patch-owner record is its own. Normal
-  playback never reaches that comparison; only a release does. That is why a regression is not
-  expected, and it is also why the absence of a hardware run cannot be waved through -- the claim
-  is "expected", not "observed".
+  A fact correction came out of this round. Earlier records said "C alone leaves voice at half
+  speed" as if it held for both titles. It only ever held for PCSG01124, whose voice goes through
+  AAC. PCSG00992 decodes ATRAC9 inside NGS and never touches AAC, so C alone is enough for it.
+  That is also why the two PRs cannot be merged into one: each has its own exclusive beneficiary.
+
+  What this hardware run can claim: the normal playback path is not broken. C43/C44 only change how
+  a release decides which patch-owner record belongs to a voice; ordinary playback never reaches
+  that comparison. Correctness of the new rule under the invariant being broken rests on the model
+  tests and code reading, not on this run.
 
 Upstream
 --------

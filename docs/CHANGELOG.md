@@ -56,7 +56,7 @@ const auto is_this_voice = [&](const Voice *voice, uint32_t generation) {
 第 13 节专门构造了这个场景：释放目的端 → 在同一地址新建替换者 → 用替换者的 generation
 做扫描。断言包含「纯地址扫描会错误地清掉刚激活的槽位」和「generation 感知的扫描不会」。
 
-### 追加：C44 把 fallback 去掉（`b83ff5ab`，本地未推）
+### 追加：C44 把 fallback 去掉（`07543b9c`，本地未推）
 
 C43 还有一个不干净的地方：generation 读不到时退回按地址比较。而「按地址比较」正是 C43 要消灭的
 匹配错误，保留它等于给不变量留一个后门。用户指出这一点后，改成 fail-closed：读不到 generation
@@ -78,7 +78,15 @@ C43 还有一个不干净的地方：generation 读不到时退回按地址比�
 留着是误导性死代码。
 
 验证：`CHK_EXIT=0`、`clang-format` 干净、`patch_lifecycle_test` 84 条断言全过、全量干净重建
-`BUILD_EXIT=0`（`4594-b83ff5ab-erobug/pr-c-ngs`）。**实机未测。**
+`BUILD_EXIT=0`（C 单独 `4594-07543b9c-erobug/pr-c-ngs`；A+C 合并 `4610-be23005e-erobug/r38ac`）。
+
+**实机：两个包都跑了，均通过。** C 单独包（`Vita3K_R38_C_07543B9C`）验证了 `PCSG00992` 音频
+正常，A+C 包（`Vita3K_R38_AC_BE23005E`）验证合并线未退化。`PCSG01124` 在 C 单独下**仍半速**，
+符合预期 —— 它需要 PR A。
+
+这轮实测还带来一个此前记录不准确的事实修正：**`PCSG00992` 只需要 C，不需要 A**。此前把
+「C 单独时语音半速」写成对所有目标游戏成立，实际只属于 `PCSG01124`。`PCSG00992` 的语音在
+NGS 内部解 ATRAC9，不经过 AAC。
 
 ### 顺带：三条音频路径的实测
 
