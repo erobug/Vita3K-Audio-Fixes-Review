@@ -4,7 +4,7 @@ Standalone checks for behaviour that cannot be reached from a running game. Eigh
 that assert, and three probes. No dependency on the emulator build (only `ffmpeg_probe.c` and
 `mp3_frame_size_test.cpp` link FFmpeg).
 
-**478 assertions in total, all passing as of the R34 round** across 18 suites. Every suite
+**508 assertions in total, all passing as of the R37 round** across 18 suites. Every suite
 has a `run-*.bat`. The count grew in R30 because the R30 review found that the suites added
 in earlier rounds did not actually cover the behaviours those rounds had changed:
 
@@ -48,7 +48,7 @@ silently lost the line for whichever suites finished first); exit codes now go t
 |---|---|---|
 | `lifecycle_test.cpp` | R5 liveness registry: stamps, reuse, system gate, rack release, zero-length release | 14 |
 | `lifecycle_order_test.cpp` | R6 lock order: no guest access before the gate, reuse after address recycling | 17 |
-| `patch_lifecycle_test.cpp` | R8/R9 patch gate: both ends validated under the lock, re-read after waiting, miss means destroyed, cross-system refused | 26 |
+| `patch_lifecycle_test.cpp` | R8/R9 patch gate: both ends validated under the lock, re-read after waiting, miss means destroyed, cross-system refused; R37 adds the full staged-volume lifecycle and the wrap guard | 56 |
 | `ffmpeg_probe.c` | The bundled FFmpeg's MP3 output format (planar? bytes per sample?). A probe, not a test: it prints what it finds and asserts nothing | -- |
 | `mp3_frame_size_test.cpp` | Real MPEG-1/2/2.5 bitstreams: frame sizes and budget fit. R31 adds the header-to-sample-count mapping applied to real header bytes, and a measured mismatch: a mono MPEG-1 stream decoded under an MPEG-2 declaration yields 1152 samples against a 1152-byte budget. R32 adds the channel mode from real headers, and measures both halves of the AAC finding: at 192 kHz avcodec_open2() fails while a mono swresample context still initialises. R33 adds a real 48 kHz to 24 kHz conversion: 2048 samples become 1024, both 42.7 ms, where pass-through would be 85.3 ms | 56 |
 | `envelope_release_test.cpp` | Release ramp: start gain, completion, and silence for the rest of the block; release durations across the whole `uint32` range, and a duration change mid-ramp | 41 |
@@ -144,7 +144,7 @@ for MPEG-1, MPEG-2 and MPEG-2.5 and runs it through the real decoder, which repo
 
 ---
 
-## `patch_lifecycle_test.cpp` — Patch 两端与所有权（26 项）
+## `patch_lifecycle_test.cpp` — Patch 两端与所有权（56 项）
 
 Covers the patch exports, which had a longer history of mistakes than the voice path:
 

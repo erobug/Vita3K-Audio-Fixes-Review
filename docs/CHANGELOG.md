@@ -8,55 +8,6 @@
 
 ## R37 —— 修掉 CodeRabbit 反证的两处缺陷
 
-## R37 补正 —— 生产修复没进补丁，以及测试自身的 UB
-
-R37 第一次提交（`f919996`）里，我只改了 README / CHANGELOG / current-task / 测试文件。
-生产代码的修复留在了主仓工作树里，**没有导出到 `patches/`**。复核当面指出，这是实际失误，不是表述问题。
-
-复现（修订前）：
-
-```
-$ grep -n "static_cast<int64_t>(description->patches_per_output)" patches/fix-ngs-state-dsp.patch
-3921:+        static_cast<int64_t>(description->patches_per_output) * static_cast<int64_t>(output_count)
-$ grep -n "owner != nullptr && source != nullptr" patches/fix-ngs-state-dsp.patch
-3349:+    return owner != nullptr && source != nullptr && dest != nullptr;
-```
-
-也就是说 `patches/commits/c-ngs/` 只有 0001–0041，合并补丁仍是旧实现，而文档已经宣称"修完了"。
-这正是「文档说修了、交付物没修」的偏差，比代码写错更难被发现，因为所有测试都在新代码上跑。
-
-**补正内容：**
-
-1. 主仓 `pr-c-ngs` 提交 C42 = `1ded0f91`（此前只存在于工作树）
-2. 导出 `patches/commits/c-ngs/0042-*.patch`，C 线 41 → **42** 个提交
-3. 重新生成 `patches/fix-ngs-state-dsp.patch`：23 文件 / 4894 行，旧代码已消失
-4. 干净基线 `f58ed333` 独立工作树里逐条累积应用 **42/42 成功**
-5. 应用结果与 `pr-c-ngs` 覆盖的 23 个文件 **`cmp` 逐字节一致**
-6. `README.md` badge 与当前状态段同步（R36 → R37，C41 → 42，runtime R35 → R37）
-
-**测试第 12 节自身的未定义行为**（复核第二部分）：
-
-原写法 `(int64_t)a * (int64_t)b * sizeof_patch` 本身就是有符号溢出，属 C++ UB —— 用 UB 去证明
-另一个 UB 是错的。改为 `uint64_t` 模 2^64 运算显式复现旧行为，并断言结果确为 `3201557528`；
-同时抽出 `patch_term_refuses()` 助手模型化生产判定，断言从"整数除法恒等式"改为真正验证
-最大合法值接受 / 超一单位拒绝 / 大但可表示因子接受 / 边界可表示。
-
-第一版用 `unsigned __int128` 求精确乘积，MSVC 直接 `error C4235` 拒绝该扩展；改用除法判定
-（`patches_per_output > UINT64_MAX / sizeof_patch / output_count`），全程不求值溢出表达式。
-
-**测试第 10 节补强**（复核第三部分）：原先只验证 `SourceOnly` 通过，没写 volume、没重路由。
-现在完整跑 8 步序列：A→B 建立 → 解除路由（`output_sub_index = -1`）→ 对未路由 patch 暂存
-volume → 释放 B → 再次读写 → A 重路由到 C → 断言 C 收到的是暂存值 0.5 而非默认 1.0 →
-需要 destination 的操作仍被拒绝。反例组同步更新，证明旧规则在该序列下确实丢失暂存值。
-
-**遗留：**
-
-- 仍是**独立模型**，不链接 `ngs.cpp`，证明逻辑而非生产调用
-- 未推 PR：远端 #4576 仍停在 C41 `d8efc044`
-
----
-
-
 R36 我把 9 条 inline thread 全部标成 resolved 并逐条回复。CodeRabbit 对其中 3 条不认可，
 并且给出了具体反证。这一轮承认并修掉其中两处**真缺陷**。
 
@@ -120,6 +71,124 @@ patch_bytes_exact *= sizeof(ngs::Patch);
 
 - **没有推 PR。** 本轮授权是"都修"，不含推送。
 - AAC 半速那条（`l-xM7C09UM`）维持原判断，thread **故意留着不 resolve**。
+
+---
+
+## R37 补正 —— 生产修复没进补丁，以及测试自身的 UB
+
+R37 第一次提交（`f919996`）里，我只改了 README / CHANGELOG / current-task / 测试文件。
+生产代码的修复留在了主仓工作树里，**没有导出到 `patches/`**。复核当面指出，这是实际失误，不是表述问题。
+
+复现（修订前）：
+
+```
+$ grep -n "static_cast<int64_t>(description->patches_per_output)" patches/fix-ngs-state-dsp.patch
+3921:+        static_cast<int64_t>(description->patches_per_output) * static_cast<int64_t>(output_count)
+$ grep -n "owner != nullptr && source != nullptr" patches/fix-ngs-state-dsp.patch
+3349:+    return owner != nullptr && source != nullptr && dest != nullptr;
+```
+
+也就是说 `patches/commits/c-ngs/` 只有 0001–0041，合并补丁仍是旧实现，而文档已经宣称"修完了"。
+这正是「文档说修了、交付物没修」的偏差，比代码写错更难被发现，因为所有测试都在新代码上跑。
+
+**补正内容：**
+
+1. 主仓 `pr-c-ngs` 提交 C42 = `1ded0f91`（此前只存在于工作树）
+2. 导出 `patches/commits/c-ngs/0042-*.patch`，C 线 41 → **42** 个提交
+3. 重新生成 `patches/fix-ngs-state-dsp.patch`：23 文件 / 4894 行，旧代码已消失
+4. 干净基线 `f58ed333` 独立工作树里逐条累积应用 **42/42 成功**
+5. 应用结果与 `pr-c-ngs` 覆盖的 23 个文件 **`cmp` 逐字节一致**
+6. `README.md` badge 与当前状态段同步（R36 → R37，C41 → 42，runtime R35 → R37）
+
+**测试第 12 节自身的未定义行为**（复核第二部分）：
+
+原写法 `(int64_t)a * (int64_t)b * sizeof_patch` 本身就是有符号溢出，属 C++ UB —— 用 UB 去证明
+另一个 UB 是错的。改为 `uint64_t` 模 2^64 运算显式复现旧行为，并断言结果确为 `3201557528`；
+同时抽出 `patch_term_refuses()` 助手模型化生产判定，断言从"整数除法恒等式"改为真正验证
+最大合法值接受 / 超一单位拒绝 / 大但可表示因子接受 / 边界可表示。
+
+第一版用 `unsigned __int128` 求精确乘积，MSVC 直接 `error C4235` 拒绝该扩展；改用除法判定
+（`patches_per_output > UINT64_MAX / sizeof_patch / output_count`），全程不求值溢出表达式。
+
+**测试第 10 节补强**（复核第三部分）：原先只验证 `SourceOnly` 通过，没写 volume、没重路由。
+现在完整跑 8 步序列：A→B 建立 → 解除路由（`output_sub_index = -1`）→ 对未路由 patch 暂存
+volume → 释放 B → 再次读写 → A 重路由到 C → 断言 C 收到的是暂存值 0.5 而非默认 1.0 →
+需要 destination 的操作仍被拒绝。反例组同步更新，证明旧规则在该序列下确实丢失暂存值。
+
+**遗留：**
+
+- 仍是**独立模型**，不链接 `ngs.cpp`，证明逻辑而非生产调用
+- 未推 PR：远端 #4576 仍停在 C41 `d8efc044`
+
+---
+
+---
+
+## R37 复核响应 —— 状态区分、构建可审计、统计重算
+
+### 五种状态分开记录
+
+复核指出我把「改了工作树」和「已进交付物」混着写。现在这些状态一律分开陈述，
+完整表格在 [`docs/build-summary-r37.md`](build-summary-r37.md)：
+
+| 状态 | 本轮实际 |
+|---|---|
+| 本地工作树已修改 | 是，随后已提交 |
+| 已纳入预审补丁 | **是**，C42 + 合并补丁重新生成，42/42 校验通过 |
+| 已构建 | **是**，从干净树全量重建，`BUILD_EXIT=0` |
+| 已实机验证 | **是**，C 包与 A+C 包各一轮，用户报告通过 |
+| 已推送上游 | **否**，远端 #4576 仍停在 C41 |
+
+### 复核第五部分：构建记录不可审计（已修）
+
+复核指出：R37 记录的版本串是 `4591-d8efc044`，却声称构建时包含未提交的工作树修改。
+这个矛盾成立且重要 —— `cmake/version.cmake` 用 `git rev-parse HEAD` 取版本，
+工作树改动**不进版本串**，所以那条记录既不能证明构建了什么，也无法让他人复现。
+
+修正：
+
+- 两处修复提交为 C42 `1ded0f91`，`pr-c-ngs` 从 R33 的 `d8efc044` 前移到它
+- 从**干净工作树**（`git status --short` 为空，日志第 7 行）全量重建
+- 版本串变为 `Vita3K v0.2.1 4592-1ded0f91-erobug/pr-c-ngs`
+- 完整命令、`BUILD_EXIT=0`、对象清理、测试与格式检查结果写入
+  [`docs/build-summary-r37.md`](build-summary-r37.md)
+
+### 复核第四部分：文档统计全部重算（已修）
+
+**不再手工猜测数字**，全部以实测为准：
+
+| 项 | 旧值 | 实测值 |
+|---|---|---|
+| 全套断言数 | 494（更早写 478） | **508** |
+| `patch_lifecycle_test` 断言 | 40 | **56** |
+| A 线改动 | +888 / −50 | **+1175 / −52** |
+| C 线改动 | +3364 / −228 | **+3663 / −229** |
+| C 线提交数 | 41 | **42** |
+| 当前轮次 | R36 | **R37** |
+
+`tests/README.md` 的 478 / 26 项两处、README 的 PR 统计表、badge 全部同步。
+badge 里「A 单独构建未完成」的暗示也去掉了 —— R36 已有 A 独立构建记录。
+
+### 复核第四部分：R34 的推断句（已撤回）
+
+`docs/current-task.md` 里仍留着这句：
+
+> 实机语音正常 ⇒ guest 没有按声明的 24 kHz 播放这些样本
+
+这是从一条实机观察推出的结论，证据不足，此前已在 CHANGELOG 更正但正文没改。
+现在替换为：
+
+> 当前 pass-through 配置有实机正常播放证据，但这不足以判断 guest 是否使用
+> `DecoderQuery::SAMPLE_RATE`。相关 Major 仍然未决，需要进一步研究播放链。
+
+并补一句：保持直通是因为它是唯一有实机正常播放证据的配置，**不是**因为它被证明正确。
+
+### 复核第六部分：AAC 采样率 Major 保持未决
+
+不为了清空审查列表而关闭。#4576 的 `l-xM7CFLQR` / `l-xM7CFLQX` 保持 unresolved。
+已知事实与未知边界见 build-summary 第五节。
+
+---
 
 ---
 

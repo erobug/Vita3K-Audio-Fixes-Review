@@ -2,8 +2,8 @@
 
 [![upstream](https://img.shields.io/badge/upstream-f58ed333-blue)]()
 [![pr](https://img.shields.io/badge/PR%20%234577%20%2F%20%234576-pushed%20A15%20%2B%20C41-brightgreen)]()
-[![build](https://img.shields.io/badge/build-BUILD%3D0%20(3%2F3%20states)-brightgreen)]()
-[![runtime](https://img.shields.io/badge/runtime-R37%20C%20verified%20%2F%20A%2BC%20built%20not%20yet%20tested-orange)]()
+[![build](https://img.shields.io/badge/build-BUILD%3D0%20(A%20%2B%20C%20%2B%20A%2BC)-brightgreen)]()
+[![runtime](https://img.shields.io/badge/runtime-R37%20C%20%2B%20A%2BC%20verified%20in--game-brightgreen)]()
 
 本仓库是向 [Vita3K](https://github.com/Vita3K/Vita3K) 提交两个独立 PR 的**预审阅分支**。
 
@@ -17,8 +17,11 @@
 
 | PR | 主题 | 文件 | 改动 | 解决 |
 |---|---|---|---|---|
-| **A** | Codec 输出容量与帧长 | 6 | +888 / −50 | 语音半速、卡顿、句尾截断 |
-| **C** | NGS 状态生命周期 + DSP | 23 | +3364 / −228 | NGS 启动崩溃、DSP 模块空实现 |
+| **A** | Codec 输出容量与帧长 | 6 | +1175 / −52 | 语音半速、卡顿、句尾截断 |
+| **C** | NGS 状态生命周期 + DSP | 23 | +3663 / −229 | NGS 启动崩溃、DSP 模块空实现 |
+
+统计口径：`git diff --shortstat f58ed333 <head>`。A 线 head `c501be38`（15 提交），
+C 线 head `1ded0f91`（42 提交）。
 
 两者**文件零交集、符号零互引**，可独立 apply、独立编译、独立审阅。
 
@@ -61,16 +64,23 @@
 - **每轮都要有实机验证的二进制**，用干净全量构建（不是增量），两个配置分别构建、分别交付。
 - **实机结论只写进本仓库**（README / CHANGELOG / build-logs），不提前写进 PR 描述。
 
-当前所处位置：**预审阶段，R37**。A 15 个提交、C 42 个提交（C42 已在本地分支，**尚未推送**），
-三个构建都通过：
-- A 独立：`4565-c501be38`，`BUILD_EXIT=0`
-- C 独立：`4591-d8efc044`（R33）与含 R37 两处修复的 `pr-c-ngs`，`BUILD_EXIT=0`
-- A+C：`4614-d72cfe01`（R34）、`4608-0a95306a`（R37 两处修复 + A 线 codec），`BUILD_EXIT=0`
+当前所处位置：**预审阶段，R37**。A 15 个提交、C 42 个提交（C42 在本地分支，**尚未推送**）；
+远端 #4576 仍停在 C41 `d8efc044`。
 
-构建通过与实机通过是两件事：
-- **已实机验证：** R37 C 修复包（`Vita3K_R37_C_FIXES`）——用户实测通过
-- **构建通过、尚未实测：** R37 A+C 包（`Vita3K_R37_AC_0A95306A`）
-- **只有构建证据：** A 独立包
+三个状态分别构建，全部 `BUILD_EXIT=0`：
+
+| 构建 | 源码树 | 版本串 | 实机 |
+|---|---|---|---|
+| A 独立 | `c501be38` | `4565-c501be38` | 未测 |
+| C 独立 | `1ded0f91`，**工作树干净** | `4592-1ded0f91` | **通过** |
+| A+C | `0a95306a`（含 C42） | `4608-0a95306a` | **通过** |
+
+构建通过与实机通过是两件事：A 独立包只有构建证据，C 与 A+C 各有一轮实机通过。
+逐项证据见 [`docs/build-summary-r37.md`](docs/build-summary-r37.md)。
+
+C 线这一次是**从已提交的干净树**全量重建的。此前记录的版本串 `4591-d8efc044` 与
+"构建时含未提交工作树修改"互相矛盾 —— 版本串由 `git rev-parse HEAD` 生成，工作树改动
+不进版本串，所以那样的记录无法复现。现在 `4592-1ded0f91` 与源码一一对应。
 
 R27 修完了复审的三条（`init_rack` 的 `voice_count` 上界、文档旧口径、空的阈值断言），
 另自己发现两处它没提的：测试的 `sizeof` 常量全错（因此那些断言是自洽而非生产验证），
@@ -297,7 +307,7 @@ R27 两组（C 单独 `4581` / A+C `4593`）见 [`docs/build-logs/R27_build_summ
 | **FFmpeg MP3 输出格式** | ✅ **实测 s16p**（`tests/ffmpeg_probe.c`）|
 | **MP3 容量边界** | ✅ 三版本算式边界已测（逻辑测试，非样本解码）|
 | **ClearContext 专项** | ✅ **逻辑已测**（`tests/decoder_lock_drain_test.cpp`）—— 锁的递归性、`flush()` 失败向上传播、PartlyDecode 同锁互斥；⚠️ 仍无游戏内触发路径，实机不会走到 |
-| **MP3 MPEG-1/2/2.5 真实码流** | ✅ **17 项通过**（`tests/mp3_frame_size_test.cpp`）—— 真实解码器确认 1152/576/576；音频内容为静音 |
+| **MP3 MPEG-1/2/2.5 真实码流** | ✅ **56 项通过**（`tests/mp3_frame_size_test.cpp`）—— 真实解码器确认 1152/576/576；音频内容为静音 |
 | **NGS DSP 复用边界** | ✅ **已测**（`tests/module_pass_test.cpp`）—— biquad 历史仅在进入 ACTIVE 时清零；wet=0 仍保干声且延时线继续推进；`Comb::init` 把 damp 夹在 0.95 |
 | **阻尼上限 0.95 的依据** | ✅ **已实测量化**（`probe_pole_corner.c` / `probe_tail_energy.c`）—— 「略小于 1」的转折频率是 0 Hz，等于只通过直流；0.95 是 392 Hz |
 | DSP 与硬件一致性 | ⚠️ 未验证（近似实现，无真实硬件可比对）|
@@ -367,20 +377,20 @@ R19 日志 `_log_c2.txt` 是 181,628 行。A+C 那一行同样没有留存日志
 │   ├── ffmpeg_probe.c                 探测程序，不产生断言（--）
 │   ├── decoder_lock_drain_test.cpp    解码器锁与排空（24 项）
 │   ├── envelope_lifecycle_test.cpp    索引钳制与生命周期（14 项）
-│   ├── envelope_release_test.cpp      Envelope release 行为（12 项）
+│   ├── envelope_release_test.cpp      Envelope release 行为（41 项）
 │   ├── envelope_replay_test.cpp       重播后 release 状态（9 项）
-│   ├── envelope_segment_test.c        包络分段推进（12 项）
+│   ├── envelope_segment_test.c        包络分段推进（32 项）
 │   ├── lifecycle_order_test.cpp       锁前窗口顺序（17 项）
 │   ├── lifecycle_test.cpp             生命周期竞态（14 项）
-│   ├── module_pass_test.c             DSP 模块边界（16 项）
-│   ├── mp3_frame_size_test.cpp        MP3 三版本真实码流（17 项）
-│   ├── patch_lifecycle_test.cpp       Patch 两端与所有权（26 项）
+│   ├── module_pass_test.c             DSP 模块边界（20 项）
+│   ├── mp3_frame_size_test.cpp        MP3 三版本真实码流（56 项）
+│   ├── patch_lifecycle_test.cpp       Patch 两端与所有权（56 项）
 │   ├── probe_pole_corner.c            实测各阻尼系数的低通转折（探测，无断言）
 │   ├── probe_tail_energy.c            实测各阻尼上限的尾音能量（探测，无断言）
 │   ├── rack_addressing_test.cpp       Rack 基址对齐与 Voice 键（11 项）
 │   ├── rack_release_wait_test.cpp     RackRelease 等待交错（12 项）
-│   ├── scheduler_release_test.c       scheduler 层 release 归属（24 项）
-│   └── run-*.bat                      每个测试一个 runner（共 16 个）
+│   ├── scheduler_release_test.c       scheduler 层 release 归属（51 项）
+│   └── run-*.bat                      每个测试一个 runner（19 个，其中 1 个是负向对照）
 └── .gitattributes                 固定 LF，使补丁哈希在任何检出下一致
 ```
 
