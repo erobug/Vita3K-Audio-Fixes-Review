@@ -1,7 +1,7 @@
 # Vita3K NGS / AAC 音频修复 —— PR 预审阅分支
 
 [![upstream](https://img.shields.io/badge/upstream-f58ed333-blue)]()
-[![pr](https://img.shields.io/badge/PR%20%234577%20%2F%20%234576-pushed%20A15%20%2B%20C41-brightgreen)]()
+[![pr](https://img.shields.io/badge/PR%20%234577%20%2F%20%234576-pushed%20A15%20%2B%20C42-brightgreen)]()
 [![build](https://img.shields.io/badge/build-BUILD%3D0%20(A%20%2B%20C%20%2B%20A%2BC)-brightgreen)]()
 [![runtime](https://img.shields.io/badge/runtime-R37%20C%20%2B%20A%2BC%20verified%20in--game-brightgreen)]()
 
@@ -64,8 +64,8 @@ C 线 head `1ded0f91`（42 提交）。
 - **每轮都要有实机验证的二进制**，用干净全量构建（不是增量），两个配置分别构建、分别交付。
 - **实机结论只写进本仓库**（README / CHANGELOG / build-logs），不提前写进 PR 描述。
 
-当前所处位置：**预审阶段，R37**。A 15 个提交、C 42 个提交（C42 在本地分支，**尚未推送**）；
-远端 #4576 仍停在 C41 `d8efc044`。
+当前所处位置：**预审阶段，R37**。A 15 个提交、C 42 个提交，**两者均已推送上游**
+（#4577 = A15 `c501be38`，#4576 = C42 `1ded0f91`）。
 
 三个状态分别构建，全部 `BUILD_EXIT=0`：
 
@@ -100,10 +100,12 @@ R32 修了 CodeRabbit 在 R31 之后提的四条（A 线 1 Major + 2 Minor，C �
 A11 `62267fea` → #4577，C40 `afee8bab` → #4576。
 
 **已推送（2026-12-11 21:0x 本地）：** A15 `c501be38` → #4577，C41 `d8efc044` → #4576。
+
+**已推送（2026-12-11 23:3x 本地）：** C42 `1ded0f91` → #4576（`d8efc044..1ded0f91`）。
+C42 修掉 CodeRabbit 反证的两处缺陷（`patch_bytes` 有符号溢出、PatchOwner 生命周期）。
 两个 PR 仍为 open；`unstable` 是首次贡献者的 CI 需要维护者批准运行，不是合并冲突。
 
-**R37（未推送）：** C42 `1ded0f91` 修掉 CodeRabbit 反证的两处缺陷（`patch_bytes` 有符号溢出、
-PatchOwner 生命周期），已在 `pr-c-ngs` 本地分支与预审仓库补丁中，**远端 PR 仍停在 C41**。
+**当前上游状态：A15 + C42。** 见下方「R37 最新验证状态」。
 
 ## 快速开始
 
@@ -119,7 +121,7 @@ cd vita3k && git checkout f58ed333
 git checkout -b pr-a-aac f58ed333
 git am ../patches/commits/a-codec/*.patch
 
-# 应用 PR C（41 个提交，另起分支，同样基于 f58ed333）
+# 应用 PR C（42 个提交，另起分支，同样基于 f58ed333）
 git checkout -b pr-c-ngs f58ed333
 git am ../patches/commits/c-ngs/*.patch
 ```
@@ -131,7 +133,7 @@ git am ../patches/commits/c-ngs/*.patch
 | 文件 | 大小 | SHA-256 |
 |---|---|---|
 | `patches/fix-a-aac.patch` | 82,723 B | `6CE40D7E55FB1469ECE61D5B1B6E312A8295AB684BB44557DC883A68F004F141` |
-| `patches/fix-ngs-state-dsp.patch` | 245,504 B | `7140080C91C5401DF24D613563694F509C7D10FA59F3D6BA4C3B3AF55A3E7BFF` |
+| `patches/fix-ngs-state-dsp.patch` | 249,838 B | `A7671002292C0B1D375C61C68F1F48A4578D15717C1821F3579D170B429DCF5A` |
 
 补丁用 `eol=lf` 固定换行（见 `.gitattributes`），因此这些哈希在任何检出下都一致。
 
@@ -154,7 +156,26 @@ PR A 单独   → 无法运行                 ← 上游已崩溃（测试依�
 | **PR C 单独** | ✅ | ✅ 正常启动，语音半速（R19 exe `AEFEE434`）|
 | **PR A + C** | ✅ | ✅ **语音、BGM、音效全部正常**（R19 `9D820F59`；**R21 `78349ACD` 复测仍正常**）|
 
-**目前实机验证到的最新版本是 A+C `4614-d72cfe01`**（2026-12-11 实机通过；此前的 `4612-ed130dc0` 同样通过；
+### R37 最新验证状态
+
+| 包 | 版本串 | 构建 | 实机 |
+|---|---|---|---|
+| **C 独立（最新）** | `4592-1ded0f91` | ✅ `BUILD_EXIT=0` | ✅ **通过** |
+| **A+C（最新）** | `4608-0a95306a` | ✅ `BUILD_EXIT=0` | ✅ **通过** |
+| A 独立 | `4565-c501be38` | ✅ `BUILD_EXIT=0` | ⚠️ **无实机记录** |
+
+- 两个通过的包分别对应目标游戏 `PCSG00992`（NGS 音频）与 `PCSG01124`（语音卡顿）。
+- **A 独立包只有构建记录，没有实机验证。** A 与 C 文件零交集、符号零互引，但
+  **A 单独无法运行目标游戏**（上游在 A 之前就崩溃），所以 A 的构建成功不能推出可玩性。
+- 构建成功 ≠ 实机通过。上表分列，不合并表述。
+- 逐项证据（构建命令、`BUILD_EXIT`、508 条断言、`clang-format`、整树相等证明）
+  见 [`docs/build-summary-r37.md`](docs/build-summary-r37.md)。
+
+### 历史实机记录（保留，不代表当前最新）
+
+以下为 R37 之前的记录，按时间倒序保留，**不作为 R37 的验证依据**：
+
+**A+C `4614-d72cfe01`**（2026-12-11 实机通过；此前的 `4612-ed130dc0` 同样通过；
 此前的 R31 A+C `4601-80623185`、R26 联合包 `F35B1074`、C 单独包 `B112385A` 也均通过）：`PCSG01124` 与
 `PCSG00992` 两个目标游戏均运行正常。此前 R19（PR #4576 第二轮复审 13 条修复后）做过 C 单独 10 分钟、
 A+C 15 分钟高频触发音效无掉音；R17 的对应结果是 C 单独 `CF38D3F1`、A+C `1149E7FE`。
@@ -368,7 +389,7 @@ R19 日志 `_log_c2.txt` 是 181,628 行。A+C 那一行同样没有留存日志
 │   └── build-logs/                全量构建摘要（R17 … R34，含日志指纹与复算命令）
 ├── patches/
 │   ├── fix-a-aac.patch            PR A 合并补丁（82,723 B）
-│   ├── fix-ngs-state-dsp.patch    PR C 合并补丁（245,504 B）
+│   ├── fix-ngs-state-dsp.patch    PR C 合并补丁（249,838 B）
 │   ├── fix-ngs-state-dsp.patch    PR C 合并补丁（222.5 KB）
 │   └── commits/                   分提交补丁（56 个：A 15 + C 41，供 git am）
 ├── tests/                         专项测试源码与运行脚本
