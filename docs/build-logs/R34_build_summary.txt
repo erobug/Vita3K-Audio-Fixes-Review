@@ -9,9 +9,9 @@ This round was a test-cycle round, so only the combined tree was built.
                             log R34ac_build.log, BUILD_EXIT=0
                             A and C code both compile inside it
 
-  PR A alone     NOT BUILT this round. Its commits are aa640f8e (top of pr-a-aac), and they
-                 compile as part of the combined build, but a standalone A build was not run.
-                 A+C green does not mean A standalone was verified.
+  PR A alone     BUILT in R36 (see below). At the time of the R34 build it had not been built on
+                 its own; A+C green did not stand in for that, and the standalone build was run
+                 later rather than assumed.
 
   PR C alone     NOT REBUILT this round. Its head is d8efc044; the last standalone C build was
                  R33 (4591-d8efc044, BUILD_EXIT=0) and C has not changed since.
