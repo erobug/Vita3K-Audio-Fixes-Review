@@ -1,7 +1,7 @@
 # Vita3K NGS / AAC 音频修复 —— PR 预审阅分支
 
 [![upstream](https://img.shields.io/badge/upstream-f58ed333-blue)]()
-[![pr](https://img.shields.io/badge/PR%20%234577%20%2F%20%234576-staged%20A10%20%2B%20C39-orange)]()
+[![pr](https://img.shields.io/badge/PR%20%234577%20%2F%20%234576-pushed%20A10%20%2B%20C39-brightgreen)]()
 [![build](https://img.shields.io/badge/build-BUILD%3D0%20(3%2F3%20states)-brightgreen)]()
 [![runtime](https://img.shields.io/badge/runtime-R30%20verified%20%2F%20R31%20awaiting%20playthrough-orange)]()
 
@@ -75,10 +75,11 @@ R28 按预审修了三条（两个统计口径、一个把 `init_info->size` 说
 R28 两个包均实机通过。
 R31 的三条 minor 已修完。A 线 `072badf2` 修正 ATRAC9 注释、并在 `send()` 里按包自己的
 帧头拒绝版本不匹配的 MP3 包；C 线 `58757cb5` 把段推进改成宿主侧计数，并修正了 clamp 上界
-被 float 截断的问题。两者都已干净全量构建、测试全过，**尚未推送**。
+被 float 截断的问题。
 
-上游 PR 最近一次推送仍是 R30 之后：A9 `0d885b0e` → #4577，C37 `106d3624` → #4576。
-接下来的循环是预审 → 实机 → 用户明确声明后推送。
+**已推送（2026-12-11 13:54，本地时间）：** A10 `072badf2` → #4577，C39 `58757cb5` → #4576。
+两个 PR 仍为 open，`mergeable_state` 是 `unstable`——首次贡献者的 CI 需要维护者手动批准运行，
+这不是合并冲突。接下来等 CodeRabbit 对新 head 的意见。
 
 ## 快速开始
 
