@@ -62,7 +62,9 @@ code, so the R34 binary no longer matched the tree. Rebuilt:
   In game: PASSED (user report, 2026-12-11). Both the R34 build (4612-ed130dc0) and this one
   (4614-d72cfe01) play with normal voice; this fix only changes what is written to the log.
 
-  PR A alone: still not built standalone. Its head is now c501be38.
+  PR A alone: BUILT (R36), commit c501be38, version 4565-c501be38-erobug/pr-a-aac,
+              log R36a_build.log, BUILD_EXIT=0. Earlier summary said it was not built; this
+              supersedes that line.
   PR C alone: unchanged at d8efc044, last standalone build 4591-d8efc044.
 
 Open items

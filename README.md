@@ -1,7 +1,7 @@
 # Vita3K NGS / AAC 音频修复 —— PR 预审阅分支
 
 [![upstream](https://img.shields.io/badge/upstream-f58ed333-blue)]()
-[![pr](https://img.shields.io/badge/PR%20%234577%20%2F%20%234576-staged%20A14%20%2B%20C41-orange)]()
+[![pr](https://img.shields.io/badge/PR%20%234577%20%2F%20%234576-pushed%20A15%20%2B%20C41-brightgreen)]()
 [![build](https://img.shields.io/badge/build-BUILD%3D0%20(3%2F3%20states)-brightgreen)]()
 [![runtime](https://img.shields.io/badge/runtime-R35%20A%2BC%20verified%20%2F%20A%20alone%20not%20built-orange)]()
 
@@ -61,8 +61,12 @@
 - **每轮都要有实机验证的二进制**，用干净全量构建（不是增量），两个配置分别构建、分别交付。
 - **实机结论只写进本仓库**（README / CHANGELOG / build-logs），不提前写进 PR 描述。
 
-当前所处位置：**预审阶段，R34**。A 15 个提交、C 41 个提交，A+C 干净全量构建通过，A+C 包实机语音正常；A 与 C 的单独包在本轮**没有**做独立构建和实机验证。
-构建通过与实机通过是两件事，下面分别记录。
+当前所处位置：**预审阶段，R36**。A 15 个提交、C 41 个提交，三个构建都通过：
+- A 独立：`4565-c501be38`，`BUILD_EXIT=0`
+- C 独立：`4591-d8efc044`（R33），`BUILD_EXIT=0`
+- A+C：`4614-d72cfe01`，`BUILD_EXIT=0`，**实机通过**
+
+构建通过与实机通过是两件事：只有 A+C 有实机证据，A 与 C 的单独包没有实测。
 
 R27 修完了复审的三条（`init_rack` 的 `voice_count` 上界、文档旧口径、空的阈值断言），
 另自己发现两处它没提的：测试的 `sizeof` 常量全错（因此那些断言是自洽而非生产验证），
@@ -81,8 +85,8 @@ R32 修了 CodeRabbit 在 R31 之后提的四条（A 线 1 Major + 2 Minor，C �
 随后又按预审要求补强了测试证据。**已推送（2026-12-11 18:15 左右，本地时间）：**
 A11 `62267fea` → #4577，C40 `afee8bab` → #4576。
 
-两个 PR 仍为 open，`mergeable_state` 是 `unstable`——首次贡献者的 CI 需要维护者手动批准运行，
-这不是合并冲突。接下来等 CodeRabbit 对新 head 的意见。
+**已推送（2026-12-11 21:0x 本地）：** A15 `c501be38` → #4577，C41 `d8efc044` → #4576。
+两个 PR 仍为 open；`unstable` 是首次贡献者的 CI 需要维护者批准运行，不是合并冲突。
 
 ## 快速开始
 
