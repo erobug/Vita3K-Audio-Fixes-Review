@@ -216,7 +216,8 @@ C 组（非零 delay 下收敛）都是候选补丁设计所预期的行为，�
 
 - 仓库：`erobug/Vita3K-Audio-Fixes-Review`
 - 分支：`main`
-- 本轮 commit：见文末（推送后回填）
+- 本轮 commit：`aca02b6`
+- 上一轮（被本单审查的）：`b4d2037`
 - 生产仓库 `Vita3K/Vita3K` **未推送**
 - upstream PR #4577 的 CodeRabbit Major 讨论**未关闭、未更新**
 
