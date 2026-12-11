@@ -1198,3 +1198,28 @@ target 总数和退出码。
 | **PR D**（`audio pacing`）| 独立 |
 
 **BGM 循环失效**（`smpl.loop_end` 余量不足 1024 samples）**与本次 PR 无关** —— 修复在资源侧（修改 `Bgm.dat`），不涉及模拟器代码。已验证 44 首（PCSG00921）+ 33 首（PCSG01157）。
+### R39 第四轮：把 AAC 那条 Major 从「断言」变成「测量」
+
+用户指令「可以先补充测试证据」。此前那条 Major 悬着的原因很具体：**双方都没有数字**——
+CodeRabbit 的 43ms/85ms 是推演，我的回复也只是承认方向，没给测量。
+
+新增两个 suite，**故意做成不同性质**，避免被混读：
+
+| suite | 断言 | 性质 | 结论 |
+|---|---|---|---|
+| `aac_duration_test.cpp` | 5 | **真解码**（avformat 解封装 + 打包的 `avcodec-61`）| AAC-LC 下两种配置**完全相同**：49152 采样 / 2.048 s |
+| `sbr_duration_model.c` | 9 | **纯算术**，文件名和注释都标明是 model | 2048@48k=42.67ms，按 24k 读=85.33ms，比值恰为 2 |
+
+关键取舍：**没有伪造 SBR 码流**。实测确认打包的 ffmpeg 根本无法编 SBR——原生 `aac` 拒绝
+`-profile:a aac_he`（`Profile not supported`）、`aac_mf` 不暴露 profile 选项、无 libfdk_aac。
+合成一段「看起来像 SBR」的数据再声称是测试，是这一轮最容易犯的错，所以没做；`sbr_duration_model.c`
+明写是算术模型，不是解码。
+
+第二个取舍：**模型里同时断言反向情形**。若 guest 按解码器自身速率走，pass-through 本就正确、
+而 convert 会把时长砍半。只断言支持自己立场的那一半，就不是在建模问题，是在复述立场。
+
+结论口径：**算术层面双方已无分歧**（CodeRabbit 的数字是对的，已按「对」记录）；剩下的分歧只在
+前提——guest 是否按 `get(DecoderQuery::SAMPLE_RATE)` 播放。这一点两个 suite 都不决定，
+故 **不请求 resolve**，thread 继续开着等硬件。
+
+断言总数 536 → **550**（20 suites）。
