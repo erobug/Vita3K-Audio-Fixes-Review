@@ -56,7 +56,7 @@ const auto is_this_voice = [&](const Voice *voice, uint32_t generation) {
 第 13 节专门构造了这个场景：释放目的端 → 在同一地址新建替换者 → 用替换者的 generation
 做扫描。断言包含「纯地址扫描会错误地清掉刚激活的槽位」和「generation 感知的扫描不会」。
 
-### 追加：C44 把 fallback 去掉（`07543b9c`，本地未推）
+### 追加：C44 把 fallback 去掉（`3072be07`，本地未推）
 
 C43 还有一个不干净的地方：generation 读不到时退回按地址比较。而「按地址比较」正是 C43 要消灭的
 匹配错误，保留它等于给不变量留一个后门。用户指出这一点后，改成 fail-closed：读不到 generation
@@ -67,11 +67,21 @@ C43 还有一个不干净的地方：generation 读不到时退回按地址比�
 | 条件 | 事实 |
 |---|---|
 | 1 | `register_live()` 无条件设 `entry.generation = next_voice_generation++`，计数器从 1 起 |
-| 2 | `Voice::init()` 第一条语句即 `register_live()`，无失败返回；`constructed_voices++` 在 `init()` **之后** |
+| 2 | `Voice::init()` 在**一切可能失败的初始化之前**无条件 `register_live()`（前面只有 `rack = mama;`），无失败返回；`constructed_voices++` 在 `init()` **之后** |
 | 3 | `unregister_live()` 是唯一擦除 `live_voices` 的地方，三个拆除点都是先释放后注销 |
 
-条件 2 的窄窗口（登记后抛异常 → `constructed_voices` 未加 → 悬挂登记）也查了：项目装了
-`std::set_terminate`（`util/src/logging.cpp:139`），异常记录后终止进程，不会带悬挂登记继续跑。
+条件 2 的窄窗口（登记后抛异常 → `constructed_voices` 未加 → 悬挂登记）R39 重新查过，因为
+`std::set_terminate` 只能证明异常**抵达** terminate 时的行为，不能证明它**不会先被捕获**。
+逐层查了 `init()` → `init_rack()` → `sceNgsRackInit` → `EXPORT`/`make_bridge` → `call_import` →
+`kernel/src/thread.cpp` 的 import 分派，**全程无 `catch`**（`thread.cpp` 全文无 `catch`）。
+异常因此必然穿出线程体 → `std::terminate` → `terminate_handler`（`util/src/logging.cpp:61-78`）
+记录后 `std::abort()`。所以「继续运行且 `constructed_voices` 未增」的状态不成立。
+
+这是静态追踪当前调用图的结果，不是动态观测；也没有做异常注入实验。读侧 generation 比较是独立的
+第二道防线，若将来有捕获并继续的路径，悬挂登记仍会被拒绝。
+
+**没有加 RAII 登记回滚**：`abort` 前不会执行析构，加了也永远不会跑；真正要防的是调用图变化
+（引入捕获并继续），那该改成登记+提交两段式，而不是预置一层死代码。
 
 顺带删掉 `owner.source == nullptr` 分支：`register_patch_owner()` 只在两端 `acquire_owner` 都成功时
 调用，而 `acquire_owner` 对 null 返回 false，记录一定有 source。新语义下前一个 `continue` 已跳过它，

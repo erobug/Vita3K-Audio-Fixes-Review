@@ -24,7 +24,7 @@ R37 推送 C42 后，#4576 剩 2 条未解决 inline thread。本轮处理
 **验证。** `clang-format` 干净、增量编译 `INCEXIT=0`、`patch_lifecycle_test` 新增第 13 节
 （7 条断言，含「纯地址扫描会误清刚激活的槽位」）、全量重建 `BUILD_EXIT=0`。
 
-### R38 追加：C44 去掉 fallback（`07543b9c`）
+### R38 追加：C44 去掉 fallback（`3072be07`）
 
 C43 初版在取不到 generation 时退回纯地址比较。这是不干净的：按地址比较正是 C43 要消灭的匹配
 错误，留着它等于承认不变量可能不成立。既然三个拆除点都先 `release_host_state` 后
@@ -39,16 +39,67 @@ C43 初版在取不到 generation 时退回纯地址比较。这是不干净的�
 | 条件 | 事实 | 核实位置 |
 |---|---|---|
 | 1 | 登记即分配，计数器从 1 起，永不为 0 | `ngs.cpp:253` |
-| 2 | `Voice::init()` 首语句即 `register_live()`，无失败返回；`constructed_voices++` 在 `init()` 之后 | `ngs.cpp:662-678`、`:1301-1330` |
+| 2 | `Voice::init()` **在一切可能失败的初始化之前**无条件 `register_live()`（它前面只有 `rack = mama;`）；`constructed_voices++` 在 `init()` 返回之后 | `ngs.cpp:662-678`、`:1348-1350` |
 | 3 | `unregister_live()` 是唯一擦除点，三个拆除点都先释放后注销 | `ngs.cpp:262`、`:1152-1153`/`:1281-1282`/`:1435-1439` |
 
-条件 2 的窄窗口：`init()` 登记之后若抛异常，`constructed_voices` 未增，rollback 不会访问该 voice，
-`live_voices` 留下悬挂登记。查证结果：项目安装 `std::set_terminate`（`util/src/logging.cpp:139`），
-异常被记录后终止进程，不存在「带悬挂登记继续运行」的状态。
+**条件 2 的措辞 R39 更正过一次。** 原文写「`init()` 第一条语句就是 `register_live()`」，实际首条
+语句是 `rack = mama;`。准确的说法是「在任何可能失败的初始化操作之前无条件登记」——这个性质才是
+论据真正需要的，逐字对齐首语句反而把证明写脆弱了（有人调整前两行顺序就会让注释变成假话）。
+
+条件 2 的窄窗口（`init()` 登记之后若抛异常 → `constructed_voices` 未增 → rollback 不会访问该
+voice → `live_voices` 留下悬挂登记）在 R39 做了**逐帧追踪**，不再只靠 `std::set_terminate` 一句话。
+
+`set_terminate` 只说明「未捕获异常抵达 terminate 时会怎样」，它不能证明异常**不会**被捕获。
+所以沿调用链向上逐层查了 try/catch：
+
+| 层 | 文件 | 是否 catch |
+|---|---|---|
+| `Voice::init()` 抛出处 | `ngs/src/ngs.cpp:1348-1350` | — |
+| `init_rack()` | `ngs/src/ngs.cpp:1188` | 否（无 try/catch）|
+| `sceNgsRackInit`（`init_rack` 唯一调用者）| `modules/SceNgsUser/SceNgs.cpp:550` | **否** |
+| `EXPORT` 宏 | `module/include/module/module.h:39` | 否（只做声明+注册）|
+| `make_bridge` 生成的 thunk | `module/include/module/bridge.h:53-68` | **否** |
+| `call_import` | `modules/module_parent.cpp:152-175` | **否** |
+| import 分派（线程 run 循环）| `kernel/src/thread.cpp:439` | **否** |
+| 线程循环外层 | `kernel/src/thread.cpp` | 全文无 `catch` |
+
+结论：**从 `init()` 到线程运行循环顶部，中间没有任何捕获点。** 异常必然穿出线程体，
+进入 `std::terminate` → `terminate_handler`（`util/src/logging.cpp:61-78`），它记录后
+**`std::abort()`** 终止进程。
+
+因此「进程继续运行、但 `constructed_voices` 未增加」这个状态**不成立**——不是靠注释假设，
+而是靠逐层确认没有捕获点。`std::abort()` 意味着不存在后续可用状态。
+
+**这个论证的边界要写明：** 它是对**当前**调用图的判断。如果以后有人在某个 export 上包一层
+catch 并继续执行，上述推理立刻失效。正因如此，不变量在**读侧**另行强制（`still_live()` 比较
+generation）：真留下悬挂登记，它也会被拒绝，不会变成可用的路由。写入侧靠调用图、读取侧靠
+generation 比较，两者互不依赖。
+
+**没有加 RAII 登记回滚，理由如下（审查要求给出判断，不是回避）：** 抛异常走到那里时进程已经
+`abort`，回滚代码永远不会执行，加了也只是让注释看起来更安全。更强的理由是不变量本身：读侧的
+generation 比较已经让悬挂登记无害。真正需要防的是「异常被捕获后继续跑」，而那属于调用图的
+变化，RAII 同样防不住（abort 前不会析构）。若将来引入了捕获并继续的路径，正确的修法是那时
+把 `init()` 的登记改成登记+提交两段式，而不是现在预先加一层永远不会跑的清理。
 
 顺带删除 `owner.source == nullptr` 分支：`register_patch_owner()` 仅在两端 `acquire_owner` 都成功时
 调用，而 `acquire_owner` 对 null 返回 false，故记录必有 source。新语义下该分支已被前一个 `continue`
 完全遮蔽，为死代码。
+
+**rollback 与 `constructed_voices` 的一致性（R39 复核）。** rollback 的循环上界是
+`i < constructed_voices`，而 `constructed_voices++` 的位置在 `:1350`，即 `new (v) Voice(); v->init(rack);`
+**都成功之后**。所以：
+
+- rollback 访问到的每个 `rack->voices[i]`（`i < constructed_voices`）都已完成构造并执行过
+  `init()` → 一定已 `register_live()` → 一定在 `live_voices` 里，能正当注销。
+- 失败那一个（`init()` 抛异常、或 `alloc<Voice>()` 返回空、或对齐检查失败）**不计入**
+  `constructed_voices`。它要么没构造（alloc 失败、对齐失败），要么构造了但进程随即 abort
+  （init 抛异常）。三种情况下 rollback 都不会去碰它，因此不存在「清理了未登记的对象」。
+- 每个 rollback 分支都调用 `rollback()` 后才 `return false`，而 rollback 内部对每个 voice 都
+  依次 `cleanup_voice_state` → `release_host_state` → `unregister_live` → `~Voice()`，
+  与三个正常拆除点的顺序一致。
+
+`constructed_voices` 的语义因此是「已完成初始化、因而需要清理的 voice 数」，与实际要清理的数量
+一致。**这是代码推断，不是运行验证** —— 见下方证据分层。
 
 **验证。** `CHK_EXIT=0`、`clang-format` 干净、`patch_lifecycle_test` 84 条断言全过、
 全量干净重建 `BUILD_EXIT=0`（C 单独 `4594-07543b9c-erobug/pr-c-ngs`，33,350,656 B；
@@ -66,8 +117,22 @@ A+C 合并 `4610-be23005e-erobug/r38ac`，33,363,456 B）。
 语音半速」当成对所有目标游戏成立，实际那条观察只属于 `PCSG01124`。`PCSG00992` 的语音在 NGS
 内部解 ATRAC9，不经过 AAC，所以 C 到位即可。两个 PR 因此各有独占的受益游戏，缺一不可。
 
-**状态：** C44 `07543b9c` 已本地提交，**未推送上游**（等用户声明）。C44 已实机验证；
+**状态：** C44 `3072be07` 已本地提交，**未推送上游**（等用户声明）。C44 已实机验证；
 **C43 `7a823bea` 仍无独立的实机运行**（它的改动被 C44 包裹，C44 的实测覆盖了这条路径）。
+
+### R39：证据分层（预审 §四 要求）
+
+同一件事在不同层上强度不同，不能互相顶替。C44 的结论按层拆开：
+
+| 层次 | 内容 | 支持什么结论 |
+|---|---|---|
+| **已证明（逐帧代码阅读）** | `init()` → `init_rack` → `sceNgsRackInit` → `EXPORT`/`make_bridge` → `call_import` → `thread.cpp` 全程无 `catch`；`terminate_handler` 末尾 `std::abort()` | 异常穿出线程体后进程终止，**不存在**「继续运行且 `constructed_voices` 未增」的状态 |
+| **代码推断** | rollback 上界 `constructed_voices` 与 `:1350` 自增位置配对，失败者不计入 | 每条失败路径清理的对象集合 = 已登记集合，无遗漏、无越界 |
+| **模型测试** | `patch_lifecycle_test` 第 14 节 21 条断言 | **覆盖了 fail-closed 与 generation 不匹配的反例**。这是独立重写的模型，**不是**生产代码的集成测试 |
+| **实机** | C 单独 `4594-07543b9c`、A+C `4610-be23005e`，用户判定通过 | 正常播放路径未被破坏。**不能**证明「不变量被破坏时行为正确」——正常播放不进入该比较分支 |
+
+**明确不声称的事：** 没有做过「让 `init()` 真的抛异常」的注入实验。上面第一条是静态追踪
+当前调用图的结果，不是动态观测。第二条同理。模型测试证明的是规则本身，不是生产异常路径。
 
 ---
 
