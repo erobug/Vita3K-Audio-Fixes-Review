@@ -1,10 +1,10 @@
 # Tests
 
-Standalone checks for behaviour that cannot be reached from a running game. Twenty-four sources:
+Standalone checks for behaviour that cannot be reached from a running game. Twenty-six sources:
 eighteen that assert, and three probes. No dependency on the emulator build (only `ffmpeg_probe.c`,
 `mp3_frame_size_test.cpp` and `aac_duration_test.cpp` link FFmpeg).
 
-**583 assertions in total, all passing as of the R39 round** across 24 suites. Every suite
+**597 assertions in total, all passing as of the R39 round** across 26 suites. Every suite
 has a `run-*.bat`. The count grew in R30 because the R30 review found that the suites added
 in earlier rounds did not actually cover the behaviours those rounds had changed:
 
@@ -390,3 +390,45 @@ on the guest's drain loop, which is the part still open in the review thread.
 ```
 run-sbr-revert-repro-test.bat   (needs the FFmpeg headers under FFDIR)
 ```
+
+## `swr_delay_flush_test.cpp` — the delay that never clears (7 assertions)
+
+`swr_get_delay()` is not a count of undelivered audio. On a converting context it holds a residual
+value forever, even after every sample it represents has been handed out:
+
+| step | produced | delay after |
+|:--|:--|:--|
+| feed 2048 @48k → 24k | 1008 | **16** |
+| flush (null input) #0 | 16 | **16** |
+| flush #1 | 0 | **16** |
+| flush #2 | 0 | **16** |
+
+The 16 samples in the filter tail are emitted on the first flush; the reported delay then stays at
+16 permanently. Non-converting contexts report 0 throughout, which is why only the downsampling path
+was affected.
+
+```
+run-swr-delay-flush-test.bat
+```
+
+## `aac_drain_stall_sim_test.cpp` — the stall, replayed (7 assertions)
+
+Feeds the delay above into the actual `0de85c93` control flow (`drain_pending()`, then "if still
+drainable, continue only when PCM was written, otherwise break out of the whole call") and runs it
+four times:
+
+| config | ES consumed per call | stall breaks |
+|:--|:--|:--|
+| pass-through 24k→24k | 1, 1, 1, 1 | 0, 0, 0, 0 |
+| conversion 48k→24k | 1, 0, 0, 0 | 1, 2, 3, 4 |
+
+One frame is delivered, then every later call breaks before consuming ES and `pcm_size_given` stays
+at zero. That is the silence, and it is permanent.
+
+```
+run-aac-drain-stall-sim-test.bat
+```
+
+Note on scope: this replays the control flow as written, not the shipped binary. It establishes
+that the recorded revert reason was wrong and identifies the actual defect; it does not by itself
+prove the final fix, which still needs the drain contract reworked and hardware verification.
