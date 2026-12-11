@@ -51,4 +51,4 @@ copy /y "%VITA3K_ROOT%\build\ci-windows-msvc\bin\Release\swresample-5.dll" "%~dp
 copy /y "%VITA3K_ROOT%\build\ci-windows-msvc\bin\Release\avutil-59.dll"    "%~dp0" >nul
 
 echo.
-echo BUILD OK -- now run run.bat
+echo BUILD OK -- now run run-aac-drain-semantics-test.bat

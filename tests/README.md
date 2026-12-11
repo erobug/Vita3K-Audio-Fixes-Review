@@ -4,7 +4,7 @@ Standalone checks for behaviour that cannot be reached from a running game. Twen
 eighteen that assert, and three probes. No dependency on the emulator build (only `ffmpeg_probe.c`,
 `mp3_frame_size_test.cpp` and `aac_duration_test.cpp` link FFmpeg).
 
-**626 assertions in total, all passing as of the R40 drain round** across 27 suites. Every suite
+**621 assertions in total, all passing as of the R41 drain-test-quality round** across 27 suites. Every suite
 has a `run-*.bat`. The count grew in R30 because the R30 review found that the suites added
 in earlier rounds did not actually cover the behaviours those rounds had changed:
 
@@ -433,7 +433,7 @@ Note on scope: this replays the control flow as written, not the shipped binary.
 that the recorded revert reason was wrong and identifies the actual defect; it does not by itself
 prove the final fix, which still needs the drain contract reworked and hardware verification.
 
-## `aac_drain_semantics_test.cpp` — the drain fix, against the project's own resampler (29 assertions)
+## `aac_drain_semantics_test.cpp` — the drain fix, against the project's own resampler (24 assertions)
 
 The first suite built against the FFmpeg this project actually links rather than the system
 installation. That distinction matters: the system FFmpeg here is 8.x (`swresample-6`,
@@ -444,20 +444,63 @@ wrong one. This suite compiles against `external/ffmpeg/include`, links
 `avutil-59.dll`, and asserts that the compile-time and runtime versions agree and that the major
 is 5.
 
-It covers the four groups the task order asks for:
+### PCM content, not sample counts
+
+An earlier version of this suite compared totals only, which cannot tell "the right audio arrived"
+from "the right number of samples arrived, duplicated or reordered". It now:
+
+- gives every packet its own deterministic triangle wave (frequency and phase vary per packet, and
+  the two input planes differ), so a repeated or swapped packet is visible in the samples;
+- advances the output pointer exactly as `SceAudiodecUser.cpp` does at its line 428, including the
+  `remaining` clamp, so the concatenation is the stream a guest would receive;
+- builds an independent reference — one resampler, same configuration, same input, no capacity
+  limit — and compares the two streams **sample for sample**.
+
+All comparisons pass at `max_diff == 0`. That is not a loosened tolerance: both paths run the same
+library on the same samples in the same order, so the arithmetic is bit-identical. A nonzero
+tolerance here would hide reordering, which is the failure mode the comparison exists to catch.
+
+One thing that had to be got right first: `swr_convert(NULL, 0)` is a drain, and a drain pushes
+silence through the filter. A stream drained between packets is therefore **not** the same signal as
+one that never is. The reference is parameterised on the call pattern (`drain_midstream`,
+`flush_tail`) and each group uses the pattern its tested path actually produces. Comparing across
+patterns produced a `max_diff` of 7368 on an identical sample count — a real difference, not
+rounding, and a good demonstration of why the pattern has to match.
+
+### The four groups
 
 - **A, continuous input.** Eight packets through the caller's real control flow. The old
   `swr_get_delay() > 0` query consumes one packet and then stalls; the fixed query consumes all
   eight and delivers exactly 8192 samples, which is `8 x 2048 / 2` for a 48 kHz to 24 kHz
-  conversion. A straight-through reference conversion stops at 8176 and reaches the same 8192 once
-  its tail is drained, so the accounting is exact in both directions.
-- **B, limited output capacity.** Four capacities: everything, part, a capacity below one
-  interleaved sample frame, and one needing several `receive()` calls. The one-byte case writes
-  zero samples instead of overrunning, and a small buffer never blocks progress permanently.
-- **C, end of stream.** The tail is delivered once, the drain then settles, and a post-tail drain
-  returns nothing rather than spinning on a residual delay.
+  conversion. Matches the reference sample for sample. A separate check confirms each packet's slice
+  carries a distinct waveform, which catches a duplicated-packet model error that the reference
+  comparison alone could not.
+- **B, capacity starvation and recovery.** A backlog is built, then the capacity is set to 1 byte —
+  below one interleaved sample frame. The call reports success, produces nothing, writes nothing,
+  does **not** mark the drain exhausted, and does not count as progress. The same decoder is then
+  given a real capacity and must still deliver the backlog: it does, 4096 samples, matching the
+  reference sample for sample. A further packet after starvation still converts, which is the
+  assertion that actually rules out a permanently stuck decoder.
+- **C, end of stream.** The tail is delivered once, 16 samples for a 48 kHz to 24 kHz conversion,
+  and the drain then settles in zero further rounds while `swr_get_delay()` still reports 16. That
+  coexistence is the whole point: it is the state the old query could not express. The complete
+  stream including the tail matches the reference sample for sample.
 - **D, regression.** The non-converting pass-through delivers every sample, reports no residual
-  delay, and behaves identically under both queries.
+  delay, matches its reference, and behaves identically under both queries.
+
+### Assertion audit
+
+The suite has 24 assertions, not 29, because five were removed as duplicates or tautologies rather
+than left in to inflate the count:
+
+| Removed | Why |
+|:--|:--|
+| count-equals-reference (A, B, C, D) | a sample-for-sample match on a size-equal stream already implies it |
+| "carries actual audio" | implied by the reference comparison plus the input; it tested the fixture |
+| "not left unproductive" | `has_drainable_output() \|\| samples == 0` is true either way — it could never fail |
+
+The tautology was replaced with a real one: send a new packet after starvation and require that it
+converts.
 
 ### Running
 
@@ -466,12 +509,12 @@ build-aac-drain-semantics-test.bat
 run-aac-drain-semantics-test.bat
 ```
 
-The binary must sit next to `swresample-5.dll` and `avutil-59.dll`, not the system's 6.x pair,
-or it will either fail to start or silently measure a different resampler.
+The binary must sit next to `swresample-5.dll` and `avutil-59.dll`, not the system's 6.x pair, or it
+will either fail to start or silently measure a different resampler.
 
 ### What it does not show
 
-The control flow around the resampler is a transcription of `SceAudiodecUser.cpp` as it stands,
-not the shipped function: `drain_pending()` and the pre-send drain need a guest to drive. The
-resampler underneath is real, which is the part the fix is about. Whether the change makes NGS
-voices play at the right speed is a hardware question this cannot answer.
+The control flow around the resampler is a transcription of `SceAudiodecUser.cpp` as it stands, not
+the shipped function: `drain_pending()` and the pre-send drain need a guest to drive. The resampler
+underneath is real, which is the part the fix is about. Whether the change makes NGS voices play at
+the right speed is a hardware question this cannot answer.
