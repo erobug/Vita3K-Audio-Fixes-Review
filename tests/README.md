@@ -98,6 +98,34 @@ through -- but it bounds what the results mean:
 through the same scenario and asserts that R5 reaches the freed object while R6 does not. The R5
 branch is there to demonstrate the bug, not to be tested against.
 
+## Evidence tiers
+
+The review keeps asking how much a passing suite proves. This is the honest answer, per suite,
+and it does not change unless a suite starts linking production code.
+
+| Tier | What it means | Suites |
+|---|---|---|
+| 1. Independent model | A re-implementation of the production logic, compiled on its own. A drift from production shows as PASS. | `boundary_math_test`, `decoder_lock_drain_test`, `envelope_lifecycle_test`, `envelope_release_test`, `envelope_replay_test`, `envelope_segment_test`, `lifecycle_order_test`, `lifecycle_test`, `module_pass_test`, `patch_lifecycle_test`, `rack_addressing_test`, `rack_release_wait_test`, `scheduler_release_test`, `codec_partly_decode_test` |
+| 2. Real data / real library | Calls the real FFmpeg (or feeds real bitstreams), so the *library* behaviour is measured; the surrounding control flow is still a model. | `mp3_frame_size_test`, and the probes `ffmpeg_probe`, `probe_pole_corner`, `probe_tail_energy` |
+| 3. Production integration | Links the emulator's own translation units. | **none** |
+| 4. In game | A packaged build played on hardware. | A+C `4612-ed130dc0`, `4614-d72cfe01` |
+
+Two consequences worth stating rather than hiding:
+
+- **`test_flush_discards_frame` and the Atrac9 slot model are tier 1.** They describe the state
+  transition that `flush()` and `receive()` must have; they do not execute either function. The
+  R34 review is right that this is insufficient to prove the production implementation.
+- **`envelope_segment_test` cases 6-9 are tier 1.** The arithmetic in them (the float stall at
+  524288, the 127 ms clamp gap, the sub-sample carry) is reproducible and the numbers came from
+  real measurements, but the code under test is a copy.
+
+Why not link production: `envelope.cpp` needs the NGS module, scheduler and rack types, and
+`atrac9.cpp` needs the LibAtrac9 decoder handle. Neither links into a standalone `cl` invocation
+without pulling in the emulator's object graph, which the harness deliberately does not do. A
+future seam would be to move the pure helpers (the clamp bound, the counter rebase, the padding
+skip) into header-only functions that both sides include; that is a refactor of production code,
+not a test change, and it is not in this round.
+
 ## Remaining gaps
 
 The MP3 sizing question is now covered by `mp3_frame_size_test.cpp`: it builds Layer III input
@@ -164,7 +192,7 @@ export bodies (and by the emulator actually running the title), not by these fil
 
 ---
 
-## `mp3_frame_size_test.cpp` — real bitstreams, all three MPEG versions (29 checks)
+## `mp3_frame_size_test.cpp` — real bitstreams, all three MPEG versions (56 checks)
 
 This closes the gap R4 raised: previously the MP3 work was only justified by the
 capacity arithmetic, which says nothing about what the real decoder emits.

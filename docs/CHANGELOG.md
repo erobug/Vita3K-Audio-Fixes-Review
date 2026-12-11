@@ -54,6 +54,16 @@ R34 曾把静音解释为"升采样、样本数翻倍、超出预算"。日志�
 **24000 Hz**，而 R33 配置的输入侧正是 `frame->sample_rate`，也就是 **48000 → 24000 的降采样**，
 样本数**减半**，不是翻倍。那个解释不成立，撤回。
 
+代码级的记录（`git show 0de85c93:vita3k/codec/src/aac.cpp`，第 107-110 行）：
+
+```cpp
+const int alloc_ret = swr_alloc_set_opts2(&fresh,
+    &out_layout, AV_SAMPLE_FMT_S16, out_sample_rate,   // 24000，声明值
+    &in_layout,  AV_SAMPLE_FMT_FLTP, input_rate,       // 48000，frame->sample_rate
+    0, nullptr);
+```
+
+输入 48000、输出 24000，方向是降采样；`receive()` 里的 `produced` 因此从 2048 降到约 1024。
 现在能确定的只有事实，不含原因：
 
 - 直通时语音正常（实机，`4612-ed130dc0`）；
