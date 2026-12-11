@@ -1,7 +1,7 @@
 # Vita3K NGS / AAC 音频修复 —— PR 预审阅分支
 
 [![upstream](https://img.shields.io/badge/upstream-f58ed333-blue)]()
-[![pr](https://img.shields.io/badge/PR%20%234577%20%2F%20%234576-staged%20A11%20%2B%20C40-orange)]()
+[![pr](https://img.shields.io/badge/PR%20%234577%20%2F%20%234576-pushed%20A11%20%2B%20C40-brightgreen)]()
 [![build](https://img.shields.io/badge/build-BUILD%3D0%20(3%2F3%20states)-brightgreen)]()
 [![runtime](https://img.shields.io/badge/runtime-R31%20verified%20%2F%20R32%20awaiting%20playthrough-orange)]()
 
@@ -77,7 +77,10 @@ R31 的三条 minor 已修完。A 线 `072badf2` 修正 ATRAC9 注释、并在 `
 帧头拒绝版本不匹配的 MP3 包；C 线 `58757cb5` 把段推进改成宿主侧计数，并修正了 clamp 上界
 被 float 截断的问题。
 
-**已推送（2026-12-11 13:54，本地时间）：** A10 `072badf2` → #4577，C39 `58757cb5` → #4576。
+R32 修了 CodeRabbit 在 R31 之后提的四条（A 线 1 Major + 2 Minor，C 线 1 Minor），
+随后又按预审要求补强了测试证据。**已推送（2026-12-11 18:15 左右，本地时间）：**
+A11 `62267fea` → #4577，C40 `afee8bab` → #4576。
+
 两个 PR 仍为 open，`mergeable_state` 是 `unstable`——首次贡献者的 CI 需要维护者手动批准运行，
 这不是合并冲突。接下来等 CodeRabbit 对新 head 的意见。
 
