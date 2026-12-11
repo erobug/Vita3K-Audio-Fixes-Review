@@ -21,7 +21,7 @@
 | **C** | NGS 状态生命周期 + DSP | 23 | +3663 / −229 | NGS 启动崩溃、DSP 模块空实现 | 两个游戏的启动；`PCSG00992` 全部音频 |
 
 统计口径：`git diff --shortstat f58ed333 <head>`。A 线 head `c501be38`（15 提交），
-C 线 head `5fc1d202`（44 提交）。
+C 线 head `d7803036`（45 提交）。
 
 两者**文件零交集、符号零互引**，可独立 apply、独立编译、独立审阅。
 
@@ -65,7 +65,7 @@ C 线 head `5fc1d202`（44 提交）。
 - **实机结论只写进本仓库**（README / CHANGELOG / build-logs），不提前写进 PR 描述。
 
 当前所处位置：**预审阶段，R38**。A 15 个提交、C 44 个提交。上游 head 仍是
-#4577 = A15 `c501be38`、#4576 = C42 `1ded0f91`；C43 `7a823bea` 与 C44 `5fc1d202` 均已提交，C44 已推入 #4576，
+#4577 = A15 `c501be38`、#4576 = C42 `1ded0f91`；C43 `7a823bea` 与 C44 `d7803036` 均已提交，C44 已推入 #4576，
 **C44 已实机通过**，按流程等声明后再推。
 
 R38 的实机结果是两个包都跑了：C 单独（`Vita3K_R38_C_07543B9C`）与 A+C 合并
@@ -138,7 +138,7 @@ git am ../patches/commits/c-ngs/*.patch
 | 文件 | 大小 | SHA-256 |
 |---|---|---|
 | `patches/fix-a-aac.patch` | 82,723 B | `6CE40D7E55FB1469ECE61D5B1B6E312A8295AB684BB44557DC883A68F004F141` |
-| `patches/fix-ngs-state-dsp.patch` | 255,249 B | `3B831A1B96DDC637CC8BA3AA5D9EA335FB875DDA1DE654ED2C4725DC2C02B4F6` |
+| `patches/fix-ngs-state-dsp.patch` | 256,722 B | `f34e531c9fb7b1ccaecb534268478a867c277222663579bfc3aaaa105bb4600f` |
 
 补丁用 `eol=lf` 固定换行（见 `.gitattributes`），因此这些哈希在任何检出下都一致。
 
@@ -194,7 +194,7 @@ A 单独            → 无法运行                                ← 上游�
 | 全量干净重建 | ✅ `BUILD_EXIT=0` |
 | 实机 | ⚠️ 未单独测 C43；C 线 `4592-1ded0f91` 与 A+C `4608-0a95306a` 均已通过 |
 
-**C44 `5fc1d202`（已推 #4576）** 把 C43 留下的 fallback 去掉。C43 在 generation 读不到时退回
+**C44 `d7803036`（已推 #4576）** 把 C43 留下的 fallback 去掉。C43 在 generation 读不到时退回
 按地址比较 —— 而正是「按地址比较」这件事本身，才是 C43 要消灭的匹配错误。既然 `release_host_state()`
 在三个拆除点都跑在 `unregister_live()` 之前，读不到 generation 就不该发生；真发生了，与其退回危险
 的地址比较，不如**判定不匹配、什么都不做**：owner 记录留在原地，不变量被破坏的后果从「拆掉一条
@@ -327,7 +327,7 @@ init() → init_rack() → sceNgsRackInit（唯一调用者）→ EXPORT 宏 →
 - 逐项证据（构建命令、`BUILD_EXIT`、508 条断言、`clang-format`、整树相等证明）
   见 [`docs/build-summary-r37.md`](docs/build-summary-r37.md)。
 
-**R38 的独立记录见 [`docs/build-summary-r38.md`](docs/build-summary-r38.md)**（C44 提交链、
+**R38 的独立记录见 [`docs/build-summary-r38.md`](docs/build-summary-r38.md)**（C45 提交链、
 536 条断言、C43/C44 **无实机验证**）。R37 那份是 C42 轮次的历史记录，数字不覆盖、不合并。
 
 ### 历史实机记录（保留，不代表当前最新）
@@ -549,7 +549,7 @@ R19 日志 `_log_c2.txt` 是 181,628 行。A+C 那一行同样没有留存日志
 │   └── build-logs/                全量构建摘要（R17 … R38，含日志指纹与复算命令）
 ├── patches/
 │   ├── fix-a-aac.patch            PR A 合并补丁（82,723 B）
-│   ├── fix-ngs-state-dsp.patch    PR C 合并补丁（255,249 B）
+│   ├── fix-ngs-state-dsp.patch    PR C 合并补丁（256,722 B）
 │   └── commits/                   分提交补丁（59 个：A 15 + C 44，供 git am）
 ├── tests/                         专项测试源码与运行脚本
 │   ├── .gitignore                     忽略 runner 编译产物

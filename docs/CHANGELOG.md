@@ -56,7 +56,7 @@ const auto is_this_voice = [&](const Voice *voice, uint32_t generation) {
 第 13 节专门构造了这个场景：释放目的端 → 在同一地址新建替换者 → 用替换者的 generation
 做扫描。断言包含「纯地址扫描会错误地清掉刚激活的槽位」和「generation 感知的扫描不会」。
 
-### 追加：C44 把 fallback 去掉（`5fc1d202`，已推 #4576）
+### 追加：C44 把 fallback 去掉（`d7803036`，已推 #4576）
 
 C43 还有一个不干净的地方：generation 读不到时退回按地址比较。而「按地址比较」正是 C43 要消灭的
 匹配错误，保留它等于给不变量留一个后门。用户指出这一点后，改成 fail-closed：读不到 generation

@@ -13,8 +13,8 @@
 | 项 | 状态 | 证据 |
 |---|---|---|
 | generation 校验已进 C 线补丁 | **是** | `patches/commits/c-ngs/0043-*.patch`（`7a823bea`） |
-| generation 必填（去掉 fallback）已进 C 线补丁 | **是** | `patches/commits/c-ngs/0044-*.patch`（`5fc1d202`） |
-| 合并补丁已重新生成 | **是** | `patches/fix-ngs-state-dsp.patch`，255,249 B |
+| generation 必填（去掉 fallback）已进 C 线补丁 | **是** | `patches/commits/c-ngs/0044-*.patch`（`d7803036`） |
+| 合并补丁已重新生成 | **是** | `patches/fix-ngs-state-dsp.patch`，256,722 B |
 | 分提交补丁已重新生成 | **是** | `patches/commits/c-ngs/` 44 个，`patches/commits/a-codec/` 15 个，合计 59 |
 | 已从干净基线全量重建 | **是** | 见下「二、构建」 |
 | 全套测试通过 | **是** | 536 断言 / 15 正向套件 / 0 失败（另有 1 个反向对照套件，见「三、测试」） |
@@ -31,7 +31,7 @@
 | 项 | 值 |
 |---|---|
 | 分支 | `pr-c-ngs` |
-| HEAD | `07543b9c`（构建时）→ 现今 `5fc1d202`（仅注释订正，二进制不变）|
+| HEAD | `07543b9c`（构建时）→ 现今 `d7803036`（仅注释订正，二进制不变）|
 | 基线 | `f58ed333` |
 | 提交数 | 44（`git rev-list --count f58ed333..pr-c-ngs`） |
 | 构建前工作树 | 干净（`git status --short` 为空） |
@@ -70,7 +70,7 @@ cd vita3k
 git checkout f58ed333
 git checkout -b pr-c-ngs f58ed333
 git am ../patches/commits/c-ngs/*.patch
-git rev-parse --short HEAD          # 应为 5fc1d202（构建包对应 07543b9c，差异仅在注释）
+git rev-parse --short HEAD          # 应为 d7803036（构建包对应 07543b9c，差异仅在注释）
 # 全量干净重建 build-Release
 ```
 
@@ -147,7 +147,7 @@ git rev-parse --short HEAD          # 应为 5fc1d202（构建包对应 07543b9c
 |---|---|---|
 | `pr-a-aac` | `c501be38` | 已推，#4577 |
 | `pr-c-ngs` | `7a823bea`（C43） | 已推，#4576 |
-| `pr-c-ngs` | `5fc1d202`（C44，实机包为 `07543b9c`） | **已推送，PR #4576** |
+| `pr-c-ngs` | `d7803036`（C44，实机包为 `07543b9c`） | **已推送，PR #4576** |
 
 C44 未经用户明确声明不推送。上游 review thread 也不关闭（预审 §六.3）。
 

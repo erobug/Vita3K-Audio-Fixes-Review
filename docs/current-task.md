@@ -151,13 +151,29 @@ A+C 合并 `4610-be23005e-erobug/r38ac`，33,363,456 B）。
 
 | 项 | 结果 |
 |---|---|
-| 上游 `pr-c-ngs` | `1ded0f91` → **`5fc1d202`**（快进，44 提交）|
-| #4576 状态 | `open`，`mergeable: true`，44 提交 / 23 文件 |
+| 上游 `pr-c-ngs` | `1ded0f91` → `5fc1d202`（快进，44 提交）→ **`d7803036`**（45 提交）|
+| #4576 状态 | `open`，`mergeable: true`，45 提交 / 23 文件 |
 | review thread | **41 个，全部 resolved（0 未决）** |
 | 本轮 resolve 的 2 条 | `PRRT_...CFLQX`（`patch_bytes` 溢出）、`PRRT_...C9IWT`（destination generation）|
+| 19:34 新 review 2 点 | 均成立，已在 `d7803036` 修正（仅注释）|
 | `action_required` | 0 |
 | `mergeable_state` | `blocked` —— 首次贡献者需维护者批准 CI，非代码问题 |
 | A 线 #4577 | 未动，仍 `c501be38`，21 thread / 20 resolved |
+
+**19:34 那条新 review 的两点（R39 第二轮）：**
+
+1. **`ngs.cpp:440` 仍把读侧拒绝归因于 generation 匹配。** 这是我自己订正过同一个错误后漏改的
+   第二处——文件末尾那块改了，`is_this_voice` 上方 50 行没改。已改写：`still_live()` 拒绝的是
+   **地址复用的较新 voice**（generation 不同），对**原地址 + 原 generation 但 init 未完成**的记录
+   返回 true，因为 `VoiceLiveness` 没有「初始化完成」标志。未完成 init 那一类由调用图排除，
+   不由读侧排除；并写明调用图日后若加了 catch，这个查询不会兜住。
+
+2. **`next_voice_generation` 是 `uint32_t`，会回绕**，所以「两个 voice 永不共用 generation」这个
+   **无条件**断言不成立。已改为有界表述：计数器是 `uint32_t`，2^32 次注册后重复，1000 次/秒约
+   49.7 天，无实机对局能达到；且该检查并不依赖全局唯一——重复值只有在旧记录仍在表内时才要紧，
+   而表内只保存存活登记。**分数不变宽到 `uint64_t`**：那只把界推到 2^64，仍非无条件，且要跨
+   `ngs.cpp`/`system.h`/`SceNgs.cpp` 改一遍类型，为不可达情形改动过大。用户裁定「改表述行了，
+   实机不可能触发的」。
 
 `mergeable_state: blocked` 的原因是 `erobug` 为首次贡献者，Build/Format/CodeQL 三个 workflow
 停在 `action_required` 等维护者点批准，不是检查失败。这个状态从第一个 PR 起就一直如此。
