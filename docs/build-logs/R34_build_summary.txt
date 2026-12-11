@@ -1,0 +1,76 @@
+Vita3K audio fixes -- R34 build summary
+======================================
+
+What was built, what was not, and what was actually played
+----------------------------------------------------------
+This round was a test-cycle round, so only the combined tree was built.
+
+  combined A+C   BUILT     commit ed130dc0, version 4612-ed130dc0-erobug/r31ac
+                            log R34ac_build.log, BUILD_EXIT=0
+                            A and C code both compile inside it
+
+  PR A alone     NOT BUILT this round. Its commits are aa640f8e (top of pr-a-aac), and they
+                 compile as part of the combined build, but a standalone A build was not run.
+                 A+C green does not mean A standalone was verified.
+
+  PR C alone     NOT REBUILT this round. Its head is d8efc044; the last standalone C build was
+                 R33 (4591-d8efc044, BUILD_EXIT=0) and C has not changed since.
+
+Build command and result
+------------------------
+  _fullbuild2.bat r31ac Release R34ac_build.log
+    wipes every .obj/.pdb/.lib under vita3k/ and tools/, then ninja -f build-Release.ninja
+
+  BUILD_EXIT=0
+  version string inside the binary: Vita3K v0.2.1 4612-ed130dc0-erobug/r31ac
+
+Package and playthrough
+-----------------------
+  Vita3K_R34_AC_ED130DC0  138 files when packed, 96,649,149 bytes
+                          exe SHA-256 matched the build output directory
+                          built in the workspace; the Desktop copy is the run copy only
+
+  In game: voice normal (user report, 2026-12-11).
+  Runtime data captured from the packaged copy's vita3k.log:
+
+    AAC stream: declared 24000 Hz / 1 ch, decoder reports 48000 Hz / 2 ch, 2048 samples/frame.
+
+Tests
+-----
+  18 suites, 478 assertions, all passing.
+
+  codec_partly_decode     67  (test_drain_leaves_room rewritten: a stateful backlog carried
+                               across slots, so the "wrote PCM, still pending" branch runs)
+  mp3_frame_size_test     56  (header_samples_mirror now skips leading zero padding like
+                               production, and both parsing paths get the same padded,
+                               all-zero and short inputs)
+  envelope_segment_test   32  (unchanged this round)
+
+Format
+------
+  clang-format --dry-run --Werror clean on the two files changed this round.
+
+
+R35 rebuild -- after the log-scope fix
+--------------------------------------
+The diagnostic was moved from a process-wide static to a decoder member, which is production
+code, so the R34 binary no longer matched the tree. Rebuilt:
+
+  combined A+C   BUILT   commit d72cfe01, version 4614-d72cfe01-erobug/r31ac
+                            log R35ac_build.log, BUILD_EXIT=0
+
+  In game: NOT yet played for this build. The R34 build (4612) is the one with the playthrough;
+  its behaviour is unchanged by this fix -- the diagnostic only prints.
+
+  PR A alone: still not built standalone. Its head is now c501be38.
+  PR C alone: unchanged at d8efc044, last standalone build 4591-d8efc044.
+
+Open items
+----------
+  1. The direction of the R33 conversion. It was 48000 -> 24000, i.e. downsampling, so the
+     "sample count doubled past the buffer" explanation is retracted. Why it silenced the voice
+     is not established; the pass-through is kept because it is the configuration with a
+     playthrough behind it.
+  2. Whether the guest consumes SAMPLE_RATE at all. The log proves pass-through plays correctly;
+     it does not prove the guest ignores the declared rate.
+  3. ATRAC9 and Envelope tests remain models; connecting them to production is future work.

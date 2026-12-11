@@ -1,7 +1,7 @@
 From 072badf20263977419c152dbe5cc82a360a09586 Mon Sep 17 00:00:00 2001
 From: erobug <erobug@users.noreply.github.com>
 Date: Fri, 11 Dec 2026 07:42:11 +0800
-Subject: [PATCH 10/14] codec: reject an MP3 packet whose header exceeds the
+Subject: [PATCH 10/15] codec: reject an MP3 packet whose header exceeds the
  declared frame size
 
 The guest declares the MPEG version when it creates the decoder, and the PCM budget follows

@@ -157,6 +157,17 @@ static DecodeStats decode_mp3(const uint8_t *data, int size, int channels,
 // over the same version/layer table. Kept identical on purpose -- the point of the R31 case is to
 // exercise the mapping on real header bytes, so any divergence here would defeat it.
 static uint32_t header_samples_mirror(const uint8_t *data, uint32_t size) {
+    if (!data)
+        return 0;
+    // FFmpeg skips leading zero padding before the header, and so does the production validator;
+    // this mirror has to do the same or the two parsers disagree on padded input.
+    while (size > 0 && data[0] == 0x00) {
+        data++;
+        size--;
+    }
+    if (size < 4)
+        return 0;
+
     static const uint16_t frame_samples_table[4][4] = {
         //    Rsvd   3     2     1  < Layer  v Version
         { 0, 576, 1152, 384 }, // 2.5
@@ -297,6 +308,32 @@ int main(void) {
         h[0] = 0x00;
         check("a header without sync reports 0", header_samples_mirror(h, sizeof(h)) == 0);
         check("a 3-byte buffer reports 0", header_samples_mirror(h, 3) == 0);
+
+        // Both parsing paths get the same three inputs, so a mirror that drifts from production
+        // shows up as the two paths disagreeing.
+        uint8_t mono_hdr[4];
+        frame_header(mono_hdr, 2, bitrate_index(2, 64), sample_rate_index(2, 22050), 0, 1);
+        uint8_t padded[5] = { 0x00 };
+        memcpy(padded + 1, mono_hdr, sizeof(mono_hdr));
+
+        printf("  padded header: channels %u / samples %u\n",
+               packet_channels_mirror(padded, sizeof(padded)),
+               header_samples_mirror(padded, sizeof(padded)));
+        check("both paths see the padded header", packet_channels_mirror(padded, sizeof(padded)) == 1
+                && header_samples_mirror(padded, sizeof(padded)) == 576);
+
+        uint8_t zeros4[4] = { 0, 0, 0, 0 };
+        check("all-zero input is unusable on both paths",
+              packet_channels_mirror(zeros4, sizeof(zeros4)) == 0
+                  && header_samples_mirror(zeros4, sizeof(zeros4)) == 0);
+
+        check("a 2-byte buffer is unusable on both paths",
+              packet_channels_mirror(mono_hdr, 2) == 0 && header_samples_mirror(mono_hdr, 2) == 0);
+
+        // A buffer that is only padding has no header at all: the skip must not run off the end.
+        uint8_t all_pad[4] = { 0, 0, 0, 0 };
+        check("padding only is not mistaken for a header",
+              header_samples_mirror(all_pad, sizeof(all_pad)) == 0);
 
         // The decision send() now makes, on the real mapping.
         check("a 576-sample handle refuses a 1152-sample header", v1 > 576);

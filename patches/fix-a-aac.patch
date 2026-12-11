@@ -1,5 +1,5 @@
 diff --git a/vita3k/codec/include/codec/state.h b/vita3k/codec/include/codec/state.h
-index 99c0ea25..82f9c8a8 100644
+index 99c0ea25..52d2808b 100644
 --- a/vita3k/codec/include/codec/state.h
 +++ b/vita3k/codec/include/codec/state.h
 @@ -72,11 +72,144 @@ enum class DecoderQuery {
@@ -215,7 +215,7 @@ index 99c0ea25..82f9c8a8 100644
  };
  
  struct ADPCMHistory {
-@@ -243,12 +411,91 @@ struct AacDecoderState : public DecoderState {
+@@ -243,12 +411,104 @@ struct AacDecoderState : public DecoderState {
      SwrContext *swr = nullptr;
      AVFrame *frame;
      uint32_t es_size_used;
@@ -243,6 +243,19 @@ index 99c0ea25..82f9c8a8 100644
 +     * always supplied in full.
 +     */
 +    bool frame_feedable = false;
++
++    /**
++     * @brief Whether the one-shot diagnostic line for this stream has been written.
++     *
++     * Per decoder instance, not a function-local static: a static is shared by the whole process,
++     * so the first decoder to reach the line silenced it for every decoder, every later game and
++     * every new stream in the same one. Reset by flush(), which is where a new stream starts, so a
++     * clear followed by a new stream logs its own numbers.
++     *
++     * A plain bool is enough because the caller holds codec_mutex for a whole decode operation --
++     * the same lock that already protects output_capacity and the rest of the per-call state.
++     */
++    bool stream_info_logged = false;
 +
 +    /**
 +     * @brief Set when the resampler could not be rebuilt for the layout of a new frame.
@@ -308,23 +321,21 @@ index 99c0ea25..82f9c8a8 100644
      ~AacDecoderState() override;
  };
 diff --git a/vita3k/codec/src/aac.cpp b/vita3k/codec/src/aac.cpp
-index ba2364a7..6505680d 100644
+index ba2364a7..85520fc8 100644
 --- a/vita3k/codec/src/aac.cpp
 +++ b/vita3k/codec/src/aac.cpp
-@@ -30,7 +30,11 @@ extern "C" {
+@@ -30,7 +30,9 @@ extern "C" {
  
  #include <util/log.h>
  
 -AacDecoderState::AacDecoderState(uint32_t sample_rate, uint32_t channels) {
-+#include <atomic>
-+
 +AacDecoderState::AacDecoderState(uint32_t sample_rate, uint32_t channels)
 +    : out_channels(channels)
 +    , out_sample_rate(static_cast<int>(sample_rate)) {
      codec = avcodec_find_decoder(AV_CODEC_ID_AAC);
      assert(codec);
  
-@@ -44,17 +48,90 @@ AacDecoderState::AacDecoderState(uint32_t sample_rate, uint32_t channels) {
+@@ -44,17 +46,90 @@ AacDecoderState::AacDecoderState(uint32_t sample_rate, uint32_t channels) {
      context->sample_rate = sample_rate;
  
      int err = avcodec_open2(context, codec, nullptr);
@@ -422,7 +433,7 @@ index ba2364a7..6505680d 100644
  }
  
  AacDecoderState::~AacDecoderState() {
-@@ -64,27 +141,46 @@ AacDecoderState::~AacDecoderState() {
+@@ -64,27 +139,46 @@ AacDecoderState::~AacDecoderState() {
  
  uint32_t AacDecoderState::get(DecoderQuery query) {
      switch (query) {
@@ -474,7 +485,7 @@ index ba2364a7..6505680d 100644
      if (len < 0) {
          LOG_WARN("Error sending Aac packet: {}.", codec_error_name(len));
          return false;
-@@ -92,22 +188,218 @@ bool AacDecoderState::send(const uint8_t *data, uint32_t size) {
+@@ -92,22 +186,221 @@ bool AacDecoderState::send(const uint8_t *data, uint32_t size) {
  
      es_size_used = static_cast<uint32_t>(len);
  
@@ -499,8 +510,8 @@ index ba2364a7..6505680d 100644
 +    // rate the guest asked for, the rate and layout libavcodec reports, and how many samples a frame
 +    // carries. That is the evidence this question needs -- whether the reported rate and the sample
 +    // count describe the same duration -- and it cannot be settled from the repository alone.
-+    static std::atomic<bool> logged_stream{ false };
-+    if (!logged_stream.exchange(true)) {
++    if (!stream_info_logged) {
++        stream_info_logged = true;
 +        LOG_WARN("AAC stream: declared {} Hz / {} ch, decoder reports {} Hz / {} ch, {} samples/frame.",
 +            out_sample_rate, out_channels, frame->sample_rate, frame->ch_layout.nb_channels,
 +            frame->nb_samples);
@@ -530,6 +541,9 @@ index ba2364a7..6505680d 100644
  
 +bool AacDecoderState::flush() {
 +    DecoderState::flush();
++
++    // A clear starts a new stream, so the next one logs its own numbers.
++    stream_info_logged = false;
 +
 +    // libavcodec is now reset, but the resampler still holds samples decoded from the previous
 +    // stream. Rebuilding it drops that backlog and returns it to the guest's declared layout, so

@@ -442,105 +442,136 @@ static void test_mp3_header_mismatch(void) {
     check("and it writes its own frame size", narrower.pcm_written == 576 * 2);
 }
 
-// ---- R32: the room a drain leaves behind -------------------------------------------------------
+// ---- the room a drain leaves behind, modelled across slots --------------------------------------
 //
-// The pre-send drain empties the backlog, then used to continue unconditionally. sceAudiodecDecode
-// has one slot, so that ended the call with es_size_used == 0 even when the slot still had room and
-// the guest had supplied a packet.
-struct DrainSlot {
-    uint32_t pcm_given = 0;
-    bool es_consumed = false;
+// decode_audio_frames walks nb_frames slots. Each slot has its own budget; the pre-send drain
+// empties the resampler's backlog into the slot and then either falls through to send, moves to
+// the next slot, or ends the call.
+//
+// The branch this exercises is the one the R32 test missed: the drain WROTE PCM and the backlog is
+// STILL not empty because the slot filled up. The old code ended the call there; the new code moves
+// to the next slot, which is the only way the remaining backlog ever gets delivered in one call.
+struct DrainModel {
+    uint32_t budget = 1536;          ///< bytes per slot
+    uint32_t bytes_per_sample = 2;   ///< mono 16-bit
+    uint32_t backlog = 0;            ///< PCM still queued in the resampler
+    uint32_t frame_bytes = 2048;     ///< one decoded frame, for the send decision
 };
 
-static DrainSlot drain_slot(bool fall_through, uint32_t budget, uint32_t backlog_bytes,
-                            uint32_t bytes_per_sample) {
-    DrainSlot out;
-    out.pcm_given = backlog_bytes < budget ? backlog_bytes : budget;
-    if (!fall_through)
-        return out; // old shape: the call ends here
+struct CallResult {
+    uint32_t written = 0;            ///< PCM handed to the guest over the whole call
+    uint32_t slots_written = 0;      ///< slots that received anything
+    bool es_consumed = false;        ///< a packet was sent
+    bool ended_early = false;        ///< the call stopped before using every slot
+};
 
-    const uint32_t remaining = budget - out.pcm_given;
-    if (remaining >= bytes_per_sample)
-        out.es_consumed = true; // room left, so the gate lets the packet through
+// One slot. `old_behaviour` reproduces the break the review found.
+static bool run_one_slot(DrainModel &m, bool old_behaviour, CallResult &out) {
+    uint32_t given_this_slot = 0;
+
+    if (m.backlog > 0) {
+        const uint32_t given_before = m.backlog;
+        uint32_t room = m.budget;
+        while (m.backlog > 0 && room >= m.bytes_per_sample) {
+            uint32_t take = m.backlog < room ? m.backlog : room;
+            take -= take % m.bytes_per_sample;   // whole samples only
+            if (take == 0)
+                break;
+            m.backlog -= take;
+            room -= take;
+            given_this_slot += take;
+        }
+        out.written += given_this_slot;
+        if (given_this_slot > 0)
+            out.slots_written++;
+
+        if (m.backlog > 0) {
+            const bool wrote = m.backlog != given_before;
+            if (old_behaviour) {
+                out.ended_early = true;
+                return false;                    // the old break
+            }
+            // Wrote PCM and the slot is full: the rest belongs in the next slot.
+            if (wrote)
+                return true;                     // continue
+            out.ended_early = true;
+            return false;                        // no progress anywhere: end the call
+        }
+
+        // Backlog emptied. Only send if the room left is not already full.
+        if (room < m.bytes_per_sample)
+            return true;                         // slot full: advance without sending
+    }
+
+    // The send gate: the slot has to hold one whole frame.
+    if (m.backlog == 0 && m.frame_bytes <= m.budget) {
+        out.es_consumed = true;
+        out.written += m.frame_bytes;
+        out.slots_written++;
+    }
+    return true;
+}
+
+static CallResult run_call(DrainModel m, uint32_t slots, bool old_behaviour) {
+    CallResult out;
+    for (uint32_t i = 0; i < slots; i++) {
+        if (!run_one_slot(m, old_behaviour, out))
+            break;
+        if (i + 1 == slots)
+            break;
+    }
     return out;
 }
 
-// A pre-send drain that still holds audio must not let the packet through either: the slot
-// cannot take the rest of the backlog, let alone another frame.
-static bool drain_then_send_when_pending(bool fall_through, uint32_t budget, uint32_t backlog,
-                                         uint32_t bytes_per_sample) {
-    if (backlog > 0) {
-        const uint32_t taken = backlog < budget ? backlog : budget;
-        if (taken >= budget)
-            return false; // slot full: break out of the call, nothing consumed
-        if (backlog > taken)
-            return false; // backlog still pending: the existing break
-        // backlog emptied
-        if (!fall_through)
-            return false; // old shape
-        return (budget - taken) >= bytes_per_sample;
-    }
-    return true; // no backlog: the gate decides
-}
-
 static void test_drain_leaves_room(void) {
-    std::printf("\nR32 a drained backlog does not end the call when room remains\n");
+    std::printf("\nR32/R35 a slot that fills up must not end the call\n");
 
-    // Mono AAC, 1536-byte budget: a 1024-sample frame is 2048 bytes, so 256 samples (512 bytes) stay
-    // queued. The next call drains those 512 bytes and has 1024 left.
-    const uint32_t budget = 1536;
-    const uint32_t bytes_per_sample = 2; // mono, 16-bit
-    const uint32_t backlog = 512;
+    // Slot 4096 holds one 2048-byte frame. A 6144-byte backlog therefore fills slot 0 exactly and
+    // leaves 2048 queued, which is the branch under test.
+    const uint32_t slots = 3;
 
-    const DrainSlot old_outcome = drain_slot(false, budget, backlog, bytes_per_sample);
-    check("old: the backlog is drained", old_outcome.pcm_given == 512);
-    check("old: the packet is never sent", !old_outcome.es_consumed);
+    DrainModel m;
+    m.budget = 4096;
+    m.frame_bytes = 2048;
+    m.backlog = 6144;
 
-    const DrainSlot new_outcome = drain_slot(true, budget, backlog, bytes_per_sample);
-    check("new: the backlog is drained", new_outcome.pcm_given == 512);
-    check("new: the remaining 1024 bytes are used", new_outcome.es_consumed);
+    const CallResult old_outcome = run_call(m, slots, true);
+    const CallResult new_outcome = run_call(m, slots, false);
 
-    // A drain that fills the slot must still skip the send: there is nowhere to put another frame.
-    const DrainSlot full = drain_slot(true, budget, budget, bytes_per_sample);
-    check("a full slot still skips the send", !full.es_consumed);
+    std::printf("  backlog 6144, slot 4096: old wrote %u (early=%d), new wrote %u (early=%d), es=%d\n",
+        old_outcome.written, (int)old_outcome.ended_early, new_outcome.written,
+        (int)new_outcome.ended_early, (int)new_outcome.es_consumed);
 
-    // One byte short of an interleaved sample is also a skip, not a send into no room.
-    const DrainSlot almost = drain_slot(true, budget, budget - (bytes_per_sample - 1), bytes_per_sample);
-    check("a slot without room for one sample skips the send", !almost.es_consumed);
+    check("old: the first slot drains its full budget", old_outcome.written == 4096);
+    check("old: and the call ends there", old_outcome.ended_early);
+    check("old: no packet is ever sent", !old_outcome.es_consumed);
+    check("new: the first slot also fills", new_outcome.slots_written >= 1);
+    check("new: the call continues to the next slot", !new_outcome.ended_early);
+    check("new: the remaining backlog gets delivered", new_outcome.written > old_outcome.written);
+    check("new: and a packet is sent", new_outcome.es_consumed);
 
-    // Case 3 from the review: a backlog that is still pending must not be added to.
-    check("a still-pending backlog keeps the packet unsent",
-          !drain_then_send_when_pending(true, budget, budget * 2, bytes_per_sample));
+    // A backlog smaller than one slot: the drain empties it and the slot still has room, so the
+    // packet goes out. This is the case the old test only modelled.
+    DrainModel small;
+    small.budget = 4096;
+    small.frame_bytes = 2048;
+    small.backlog = 1024;
+    const CallResult small_old = run_call(small, slots, true);
+    const CallResult small_new = run_call(small, slots, false);
+    check("a small backlog is fully drained by the old shape too", small_old.written >= 1024);
+    check("and the new shape sends the packet as well", small_new.es_consumed);
 
-    // R33: a drain that wrote PCM and left the slot full must hand the next slot a chance instead
-    // of ending the call. The model's fall-through is exactly that; the old break is modelled by
-    // the same call with fall_through=false.
-    struct { uint32_t backlog; bool wrote; } seq[] = {
-        { 512, true },   // slot 0 drains part of the backlog and fills up
-        { 0, false },    // slot 1 has the rest available to send into
-    };
-    int slots_used = 0;
-    for (int i = 0; i < 2; i++) {
-        if (drain_then_send_when_pending(true, budget, seq[i].backlog, bytes_per_sample))
-            slots_used++;
-    }
-    check("a slot that fills up does not stop the call", slots_used >= 1);
-    check("and the old shape did the same", !drain_then_send_when_pending(false, budget, budget * 2, bytes_per_sample));
-
-    // Case 4: DecodeNFrames walks slots in order. A drain that frees room in one slot must let
-    // that slot send, and the next slot must still get its own chance.
-    struct Slot { bool sends; };
-    Slot slots[2];
-    uint32_t pcm_given = 0;
-    for (int i = 0; i < 2; i++) {
-        const uint32_t backlog_here = (i == 0) ? 512u : 0u;
-        slots[i].sends = drain_then_send_when_pending(true, budget, backlog_here, bytes_per_sample);
-        if (slots[i].sends)
-            pcm_given += budget / 2; // one frame's worth, for the arithmetic of the assertion
-    }
-    check("a multi-slot call sends from the drained slot", slots[0].sends);
-    check("and the following slot is still usable", slots[1].sends);
-    check("so the call writes more than the single slot it used to", pcm_given > budget / 2);
+    // No progress at all: the backlog is smaller than one sample, so neither shape may spin.
+    DrainModel stuck;
+    stuck.budget = 4096;
+    stuck.frame_bytes = 2048;
+    stuck.backlog = 1;
+    const CallResult stuck_old = run_call(stuck, slots, true);
+    const CallResult stuck_new = run_call(stuck, slots, false);
+    check("a sub-sample backlog ends the call in both shapes",
+          stuck_old.ended_early && stuck_new.ended_early);
+    check("and neither sends a packet into no room",
+          !stuck_old.es_consumed && !stuck_new.es_consumed);
 }
 
 // ---- R33: a flush must invalidate the frame ---------------------------------------------------

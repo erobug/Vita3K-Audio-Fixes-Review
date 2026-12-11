@@ -1,0 +1,83 @@
+From c501be388d9a7da149705cae117e092e0e336a9b Mon Sep 17 00:00:00 2001
+From: erobug <erobug@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 20:15:57 +0800
+Subject: [PATCH 15/15] codec: scope the AAC stream diagnostic to the decoder,
+ not the process
+
+The one-shot log used a function-local `static std::atomic<bool>`, which is one flag for the
+whole process: the first decoder to reach the line silenced it for every other decoder, every
+later game and every new stream in the same one. That contradicts the intent -- one line per
+stream -- so it is now a decoder member.
+
+Reset happens in flush(), which is where a new stream begins, so a clear followed by a new
+stream logs its own numbers. A plain bool is enough: the caller holds codec_mutex for a whole
+decode operation, the same lock that already protects output_capacity and the rest of the
+per-call state, so the flag cannot race.
+
+<atomic> is no longer needed in this file.
+---
+ vita3k/codec/include/codec/state.h | 13 +++++++++++++
+ vita3k/codec/src/aac.cpp           |  9 +++++----
+ 2 files changed, 18 insertions(+), 4 deletions(-)
+
+diff --git a/vita3k/codec/include/codec/state.h b/vita3k/codec/include/codec/state.h
+index 82f9c8a8..52d2808b 100644
+--- a/vita3k/codec/include/codec/state.h
++++ b/vita3k/codec/include/codec/state.h
+@@ -436,6 +436,19 @@ struct AacDecoderState : public DecoderState {
+      */
+     bool frame_feedable = false;
+ 
++    /**
++     * @brief Whether the one-shot diagnostic line for this stream has been written.
++     *
++     * Per decoder instance, not a function-local static: a static is shared by the whole process,
++     * so the first decoder to reach the line silenced it for every decoder, every later game and
++     * every new stream in the same one. Reset by flush(), which is where a new stream starts, so a
++     * clear followed by a new stream logs its own numbers.
++     *
++     * A plain bool is enough because the caller holds codec_mutex for a whole decode operation --
++     * the same lock that already protects output_capacity and the rest of the per-call state.
++     */
++    bool stream_info_logged = false;
++
+     /**
+      * @brief Set when the resampler could not be rebuilt for the layout of a new frame.
+      *
+diff --git a/vita3k/codec/src/aac.cpp b/vita3k/codec/src/aac.cpp
+index 6505680d..85520fc8 100644
+--- a/vita3k/codec/src/aac.cpp
++++ b/vita3k/codec/src/aac.cpp
+@@ -30,8 +30,6 @@ extern "C" {
+ 
+ #include <util/log.h>
+ 
+-#include <atomic>
+-
+ AacDecoderState::AacDecoderState(uint32_t sample_rate, uint32_t channels)
+     : out_channels(channels)
+     , out_sample_rate(static_cast<int>(sample_rate)) {
+@@ -209,8 +207,8 @@ bool AacDecoderState::send(const uint8_t *data, uint32_t size) {
+     // rate the guest asked for, the rate and layout libavcodec reports, and how many samples a frame
+     // carries. That is the evidence this question needs -- whether the reported rate and the sample
+     // count describe the same duration -- and it cannot be settled from the repository alone.
+-    static std::atomic<bool> logged_stream{ false };
+-    if (!logged_stream.exchange(true)) {
++    if (!stream_info_logged) {
++        stream_info_logged = true;
+         LOG_WARN("AAC stream: declared {} Hz / {} ch, decoder reports {} Hz / {} ch, {} samples/frame.",
+             out_sample_rate, out_channels, frame->sample_rate, frame->ch_layout.nb_channels,
+             frame->nb_samples);
+@@ -241,6 +239,9 @@ bool AacDecoderState::send(const uint8_t *data, uint32_t size) {
+ bool AacDecoderState::flush() {
+     DecoderState::flush();
+ 
++    // A clear starts a new stream, so the next one logs its own numbers.
++    stream_info_logged = false;
++
+     // libavcodec is now reset, but the resampler still holds samples decoded from the previous
+     // stream. Rebuilding it drops that backlog and returns it to the guest's declared layout, so
+     // the next stream starts from a known state instead of inheriting the previous one's channel
+-- 
+2.56.0.windows.4.niugit
+

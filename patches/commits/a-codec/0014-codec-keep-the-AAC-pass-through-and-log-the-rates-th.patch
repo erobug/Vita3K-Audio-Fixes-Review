@@ -1,7 +1,7 @@
 From aa640f8e77b3a92a4c73d6a715e7dab96fb27905 Mon Sep 17 00:00:00 2001
 From: erobug <erobug@users.noreply.github.com>
 Date: Fri, 11 Dec 2026 19:50:19 +0800
-Subject: [PATCH 14/14] codec: keep the AAC pass-through, and log the rates
+Subject: [PATCH 14/15] codec: keep the AAC pass-through, and log the rates
  that would decide it
 
 Converting the decoder's output to the declared rate silenced the voice in game. The likely
