@@ -1,0 +1,90 @@
+From 2e6143af4767f19a8c79152d14d368700f915d19 Mon Sep 17 00:00:00 2001
+From: erobug <erobug@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 08:07:52 +0800
+Subject: [PATCH] DIAGNOSTIC: record the NGS clock and the rate each player
+ source declares
+
+The clock evidence so far covers the sceAudioOut side and the AAC decoder, but not
+the path where a guest hands PCM to NGS. That was the largest remaining gap: if any
+title tells NGS its PCM is at one rate while the samples are at another, the player
+module resamples and the speed depends on that declaration, not on anything the AAC
+decoder reports.
+
+Three lines, no behaviour change:
+
+  * init_system records the NGS system sample rate -- the rate it mixes and outputs
+    at, which is its clock. Until now the NGS side had no observable clock at all.
+  * PlayerModule records, whenever a source's rate changes, the rate the guest
+    declared, the scalar, the channel count, the source type, the NGS system rate,
+    and whether the two differ (resample=1). That last flag is the question.
+  * The AT9 path already logged that playback-rate scaling was requested, but once
+    per process and without numbers. It now prints declared frequency, scalar and
+    system rate every time it builds a resampler.
+
+Diagnostic only, on top of the pass-through baseline, so what it measures is the
+shipped configuration rather than the experimental conversion.
+---
+ vita3k/ngs/src/modules/atrac9.cpp |  4 +++-
+ vita3k/ngs/src/modules/player.cpp | 13 +++++++++++++
+ vita3k/ngs/src/ngs.cpp            |  6 ++++++
+ 3 files changed, 22 insertions(+), 1 deletion(-)
+
+diff --git a/vita3k/ngs/src/modules/atrac9.cpp b/vita3k/ngs/src/modules/atrac9.cpp
+index 18050a14..fc3546d0 100644
+--- a/vita3k/ngs/src/modules/atrac9.cpp
++++ b/vita3k/ngs/src/modules/atrac9.cpp
+@@ -253,7 +253,9 @@ bool Atrac9Module::decode_more_data(KernelState &kern, const MemState &mem, cons
+ 
+     const int32_t sample_rate = data.parent->rack->system->sample_rate;
+     if (params->playback_scalar != 1 || static_cast<int>(std::round(params->playback_frequency)) != sample_rate) {
+-        LOG_INFO_ONCE("The currently running game requests playback rate scaling when decoding audio. Audio might crackle.");
++        LOG_INFO("The currently running game requests playback rate scaling when decoding audio. "
++                 "freq={} scalar={} sys_rate={}. Audio might crackle.",
++            params->playback_frequency, params->playback_scalar, sample_rate);
+         double src_sample_rate = params->playback_frequency;
+         if (params->playback_scalar != 1.0f) {
+             src_sample_rate *= params->playback_scalar;
+diff --git a/vita3k/ngs/src/modules/player.cpp b/vita3k/ngs/src/modules/player.cpp
+index 41d0e7ab..6972b51c 100644
+--- a/vita3k/ngs/src/modules/player.cpp
++++ b/vita3k/ngs/src/modules/player.cpp
+@@ -94,6 +94,19 @@ void PlayerModule::on_param_change(const MemState &mem, ModuleData &data) {
+ 
+     // if playback scaling changed, reset the rate resampler
+     if (old_params->playback_frequency != new_params->playback_frequency || old_params->playback_scalar != new_params->playback_scalar) {
++        // Diagnostic for the clock question. playback_frequency is the rate the guest declares for this
++        // source; sys_rate is the rate NGS mixes at. When they differ the player resamples, which is the
++        // one path where a guest could still turn a sample-rate mismatch into wrong speed. Recording both
++        // makes that visible per voice instead of leaving it to inference.
++        const int32_t sys_rate = (data.parent && data.parent->rack && data.parent->rack->system)
++            ? data.parent->rack->system->sample_rate
++            : 0;
++        const int32_t declared = static_cast<int32_t>(std::lround(new_params->playback_frequency));
++        LOG_INFO("NGS player: declared_freq={} scalar={} channels={} type={} sys_rate={} resample={}.",
++            new_params->playback_frequency, new_params->playback_scalar,
++            static_cast<int32_t>(new_params->channels), static_cast<int32_t>(new_params->type),
++            sys_rate, static_cast<int32_t>(sys_rate > 0 && declared != sys_rate));
++
+         ADPCMHistory hist_empty{};
+         std::fill_n(logical->adpcm_history, SCE_NGS_PLAYER_MAX_PCM_CHANNELS, hist_empty);
+ 
+diff --git a/vita3k/ngs/src/ngs.cpp b/vita3k/ngs/src/ngs.cpp
+index 81fb65de..91138ca3 100644
+--- a/vita3k/ngs/src/ngs.cpp
++++ b/vita3k/ngs/src/ngs.cpp
+@@ -1166,6 +1166,12 @@ bool init_system(State &ngs, const MemState &mem, SceNgsSystemInitParams *parame
+     sys->max_voices = parameters->max_voices;
+     sys->granularity = parameters->granularity;
+     sys->sample_rate = parameters->sample_rate;
++    // Diagnostic for the clock question: this is the rate NGS mixes and outputs at, i.e. its clock.
++    // If a guest feeds PCM at a different rate, the player module has to resample, and that shows up
++    // in the line below as resample=1. Until this was recorded, the NGS side of the audio path had no
++    // observable clock at all.
++    LOG_INFO("NGS sys: sample_rate={} max_racks={} max_voices={} granularity={}.",
++        parameters->sample_rate, parameters->max_racks, parameters->max_voices, parameters->granularity);
+ 
+     ngs.systems.push_back(sys);
+     return true;
+-- 
+2.56.0.windows.4.niugit
+

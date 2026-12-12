@@ -116,6 +116,7 @@ B 组该标志可由日志推导：`drainable=0` 且同行 `feedable=0`、`delay
 | `results-r1.md` | 第一轮实机结果与分析（PCSG01124） |
 | `clock-determination.md` | **时钟判定：四轮采集整合，CodeRabbit Major 的证据** |
 | `experiment-rate-restore.md` | 恢复速率转换的实验方案 + 结果 |
+| `experiment-ngs-clock.md` | **加测：NGS 侧时钟与声明速率探针（待跑）** |
 | `logs/*.log` | 七份原始日志（第一/二轮诊断、直通、实验转换），全部可复核 |
 
 ## 七、构建过程中遇到并已解决的问题
