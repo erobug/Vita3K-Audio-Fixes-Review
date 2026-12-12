@@ -1,0 +1,687 @@
+[08:00:49.804] |I| [config::init_config]: log-level: trace
+[08:00:50.360] |I| [main]: Vita3K v0.2.1 4616-34d7b990-erobug/xc-old
+[08:00:50.360] |I| [main]: OS: Windows 11 Version 26H2
+[08:00:50.361] |I| [main]: CPU: Intel(R) Core(TM) Ultra 7 255H | 16 Threads | 3.69 GHz | AVX+ | FMA3
+[08:00:50.361] |I| [main]: Available ram memory: 32188 MiB
+[08:00:50.361] |I| [app::init]: Base path: C:\Users\28940\Desktop\Vita3K_AB\XC_old\
+[08:00:50.361] |I| [app::init]: VitaFS path: C:\Users\28940\AppData\Roaming\Vita3K\Vita3K\
+[08:00:50.375] |E| [discordrpc::init]: Failed to initialize Discord Rich Presence, err_code: 4
+[08:00:50.378] |I| [export_library_init_taihen]: taiHEN: HLE module initialized
+[08:00:50.835] |W| [compat::load_from_disk]: DB not found at C:\Users\28940\Desktop\Vita3K_AB\XC_old\cache\app_compat_db.xml
+[08:00:51.178] |I| [ThemeManager::apply_theme_entry]: Loaded stylesheet 'light' from :/themes/light/light.qss
+[08:00:57.999] |D| [app::AppSessionController::set_phase]: App session phase: Idle -> Launching
+[08:00:58.083] |I| [renderer::vulkan::VKState::create]: Vulkan RGBA4444 optimal tiling features: { SampledImage | BlitSrc | SampledImageFilterLinear | TransferSrc | TransferDst | SampledImageFilterMinmax }; surface usage query: ErrorFormatNotSupported
+[08:00:58.083] |I| [renderer::vulkan::VKState::create]: Vulkan device: NVIDIA GeForce RTX 5060 Laptop GPU
+[08:00:58.083] |I| [renderer::vulkan::VKState::create]: Driver version: 573.66.0.0
+[08:00:58.419] |I| [renderer::vulkan::ScreenRenderer::setup]: Your device support high deep stencil quality
+[08:00:58.421] |I| [renderer::vulkan::ScreenRenderer::setup]: Present mode: Mailbox
+[08:00:58.615] |I| [renderer::State::init_overlay_font_dirs]: Overlay font firmware dir: C:\Users\28940\AppData\Roaming\Vita3K\Vita3K\sa0\data\font\pvf/
+[08:00:58.615] |I| [renderer::State::init_overlay_font_dirs]: Overlay font system dirs: 1 entries
+[08:00:58.615] |D| [renderer::State::init_overlay_font_dirs]:   system font dir: C:/windows/Fonts/
+[08:00:58.619] |I| [renderer::vulkan::VKState::late_init]: Vulkan RGBA4444 render surfaces: RGBA8 fallback (native surface usages unsupported)
+[08:00:58.619] |I| [renderer::vulkan::VKState::late_init]: The Vulkan renderer is using texture viewport for better performance
+[08:00:58.619] |I| [renderer::vulkan::VKState::late_init]: Using the following memory mapping method: Double buffer
+[08:00:58.654] |I| [renderer::vulkan::PipelineCache::set_async_compilation]: Enabling asynchronous pipeline compilation with 6 threads
+[08:00:58.688] |I| [load_app_impl]: CPU Optimisation state: true
+[08:00:58.688] |I| [load_app_impl]: ngs state: true
+[08:00:58.688] |I| [load_app_impl]: Resolution multiplier: 1
+[08:00:58.688] |I| [load_app_impl]: modules mode: Automatic
+[08:00:58.688] |I| [load_app_impl]: Title: 金色のコルダ２ff フォルテッシモ
+[08:00:58.688] |I| [load_app_impl]: Serial: PCSG01124
+[08:00:58.688] |I| [load_app_impl]: Version: 1.00
+[08:00:58.688] |I| [load_app_impl]: Category: gd
+[08:00:58.693] |I| [load_module]: Loading module "app0:eboot.bin"
+[08:00:58.698] |T| [load_self]: ELF Header: e_type: 0xFE04, e_machine: 0x28, e_version: 0x1, e_entry: 0x208578, e_phoff: 0x34, e_shoff: 0x0, e_flags: 0x5000000, e_ehsize: 0x34, e_phentsize: 0x20, e_phnum: 0x5, e_shentsize: 0x0, e_shnum: 0x0, e_shstrndx: 0x0
+[08:00:58.708] |I| [load_self]: app0:eboot.bin: Skipping special segment 0x6FFFFF01...
+[08:00:58.708] |I| [load_self]: Loaded module segment 0 @ [0x81000000 - 0x81267C4C / 0x81000000] (size: 0x00267C4C) of module app0:eboot.bin
+[08:00:58.708] |I| [load_self]: Loaded module segment 1 @ [0x81268000 - 0x83A64F30 / 0x81268000] (size: 0x027FCF30) of module app0:eboot.bin
+[08:00:58.708] |I| [load_self]: Linking SELF app0:eboot.bin...
+[08:00:58.708] |I| [load_self]: eboot.bin module NID: 0x3B685999
+[08:00:58.708] |D| [var_stub]: 	NID NOT FOUND 0x36878958 (UNRECOGNISED), setting to stub value 0xDEADBEEF
+[08:00:58.708] |D| [var_stub]: 	NID NOT FOUND 0x3CE6109D (UNRECOGNISED), setting to stub value 0xDEADBEEF
+[08:00:58.708] |D| [var_stub]: 	NID NOT FOUND 0xDDF9BB09 (UNRECOGNISED), setting to stub value 0xDEADBEEF
+[08:00:58.708] |D| [var_stub]: 	NID NOT FOUND 0x2451AF0A (UNRECOGNISED), setting to stub value 0xDEADBEEF
+[08:00:58.708] |D| [var_stub]: 	NID NOT FOUND 0x35E135A0 (UNRECOGNISED), setting to stub value 0xDEADBEEF
+[08:00:58.708] |D| [var_stub]: 	NID NOT FOUND 0x53F02A18 (UNRECOGNISED), setting to stub value 0xDEADBEEF
+[08:00:58.708] |D| [var_stub]: 	NID NOT FOUND 0x6BC74629 (UNRECOGNISED), setting to stub value 0xDEADBEEF
+[08:00:58.708] |D| [var_stub]: 	NID NOT FOUND 0x7321E731 (UNRECOGNISED), setting to stub value 0xDEADBEEF
+[08:00:58.708] |D| [var_stub]: 	NID NOT FOUND 0xF79AE8E1 (UNRECOGNISED), setting to stub value 0xDEADBEEF
+[08:00:58.708] |I| [load_module::<lambda_1>::operator ()]: Module Corda2_Vita_Release (at "app0:eboot.bin") loaded
+[08:00:58.708] |I| [load_app_impl]: Main executable Corda2_Vita_Release (eboot.bin) loaded
+[08:00:58.709] |I| [load_app_impl]: Main executable NID: 0x3B685999 (for the NID attribute of a patch)
+[08:00:58.709] |I| [get_patches]: Found 0 patches for titleid PCSG01124
+[08:00:58.709] |D| [cheat::load]: No cheat file found for PCSG01124 in C:\Users\28940\Desktop\Vita3K_AB\XC_old\cheats
+[08:00:58.709] |I| [load_module]: Loading module "os0:kd/bootimage.skprx"
+[08:00:58.729] |T| [load_self]: ELF Header: e_type: 0xFE04, e_machine: 0x28, e_version: 0x1, e_entry: 0x0, e_phoff: 0x34, e_shoff: 0x0, e_flags: 0x5000000, e_ehsize: 0x34, e_phentsize: 0x20, e_phnum: 0x3, e_shentsize: 0x0, e_shnum: 0x0, e_shstrndx: 0x0
+[08:00:58.730] |I| [load_self]: Loaded module segment 0 @ [0x8000F000 - 0x80319E5C / 0x81000000] (size: 0x0030AE5C) of module os0:kd/bootimage.skprx
+[08:00:58.730] |I| [load_self]: Linking SELF os0:kd/bootimage.skprx...
+[08:00:58.730] |I| [load_module::<lambda_1>::operator ()]: Module SceKernelBootimage (at "os0:kd/bootimage.skprx") loaded
+[08:00:58.731] |I| [load_module]: Loading module "os0:kd/sysmodule.skprx"
+[08:00:58.731] |T| [load_self]: ELF Header: e_type: 0xFE04, e_machine: 0x28, e_version: 0x1, e_entry: 0x1010, e_phoff: 0x34, e_shoff: 0x0, e_flags: 0x5000000, e_ehsize: 0x34, e_phentsize: 0x20, e_phnum: 0x3, e_shentsize: 0x0, e_shnum: 0x0, e_shstrndx: 0x0
+[08:00:58.731] |I| [load_self]: Loaded module segment 0 @ [0x8031A000 - 0x8031CD74 / 0x81000000] (size: 0x00002D74) of module os0:kd/sysmodule.skprx
+[08:00:58.731] |I| [load_self]: Loaded module segment 1 @ [0x8031D000 - 0x8031D004 / 0x81003000] (size: 0x00000004) of module os0:kd/sysmodule.skprx
+[08:00:58.731] |I| [load_self]: Linking ELF os0:kd/sysmodule.skprx...
+[08:00:58.731] |D| [var_stub]: 	NID NOT FOUND 0x99EEBD1F (UNRECOGNISED), setting to stub value 0xDEADBEEF
+[08:00:58.731] |I| [load_module::<lambda_1>::operator ()]: Module SceSysmodule (at "os0:kd/sysmodule.skprx") loaded
+[08:00:58.731] |I| [load_module]: Loading module "app0:sce_module/libc.suprx"
+[08:00:58.733] |T| [load_self]: ELF Header: e_type: 0xFE04, e_machine: 0x28, e_version: 0x1, e_entry: 0x3C4DC, e_phoff: 0x34, e_shoff: 0x0, e_flags: 0x5000000, e_ehsize: 0x34, e_phentsize: 0x20, e_phnum: 0x5, e_shentsize: 0x0, e_shnum: 0x0, e_shstrndx: 0x0
+[08:00:58.733] |I| [load_self]: app0:sce_module/libc.suprx: Skipping special segment 0x6FFFFF01...
+[08:00:58.733] |I| [load_self]: Loaded module segment 0 @ [0x8031F000 - 0x803708A4 / 0x81000000] (size: 0x000518A4) of module app0:sce_module/libc.suprx
+[08:00:58.733] |I| [load_self]: Loaded module segment 1 @ [0x80371000 - 0x803738A0 / 0x81052000] (size: 0x000028A0) of module app0:sce_module/libc.suprx
+[08:00:58.733] |I| [load_self]: Linking SELF app0:sce_module/libc.suprx...
+[08:00:58.733] |I| [load_module::<lambda_1>::operator ()]: Module SceLibc (at "app0:sce_module/libc.suprx") loaded
+[08:00:58.733] |I| [load_module]: Loading module "app0:sce_module/libfios2.suprx"
+[08:00:58.734] |T| [load_self]: ELF Header: e_type: 0xFE04, e_machine: 0x28, e_version: 0x1, e_entry: 0x23F08, e_phoff: 0x34, e_shoff: 0x0, e_flags: 0x5000000, e_ehsize: 0x34, e_phentsize: 0x20, e_phnum: 0x5, e_shentsize: 0x0, e_shnum: 0x0, e_shstrndx: 0x0
+[08:00:58.734] |I| [load_self]: app0:sce_module/libfios2.suprx: Skipping special segment 0x6FFFFF01...
+[08:00:58.734] |I| [load_self]: Loaded module segment 0 @ [0x80374000 - 0x803A0CBF / 0x81000000] (size: 0x0002CCBF) of module app0:sce_module/libfios2.suprx
+[08:00:58.734] |I| [load_self]: Loaded module segment 1 @ [0x803A1000 - 0x803A6255 / 0x8102D000] (size: 0x00005255) of module app0:sce_module/libfios2.suprx
+[08:00:58.734] |I| [load_self]: Linking SELF app0:sce_module/libfios2.suprx...
+[08:00:58.734] |I| [load_module::<lambda_1>::operator ()]: Module SceLibFios2 (at "app0:sce_module/libfios2.suprx") loaded
+[08:00:58.734] |I| [load_module]: Loading module "vs0:sys/external/libSceFt2.suprx"
+[08:00:58.736] |T| [load_self]: ELF Header: e_type: 0xFE04, e_machine: 0x28, e_version: 0x1, e_entry: 0x3BF10, e_phoff: 0x34, e_shoff: 0x0, e_flags: 0x5000000, e_ehsize: 0x34, e_phentsize: 0x20, e_phnum: 0x3, e_shentsize: 0x0, e_shnum: 0x0, e_shstrndx: 0x0
+[08:00:58.736] |I| [load_self]: Loaded module segment 0 @ [0x803A7000 - 0x803F7F04 / 0x81000000] (size: 0x00050F04) of module vs0:sys/external/libSceFt2.suprx
+[08:00:58.736] |I| [load_self]: Loaded module segment 1 @ [0x803F8000 - 0x803F82F4 / 0x81051000] (size: 0x000002F4) of module vs0:sys/external/libSceFt2.suprx
+[08:00:58.736] |I| [load_self]: Linking SELF vs0:sys/external/libSceFt2.suprx...
+[08:00:58.736] |I| [load_module::<lambda_1>::operator ()]: Module SceLibft2 (at "vs0:sys/external/libSceFt2.suprx") loaded
+[08:00:58.736] |I| [load_module]: Loading module "vs0:sys/external/libpvf.suprx"
+[08:00:58.736] |T| [load_self]: ELF Header: e_type: 0xFE04, e_machine: 0x28, e_version: 0x1, e_entry: 0xE300, e_phoff: 0x34, e_shoff: 0x0, e_flags: 0x5000000, e_ehsize: 0x34, e_phentsize: 0x20, e_phnum: 0x3, e_shentsize: 0x0, e_shnum: 0x0, e_shstrndx: 0x0
+[08:00:58.736] |I| [load_self]: Loaded module segment 0 @ [0x803F9000 - 0x80408F14 / 0x81000000] (size: 0x0000FF14) of module vs0:sys/external/libpvf.suprx
+[08:00:58.736] |I| [load_self]: Loaded module segment 1 @ [0x80409000 - 0x80409008 / 0x81010000] (size: 0x00000008) of module vs0:sys/external/libpvf.suprx
+[08:00:58.736] |I| [load_self]: Linking SELF vs0:sys/external/libpvf.suprx...
+[08:00:58.736] |I| [load_module::<lambda_1>::operator ()]: Module SceLibPvf (at "vs0:sys/external/libpvf.suprx") loaded
+[08:00:58.736] |D| [load_taihen_config]: taiHEN: no config.txt found
+[08:00:58.745] |T| [open_file]: run_app: Opening terminal tty0:
+[08:00:58.745] |T| [start_module]: Skipped 2 duplicate messages..
+[08:00:58.745] |D| [start_module]: Running module_start of library: SceSysmodule at address 0x8031ACC9
+[08:00:58.779] |W| [export_ksceKernelRegisterProcEventHandler::<lambda_1>::operator ()]: Stubbed ksceKernelRegisterProcEventHandler import called. (Immediately run create and start callbacks on current thread)
+[08:00:58.779] |I| [start_module]: Module SceSysmodule (at "os0:kd/sysmodule.skprx") module_start returned 0x0
+[08:00:58.779] |D| [start_module]: Running module_start of library: SceLibc at address 0x8031F871
+[08:00:58.795] |I| [start_module]: Module SceLibc (at "app0:sce_module/libc.suprx") module_start returned 0x0
+[08:00:58.795] |D| [start_module]: Running module_start of library: SceLibFios2 at address 0x80374001
+[08:00:58.804] |W| [export_sceKernelGetProcessId::<lambda_1>::operator ()]: Stubbed sceKernelGetProcessId import called. (pid: 1)
+[08:00:58.804] |I| [start_module]: Module SceLibFios2 (at "app0:sce_module/libfios2.suprx") module_start returned 0x0
+[08:00:58.805] |D| [app::AppSessionController::set_phase]: App session phase: Launching -> Running
+[08:00:58.805] |I| [MainWindow::boot_game_once]: Game started: 金色のコルダ２ff フォルテッシモ (PCSG01124)
+[08:00:58.815] |W| [export_SceThreadmgrForDriver_20C228E4::<lambda_1>::operator ()]: Unimplemented SceThreadmgrForDriver_20C228E4 import called.
+[08:00:58.816] |W| [export_SceQafMgrForDriver_B9770A13::<lambda_1>::operator ()]: Unimplemented SceQafMgrForDriver_B9770A13 import called.
+[08:00:58.816] |W| [export_ksceKernelSetPermission::<lambda_1>::operator ()]: Unimplemented ksceKernelSetPermission import called.
+[08:00:58.816] |I| [load_module]: Loading module "vs0:sys/external/libngs.suprx"
+[08:00:58.816] |I| [load_module]: Module libngs is HLE. Skipping load.
+[08:00:58.816] |I| [load_module]: Loading module "vs0:sys/external/libfiber.suprx"
+[08:00:58.817] |T| [load_self]: ELF Header: e_type: 0xFE04, e_machine: 0x28, e_version: 0x1, e_entry: 0x15E8, e_phoff: 0x34, e_shoff: 0x0, e_flags: 0x5000000, e_ehsize: 0x34, e_phentsize: 0x20, e_phnum: 0x5, e_shentsize: 0x0, e_shnum: 0x0, e_shstrndx: 0x0
+[08:00:58.817] |I| [load_self]: vs0:sys/external/libfiber.suprx: Skipping special segment 0x6FFFFF01...
+[08:00:58.817] |I| [load_self]: Loaded module segment 0 @ [0x80006000 - 0x80007CC0 / 0x81000000] (size: 0x00001CC0) of module vs0:sys/external/libfiber.suprx
+[08:00:58.817] |I| [load_self]: Loaded module segment 1 @ [0x80008000 - 0x80008010 / 0x81002000] (size: 0x00000010) of module vs0:sys/external/libfiber.suprx
+[08:00:58.817] |I| [load_self]: Linking SELF vs0:sys/external/libfiber.suprx...
+[08:00:58.817] |I| [load_module::<lambda_1>::operator ()]: Module SceFiber (at "vs0:sys/external/libfiber.suprx") loaded
+[08:00:58.817] |D| [start_module]: Running module_start of library: SceFiber at address 0x800073B9
+[08:00:58.826] |W| [export__sceUlobjMgrStartSupportingUserlevelObject::<lambda_1>::operator ()]: Unimplemented _sceUlobjMgrStartSupportingUserlevelObject import called.
+[08:00:58.826] |I| [start_module]: Module SceFiber (at "vs0:sys/external/libfiber.suprx") module_start returned 0x0
+[08:00:58.826] |I| [load_module]: Loading module "app0:sce_module/libult.suprx"
+[08:00:58.827] |T| [load_self]: ELF Header: e_type: 0xFE04, e_machine: 0x28, e_version: 0x1, e_entry: 0xF870, e_phoff: 0x34, e_shoff: 0x0, e_flags: 0x5000000, e_ehsize: 0x34, e_phentsize: 0x20, e_phnum: 0x5, e_shentsize: 0x0, e_shnum: 0x0, e_shstrndx: 0x0
+[08:00:58.827] |I| [load_self]: app0:sce_module/libult.suprx: Skipping special segment 0x6FFFFF01...
+[08:00:58.827] |I| [load_self]: Loaded module segment 0 @ [0x8040B000 - 0x8041E9BC / 0x81000000] (size: 0x000139BC) of module app0:sce_module/libult.suprx
+[08:00:58.827] |I| [load_self]: Loaded module segment 1 @ [0x80009000 - 0x80009814 / 0x81014000] (size: 0x00000814) of module app0:sce_module/libult.suprx
+[08:00:58.827] |I| [load_self]: Linking SELF app0:sce_module/libult.suprx...
+[08:00:58.827] |I| [load_module::<lambda_1>::operator ()]: Module SceUlt (at "app0:sce_module/libult.suprx") loaded
+[08:00:58.827] |D| [start_module]: Running module_start of library: SceUlt at address 0x8040E771
+[08:00:58.836] |W| [export__sceUlobjMgrRegisterLibultProtocolRevision::<lambda_1>::operator ()]: Unimplemented _sceUlobjMgrRegisterLibultProtocolRevision import called.
+[08:00:58.836] |I| [start_module]: Module SceUlt (at "app0:sce_module/libult.suprx") module_start returned 0x0
+[08:00:58.836] |I| [load_module]: Loading module "vs0:sys/external/libSceScreenShot.suprx"
+[08:00:58.836] |I| [load_module]: Module libSceScreenShot is HLE. Skipping load.
+[08:00:58.836] |I| [load_module]: Loading module "vs0:sys/external/libatrac.suprx"
+[08:00:58.837] |T| [load_self]: ELF Header: e_type: 0xFE04, e_machine: 0x28, e_version: 0x1, e_entry: 0x2DB4, e_phoff: 0x34, e_shoff: 0x0, e_flags: 0x5000000, e_ehsize: 0x34, e_phentsize: 0x20, e_phnum: 0x5, e_shentsize: 0x0, e_shnum: 0x0, e_shstrndx: 0x0
+[08:00:58.837] |I| [load_self]: vs0:sys/external/libatrac.suprx: Skipping special segment 0x6FFFFF01...
+[08:00:58.837] |I| [load_self]: Loaded module segment 0 @ [0x8000A000 - 0x8000D55C / 0x81000000] (size: 0x0000355C) of module vs0:sys/external/libatrac.suprx
+[08:00:58.837] |I| [load_self]: Loaded module segment 1 @ [0x8041F000 - 0x80420038 / 0x81004000] (size: 0x00001038) of module vs0:sys/external/libatrac.suprx
+[08:00:58.837] |I| [load_self]: Linking SELF vs0:sys/external/libatrac.suprx...
+[08:00:58.837] |I| [load_module::<lambda_1>::operator ()]: Module SceAtrac (at "vs0:sys/external/libatrac.suprx") loaded
+[08:00:58.837] |D| [start_module]: Running module_start of library: SceAtrac at address 0x8000B531
+[08:00:58.846] |I| [start_module]: Module SceAtrac (at "vs0:sys/external/libatrac.suprx") module_start returned 0x0
+[08:00:58.846] |I| [load_module]: Loading module "vs0:sys/external/libscemp4.suprx"
+[08:00:58.847] |T| [load_self]: ELF Header: e_type: 0xFE04, e_machine: 0x28, e_version: 0x1, e_entry: 0xE8C4, e_phoff: 0x34, e_shoff: 0x0, e_flags: 0x5000000, e_ehsize: 0x34, e_phentsize: 0x20, e_phnum: 0x5, e_shentsize: 0x0, e_shnum: 0x0, e_shstrndx: 0x0
+[08:00:58.847] |I| [load_self]: vs0:sys/external/libscemp4.suprx: Skipping special segment 0x6FFFFF01...
+[08:00:58.847] |I| [load_self]: Loaded module segment 0 @ [0x80421000 - 0x80430D20 / 0x81000000] (size: 0x0000FD20) of module vs0:sys/external/libscemp4.suprx
+[08:00:58.847] |I| [load_self]: Loaded module segment 1 @ [0x8000E000 - 0x8000E028 / 0x81010000] (size: 0x00000028) of module vs0:sys/external/libscemp4.suprx
+[08:00:58.847] |I| [load_self]: Linking SELF vs0:sys/external/libscemp4.suprx...
+[08:00:58.847] |I| [load_module::<lambda_1>::operator ()]: Module SceMp4 (at "vs0:sys/external/libscemp4.suprx") loaded
+[08:00:58.847] |I| [load_module]: Loading module "vs0:sys/external/libsceavplayer.suprx"
+[08:00:58.848] |T| [load_self]: ELF Header: e_type: 0xFE04, e_machine: 0x28, e_version: 0x1, e_entry: 0x10548, e_phoff: 0x34, e_shoff: 0x0, e_flags: 0x5000000, e_ehsize: 0x34, e_phentsize: 0x20, e_phnum: 0x5, e_shentsize: 0x0, e_shnum: 0x0, e_shstrndx: 0x0
+[08:00:58.848] |I| [load_self]: vs0:sys/external/libsceavplayer.suprx: Skipping special segment 0x6FFFFF01...
+[08:00:58.848] |I| [load_self]: Loaded module segment 0 @ [0x80431000 - 0x804459FC / 0x81000000] (size: 0x000149FC) of module vs0:sys/external/libsceavplayer.suprx
+[08:00:58.848] |I| [load_self]: Loaded module segment 1 @ [0x80446000 - 0x8044606C / 0x81015000] (size: 0x0000006C) of module vs0:sys/external/libsceavplayer.suprx
+[08:00:58.848] |I| [load_self]: Linking SELF vs0:sys/external/libsceavplayer.suprx...
+[08:00:58.848] |I| [load_module::<lambda_1>::operator ()]: Module SceAvPlayer (at "vs0:sys/external/libsceavplayer.suprx") loaded
+[08:00:58.848] |D| [start_module]: Running module_start of library: SceAvPlayer at address 0x80431001
+[08:00:58.857] |I| [start_module]: Module SceAvPlayer (at "vs0:sys/external/libsceavplayer.suprx") module_start returned 0x0
+[08:00:58.857] |I| [load_module]: Loading module "vs0:sys/external/libsystemgesture.suprx"
+[08:00:58.858] |T| [load_self]: ELF Header: e_type: 0xFE04, e_machine: 0x28, e_version: 0x1, e_entry: 0x2BD4, e_phoff: 0x34, e_shoff: 0x0, e_flags: 0x5000000, e_ehsize: 0x34, e_phentsize: 0x20, e_phnum: 0x5, e_shentsize: 0x0, e_shnum: 0x0, e_shstrndx: 0x0
+[08:00:58.858] |I| [load_self]: vs0:sys/external/libsystemgesture.suprx: Skipping special segment 0x6FFFFF01...
+[08:00:58.858] |I| [load_self]: Loaded module segment 0 @ [0x80447000 - 0x8044A08C / 0x81000000] (size: 0x0000308C) of module vs0:sys/external/libsystemgesture.suprx
+[08:00:58.858] |I| [load_self]: Loaded module segment 1 @ [0x8044B000 - 0x8044BBF0 / 0x81004000] (size: 0x00000BF0) of module vs0:sys/external/libsystemgesture.suprx
+[08:00:58.858] |I| [load_self]: Linking SELF vs0:sys/external/libsystemgesture.suprx...
+[08:00:58.858] |I| [load_module::<lambda_1>::operator ()]: Module SceSystemGesture (at "vs0:sys/external/libsystemgesture.suprx") loaded
+[08:00:58.858] |D| [start_module]: Running module_start of library: SceSystemGesture at address 0x80447001
+[08:00:58.866] |I| [start_module]: Module SceSystemGesture (at "vs0:sys/external/libsystemgesture.suprx") module_start returned 0x0
+[08:00:58.867] |I| [load_module]: Loading module "vs0:sys/external/libnet.suprx"
+[08:00:58.867] |I| [load_module]: Module libnet is HLE. Skipping load.
+[08:00:58.867] |I| [load_module]: Loading module "vs0:sys/external/libnetctl.suprx"
+[08:00:58.867] |I| [load_module]: Module libnetctl is HLE. Skipping load.
+[08:00:58.867] |I| [load_module]: Loading module "vs0:sys/external/np_manager.suprx"
+[08:00:58.867] |I| [load_module]: Module np_manager is HLE. Skipping load.
+[08:00:58.867] |I| [load_module]: Loading module "vs0:sys/external/np_common.suprx"
+[08:00:58.867] |I| [load_module]: Module np_common is HLE. Skipping load.
+[08:00:58.867] |I| [load_module]: Loading module "vs0:sys/external/libhttp.suprx"
+[08:00:58.868] |T| [load_self]: ELF Header: e_type: 0xFE04, e_machine: 0x28, e_version: 0x1, e_entry: 0x18CA0, e_phoff: 0x34, e_shoff: 0x0, e_flags: 0x5000000, e_ehsize: 0x34, e_phentsize: 0x20, e_phnum: 0x5, e_shentsize: 0x0, e_shnum: 0x0, e_shstrndx: 0x0
+[08:00:58.868] |I| [load_self]: vs0:sys/external/libhttp.suprx: Skipping special segment 0x6FFFFF01...
+[08:00:58.868] |I| [load_self]: Loaded module segment 0 @ [0x8044C000 - 0x80469150 / 0x81000000] (size: 0x0001D150) of module vs0:sys/external/libhttp.suprx
+[08:00:58.868] |I| [load_self]: Loaded module segment 1 @ [0x8046A000 - 0x8046A640 / 0x8101E000] (size: 0x00000640) of module vs0:sys/external/libhttp.suprx
+[08:00:58.868] |I| [load_self]: Linking SELF vs0:sys/external/libhttp.suprx...
+[08:00:58.868] |I| [load_module::<lambda_1>::operator ()]: Module SceLibHttp (at "vs0:sys/external/libhttp.suprx") loaded
+[08:00:58.868] |D| [start_module]: Running module_start of library: SceLibHttp at address 0x804552E5
+[08:00:58.877] |I| [start_module]: Module SceLibHttp (at "vs0:sys/external/libhttp.suprx") module_start returned 0x0
+[08:00:58.877] |I| [load_module]: Loading module "vs0:sys/external/libssl.suprx"
+[08:00:58.880] |T| [load_self]: ELF Header: e_type: 0xFE04, e_machine: 0x28, e_version: 0x1, e_entry: 0x4CC70, e_phoff: 0x34, e_shoff: 0x0, e_flags: 0x5000000, e_ehsize: 0x34, e_phentsize: 0x20, e_phnum: 0x4, e_shentsize: 0x0, e_shnum: 0x0, e_shstrndx: 0x0
+[08:00:58.880] |I| [load_self]: Loaded module segment 0 @ [0x8046B000 - 0x804D1EA4 / 0x81000000] (size: 0x00066EA4) of module vs0:sys/external/libssl.suprx
+[08:00:58.880] |I| [load_self]: Loaded module segment 1 @ [0x804D2000 - 0x804D7188 / 0x81067000] (size: 0x00005188) of module vs0:sys/external/libssl.suprx
+[08:00:58.880] |I| [load_self]: Linking SELF vs0:sys/external/libssl.suprx...
+[08:00:58.880] |I| [load_module::<lambda_1>::operator ()]: Module SceLibSsl (at "vs0:sys/external/libssl.suprx") loaded
+[08:00:58.880] |I| [load_module]: Loading module "vs0:sys/external/np_trophy.suprx"
+[08:00:58.880] |I| [load_module]: Module np_trophy is HLE. Skipping load.
+[08:00:58.881] |I| [load_module]: Loading module "vs0:sys/external/np_commerce2.suprx"
+[08:00:58.881] |I| [load_module]: Module np_commerce2 is HLE. Skipping load.
+[08:00:58.881] |W| [export_sceScreenShotDisable::<lambda_1>::operator ()]: Unimplemented sceScreenShotDisable import called.
+[08:00:58.881] |W| [export_sceScreenShotSetOverlayImage::<lambda_1>::operator ()]: Unimplemented sceScreenShotSetOverlayImage import called.
+[08:00:58.881] |W| [export_sceScreenShotEnable::<lambda_1>::operator ()]: Unimplemented sceScreenShotEnable import called.
+[08:00:58.881] |W| [export_sceAppUtilInit::<lambda_1>::operator ()]: Unimplemented sceAppUtilInit import called.
+[08:00:58.996] |W| [export_sceGxmMapVertexUsseMemory::<lambda_1>::operator ()]: Stubbed sceGxmMapVertexUsseMemory import called. (always return success)
+[08:00:58.996] |W| [export_sceGxmMapFragmentUsseMemory::<lambda_1>::operator ()]: Stubbed sceGxmMapFragmentUsseMemory import called. (always return success)
+[08:00:59.051] |I| [export__sceIoOpen]: Opening file: app0:DATA.BIN
+[08:00:59.052] |T| [open_file]: _sceIoOpen: Opening file app0:/DATA.BIN (ux0:/app/PCSG01124/DATA.BIN), fd: 0x4
+[08:00:59.079] |T| [close_file]: sceIoClose: Closing file fd: 0x4
+[08:00:59.080] |I| [export__sceIoOpen]: Opening file: app0:DATA.BIN
+[08:00:59.080] |T| [open_file]: _sceIoOpen: Opening file app0:/DATA.BIN (ux0:/app/PCSG01124/DATA.BIN), fd: 0x5
+[08:00:59.112] |T| [close_file]: sceIoClose: Closing file fd: 0x5
+[08:00:59.124] |I| [export__sceIoOpen]: Opening file: app0:DATA.BIN
+[08:00:59.124] |T| [open_file]: _sceIoOpen: Opening file app0:/DATA.BIN (ux0:/app/PCSG01124/DATA.BIN), fd: 0x6
+[08:00:59.146] |T| [close_file]: sceIoClose: Closing file fd: 0x6
+[08:00:59.237] |W| [export_sceGxmGetRenderTargetMemSize::<lambda_2>::operator ()]: Stubbed sceGxmGetRenderTargetMemSize import called. (64KiB emuenv mem)
+[08:00:59.245] |W| [export_sceCommonDialogUpdate::<lambda_1>::operator ()]: Unimplemented sceCommonDialogUpdate import called.
+[08:00:59.246] |I| [renderer::vulkan::PipelineCache::retrieve_shader]: Generating vulkan spv shader 49d37d684562b104eec13a74a029f9151be86955b510558013432f9600e1b51a
+[08:00:59.246] |I| [renderer::load_shader_generic]: Generating vert.spv.txt shader 49d37d684562b104eec13a74a029f9151be86955b510558013432f9600e1b51a
+[08:00:59.248] |D| [shader::create_parameters]: [BUFFER0  + 0] pa0 = (float2) pos
+[08:00:59.248] |D| [shader::create_parameters]: [DEFAULT  + 0] sa0 = (float4) color_depth[2]
+[08:00:59.249] |T| [shader::usse::USSERecompiler::compile_code_node]: Compiling code_0, size = 2
+[08:00:59.249] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	0881118290d40081: VMUL sa6.xy sa4.x1 c1.yy
+[08:00:59.249] |T| [shader::usse::USSETranslatorVisitor::nop]: 	f804014000000000: NOP
+[08:00:59.249] |T| [shader::usse::USSERecompiler::compile_code_node]: Compiling code_0, size = 6
+[08:00:59.249] |T| [shader::usse::USSETranslatorVisitor::phas]: 	fa44070000000000: PHAS
+[08:00:59.249] |T| [shader::usse::USSETranslatorVisitor::vmov]: 	3880052183000000: VMOV.f32 o0.xy pa0.xy 
+[08:00:59.249] |T| [shader::usse::USSETranslatorVisitor::smlsi]: 	fa10000a09013401: SMLSI swizz.(1200)  inc.1 swizz.(0130)  inc.1 
+[08:00:59.249] |T| [shader::usse::USSETranslatorVisitor::vmov]: 	38802521c3040000: VMOV.f32 o4.xy sa0.xy 
+[08:00:59.249] |T| [shader::usse::USSETranslatorVisitor::vmov]: 	38802521c3040000: VMOV.f32 o6.xy sa2.xy 
+[08:00:59.249] |T| [shader::usse::USSETranslatorVisitor::vmov]: 	38802521c3040000: VMOV.f32 o2.xy sa6.xy 
+[08:00:59.249] |T| [shader::usse::USSETranslatorVisitor::smlsi]: 	fa10000001010101: SMLSI  inc.1  inc.1  inc.1  inc.1 
+[08:00:59.249] |T| [shader::usse::USSETranslatorVisitor::spec]: 	fb275000a0200000: SPEC category: 2, special: false
+[08:00:59.252] |I| [renderer::vulkan::PipelineCache::retrieve_shader]: Generating vulkan spv shader 721f10d085212c43861bc725e57f09cb41a529a8ce3850b1303bb6946df16f2a
+[08:00:59.252] |I| [renderer::load_shader_generic]: Generating frag.spv.txt shader 721f10d085212c43861bc725e57f09cb41a529a8ce3850b1303bb6946df16f2a
+[08:00:59.254] |D| [shader::create_fragment_inputs]: Iterator: pa0 = (half4) v_Color0
+[08:00:59.254] |T| [shader::usse::USSERecompiler::compile_code_node]: Compiling code_0, size = 1
+[08:00:59.254] |T| [shader::usse::USSETranslatorVisitor::phas]: 	fa44070000000000: PHAS
+[08:00:59.271] |W| [export_sceAppMgrAcquireBgmPort::<lambda_1>::operator ()]: Unimplemented sceAppMgrAcquireBgmPort import called.
+[08:00:59.313] |I| [export__sceIoOpen]: Opening file: app0:bgm/Bgm.dat
+[08:00:59.314] |T| [open_file]: _sceIoOpen: Opening file app0:/bgm/Bgm.dat (ux0:/app/PCSG01124/bgm/Bgm.dat), fd: 0x7
+[08:00:59.346] |I| [export__sceIoOpen]: Opening file: app0:bgm/Voice.dat
+[08:00:59.346] |T| [open_file]: _sceIoOpen: Opening file app0:/bgm/Voice.dat (ux0:/app/PCSG01124/bgm/Voice.dat), fd: 0x8
+[08:00:59.348] |W| [export_sceNgsSystemLock::<lambda_1>::operator ()]: Unimplemented sceNgsSystemLock import called.
+[08:00:59.348] |W| [export_sceNgsSystemUnlock::<lambda_1>::operator ()]: Unimplemented sceNgsSystemUnlock import called.
+[08:00:59.351] |D| [overlay::font::initialize_codepage::<lambda_1>::operator ()]: Overlay font: loaded 'C:/windows/Fonts/Arial.ttf' (index 0) for character 0x31 (codepage 0)
+[08:00:59.430] |I| [export__sceIoOpen]: Opening file: app0:bgm/Senbd.dat
+[08:00:59.430] |T| [open_file]: _sceIoOpen: Opening file app0:/bgm/Senbd.dat (ux0:/app/PCSG01124/bgm/Senbd.dat), fd: 0x9
+[08:00:59.430] |I| [export__sceIoOpen]: Opening file: app0:bgm/Senbd.dat
+[08:00:59.430] |T| [open_file]: _sceIoOpen: Opening file app0:/bgm/Senbd.dat (ux0:/app/PCSG01124/bgm/Senbd.dat), fd: 0xA
+[08:00:59.433] |W| [export_sceNetCtlInit::<lambda_2>::operator ()]: Stubbed sceNetCtlInit import called. (Stub)
+[08:00:59.433] |I| [adhoc_thread]: Adhoc thread started
+[08:00:59.439] |W| [export_sceNpCommerce2Init::<lambda_1>::operator ()]: Unimplemented sceNpCommerce2Init import called.
+[08:00:59.439] |W| [export_sceNpCommerce2CreateCtx::<lambda_1>::operator ()]: Stubbed sceNpCommerce2CreateCtx import called. (Ever increasing ctx id)
+[08:00:59.440] |T| [open_file]: create_trophy_context: Opening file app0:/sce_sys/trophy/NPWR14280_00/TROPHY.TRP (ux0:/app/PCSG01124/sce_sys/trophy/NPWR14280_00/TROPHY.TRP), fd: 0xB
+[08:00:59.441] |T| [open_file]: create_trophy_context: Opening file ux0:/user/00/trophy/data/NPWR14280_00/TROPUSR.DAT (ux0:/user/00/trophy/data/NPWR14280_00/TROPUSR.DAT), fd: 0xC
+[08:00:59.443] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14280_00/TROPCONF.SFM (ux0:/user/00/trophy/conf/NPWR14280_00/TROPCONF.SFM), fd: 0xD
+[08:00:59.443] |T| [write_file]: install_trophy_context: Writing to fd: 0xD, size: 2202
+[08:00:59.443] |T| [close_file]: install_trophy_context: Closing file fd: 0xD
+[08:00:59.444] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14280_00/TROP.SFM (ux0:/user/00/trophy/conf/NPWR14280_00/TROP.SFM), fd: 0xE
+[08:00:59.444] |T| [write_file]: install_trophy_context: Writing to fd: 0xE, size: 6117
+[08:00:59.444] |T| [close_file]: install_trophy_context: Closing file fd: 0xE
+[08:00:59.444] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14280_00/ICON0.PNG (ux0:/user/00/trophy/conf/NPWR14280_00/ICON0.PNG), fd: 0xF
+[08:00:59.444] |T| [write_file]: install_trophy_context: Writing to fd: 0xF, size: 107288
+[08:00:59.444] |T| [close_file]: install_trophy_context: Closing file fd: 0xF
+[08:00:59.444] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14280_00/TROP000.PNG (ux0:/user/00/trophy/conf/NPWR14280_00/TROP000.PNG), fd: 0x10
+[08:00:59.445] |T| [write_file]: install_trophy_context: Writing to fd: 0x10, size: 91723
+[08:00:59.445] |T| [close_file]: install_trophy_context: Closing file fd: 0x10
+[08:00:59.445] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14280_00/TROP001.PNG (ux0:/user/00/trophy/conf/NPWR14280_00/TROP001.PNG), fd: 0x11
+[08:00:59.445] |T| [write_file]: install_trophy_context: Writing to fd: 0x11, size: 100310
+[08:00:59.445] |T| [close_file]: install_trophy_context: Closing file fd: 0x11
+[08:00:59.445] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14280_00/TROP002.PNG (ux0:/user/00/trophy/conf/NPWR14280_00/TROP002.PNG), fd: 0x12
+[08:00:59.445] |T| [write_file]: install_trophy_context: Writing to fd: 0x12, size: 89653
+[08:00:59.445] |T| [close_file]: install_trophy_context: Closing file fd: 0x12
+[08:00:59.446] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14280_00/TROP003.PNG (ux0:/user/00/trophy/conf/NPWR14280_00/TROP003.PNG), fd: 0x13
+[08:00:59.446] |T| [write_file]: install_trophy_context: Writing to fd: 0x13, size: 99406
+[08:00:59.446] |T| [close_file]: install_trophy_context: Closing file fd: 0x13
+[08:00:59.446] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14280_00/TROP004.PNG (ux0:/user/00/trophy/conf/NPWR14280_00/TROP004.PNG), fd: 0x14
+[08:00:59.446] |T| [write_file]: install_trophy_context: Writing to fd: 0x14, size: 98702
+[08:00:59.446] |T| [close_file]: install_trophy_context: Closing file fd: 0x14
+[08:00:59.446] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14280_00/TROP005.PNG (ux0:/user/00/trophy/conf/NPWR14280_00/TROP005.PNG), fd: 0x15
+[08:00:59.446] |T| [write_file]: install_trophy_context: Writing to fd: 0x15, size: 78391
+[08:00:59.446] |T| [close_file]: install_trophy_context: Closing file fd: 0x15
+[08:00:59.447] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14280_00/TROP006.PNG (ux0:/user/00/trophy/conf/NPWR14280_00/TROP006.PNG), fd: 0x16
+[08:00:59.447] |T| [write_file]: install_trophy_context: Writing to fd: 0x16, size: 57953
+[08:00:59.447] |T| [close_file]: install_trophy_context: Closing file fd: 0x16
+[08:00:59.447] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14280_00/TROP007.PNG (ux0:/user/00/trophy/conf/NPWR14280_00/TROP007.PNG), fd: 0x17
+[08:00:59.447] |T| [write_file]: install_trophy_context: Writing to fd: 0x17, size: 61674
+[08:00:59.447] |T| [close_file]: install_trophy_context: Closing file fd: 0x17
+[08:00:59.447] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14280_00/TROP008.PNG (ux0:/user/00/trophy/conf/NPWR14280_00/TROP008.PNG), fd: 0x18
+[08:00:59.448] |T| [write_file]: install_trophy_context: Writing to fd: 0x18, size: 104887
+[08:00:59.448] |T| [close_file]: install_trophy_context: Closing file fd: 0x18
+[08:00:59.448] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14280_00/TROP009.PNG (ux0:/user/00/trophy/conf/NPWR14280_00/TROP009.PNG), fd: 0x19
+[08:00:59.448] |T| [write_file]: install_trophy_context: Writing to fd: 0x19, size: 72822
+[08:00:59.448] |T| [close_file]: install_trophy_context: Closing file fd: 0x19
+[08:00:59.448] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14280_00/TROP010.PNG (ux0:/user/00/trophy/conf/NPWR14280_00/TROP010.PNG), fd: 0x1A
+[08:00:59.448] |T| [write_file]: install_trophy_context: Writing to fd: 0x1A, size: 64469
+[08:00:59.448] |T| [close_file]: install_trophy_context: Closing file fd: 0x1A
+[08:00:59.449] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14280_00/TROP011.PNG (ux0:/user/00/trophy/conf/NPWR14280_00/TROP011.PNG), fd: 0x1B
+[08:00:59.449] |T| [write_file]: install_trophy_context: Writing to fd: 0x1B, size: 96232
+[08:00:59.449] |T| [close_file]: install_trophy_context: Closing file fd: 0x1B
+[08:00:59.449] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14280_00/TROP012.PNG (ux0:/user/00/trophy/conf/NPWR14280_00/TROP012.PNG), fd: 0x1C
+[08:00:59.449] |T| [write_file]: install_trophy_context: Writing to fd: 0x1C, size: 93273
+[08:00:59.449] |T| [close_file]: install_trophy_context: Closing file fd: 0x1C
+[08:00:59.449] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14280_00/TROP013.PNG (ux0:/user/00/trophy/conf/NPWR14280_00/TROP013.PNG), fd: 0x1D
+[08:00:59.449] |T| [write_file]: install_trophy_context: Writing to fd: 0x1D, size: 96261
+[08:00:59.449] |T| [close_file]: install_trophy_context: Closing file fd: 0x1D
+[08:00:59.450] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14280_00/TROP014.PNG (ux0:/user/00/trophy/conf/NPWR14280_00/TROP014.PNG), fd: 0x1E
+[08:00:59.450] |T| [write_file]: install_trophy_context: Writing to fd: 0x1E, size: 98426
+[08:00:59.450] |T| [close_file]: install_trophy_context: Closing file fd: 0x1E
+[08:00:59.450] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14280_00/TROP015.PNG (ux0:/user/00/trophy/conf/NPWR14280_00/TROP015.PNG), fd: 0x1F
+[08:00:59.450] |T| [write_file]: install_trophy_context: Writing to fd: 0x1F, size: 104069
+[08:00:59.450] |T| [close_file]: install_trophy_context: Closing file fd: 0x1F
+[08:00:59.450] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14280_00/TROP016.PNG (ux0:/user/00/trophy/conf/NPWR14280_00/TROP016.PNG), fd: 0x20
+[08:00:59.450] |T| [write_file]: install_trophy_context: Writing to fd: 0x20, size: 99368
+[08:00:59.450] |T| [close_file]: install_trophy_context: Closing file fd: 0x20
+[08:00:59.451] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14280_00/TROP017.PNG (ux0:/user/00/trophy/conf/NPWR14280_00/TROP017.PNG), fd: 0x21
+[08:00:59.451] |T| [write_file]: install_trophy_context: Writing to fd: 0x21, size: 96447
+[08:00:59.451] |T| [close_file]: install_trophy_context: Closing file fd: 0x21
+[08:00:59.451] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14280_00/TROP018.PNG (ux0:/user/00/trophy/conf/NPWR14280_00/TROP018.PNG), fd: 0x22
+[08:00:59.451] |T| [write_file]: install_trophy_context: Writing to fd: 0x22, size: 95087
+[08:00:59.451] |T| [close_file]: install_trophy_context: Closing file fd: 0x22
+[08:00:59.451] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14280_00/TROP019.PNG (ux0:/user/00/trophy/conf/NPWR14280_00/TROP019.PNG), fd: 0x23
+[08:00:59.452] |T| [write_file]: install_trophy_context: Writing to fd: 0x23, size: 102619
+[08:00:59.452] |T| [close_file]: install_trophy_context: Closing file fd: 0x23
+[08:00:59.452] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14280_00/TROP020.PNG (ux0:/user/00/trophy/conf/NPWR14280_00/TROP020.PNG), fd: 0x24
+[08:00:59.452] |T| [write_file]: install_trophy_context: Writing to fd: 0x24, size: 92842
+[08:00:59.452] |T| [close_file]: install_trophy_context: Closing file fd: 0x24
+[08:00:59.452] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14280_00/TROP021.PNG (ux0:/user/00/trophy/conf/NPWR14280_00/TROP021.PNG), fd: 0x25
+[08:00:59.452] |T| [write_file]: install_trophy_context: Writing to fd: 0x25, size: 109800
+[08:00:59.452] |T| [close_file]: install_trophy_context: Closing file fd: 0x25
+[08:00:59.453] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14280_00/TROP022.PNG (ux0:/user/00/trophy/conf/NPWR14280_00/TROP022.PNG), fd: 0x26
+[08:00:59.453] |T| [write_file]: install_trophy_context: Writing to fd: 0x26, size: 97140
+[08:00:59.453] |T| [close_file]: install_trophy_context: Closing file fd: 0x26
+[08:00:59.453] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14280_00/TROP023.PNG (ux0:/user/00/trophy/conf/NPWR14280_00/TROP023.PNG), fd: 0x27
+[08:00:59.453] |T| [write_file]: install_trophy_context: Writing to fd: 0x27, size: 90758
+[08:00:59.453] |T| [close_file]: install_trophy_context: Closing file fd: 0x27
+[08:00:59.453] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14280_00/TROP024.PNG (ux0:/user/00/trophy/conf/NPWR14280_00/TROP024.PNG), fd: 0x28
+[08:00:59.453] |T| [write_file]: install_trophy_context: Writing to fd: 0x28, size: 88238
+[08:00:59.453] |T| [close_file]: install_trophy_context: Closing file fd: 0x28
+[08:00:59.454] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14280_00/TROP025.PNG (ux0:/user/00/trophy/conf/NPWR14280_00/TROP025.PNG), fd: 0x29
+[08:00:59.454] |T| [write_file]: install_trophy_context: Writing to fd: 0x29, size: 80622
+[08:00:59.454] |T| [close_file]: install_trophy_context: Closing file fd: 0x29
+[08:00:59.454] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14280_00/TROP026.PNG (ux0:/user/00/trophy/conf/NPWR14280_00/TROP026.PNG), fd: 0x2A
+[08:00:59.454] |T| [write_file]: install_trophy_context: Writing to fd: 0x2A, size: 75466
+[08:00:59.454] |T| [close_file]: install_trophy_context: Closing file fd: 0x2A
+[08:00:59.455] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14280_00/TROP027.PNG (ux0:/user/00/trophy/conf/NPWR14280_00/TROP027.PNG), fd: 0x2B
+[08:00:59.455] |T| [write_file]: install_trophy_context: Writing to fd: 0x2B, size: 108845
+[08:00:59.455] |T| [close_file]: install_trophy_context: Closing file fd: 0x2B
+[08:00:59.455] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14280_00/TROP028.PNG (ux0:/user/00/trophy/conf/NPWR14280_00/TROP028.PNG), fd: 0x2C
+[08:00:59.456] |T| [write_file]: install_trophy_context: Writing to fd: 0x2C, size: 92420
+[08:00:59.456] |T| [close_file]: install_trophy_context: Closing file fd: 0x2C
+[08:00:59.456] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14280_00/TROP029.PNG (ux0:/user/00/trophy/conf/NPWR14280_00/TROP029.PNG), fd: 0x2D
+[08:00:59.457] |T| [write_file]: install_trophy_context: Writing to fd: 0x2D, size: 96735
+[08:00:59.457] |T| [close_file]: install_trophy_context: Closing file fd: 0x2D
+[08:00:59.457] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14280_00/TROP030.PNG (ux0:/user/00/trophy/conf/NPWR14280_00/TROP030.PNG), fd: 0x2E
+[08:00:59.457] |T| [write_file]: install_trophy_context: Writing to fd: 0x2E, size: 99345
+[08:00:59.457] |T| [close_file]: install_trophy_context: Closing file fd: 0x2E
+[08:00:59.457] |T| [close_file]: create_trophy_context: Closing file fd: 0xC
+[08:00:59.457] |T| [export_sceNpTrophyCreateContext]: Trophy context for NPWR14280_00 create successfuly!
+[08:00:59.457] |W| [export_sceNpTrophyCreateHandle::<lambda_1>::operator ()]: Stubbed sceNpTrophyCreateHandle import called. (Stubbed handle with 1)
+[08:00:59.460] |W| [export_sceNpCheckCallback::<lambda_1>::operator ()]: Stubbed sceNpCheckCallback import called. (Stub)
+[08:01:00.832] |I| [float_to_half_init]: AVX+F16C instruction set is supported. Using fast f32 to f16 conversion
+[08:01:00.836] |I| [renderer::vulkan::PipelineCache::retrieve_shader]: Generating vulkan spv shader 03d977f02a7b138b4b1e098bfcbca55a567577cdcc5f26b2bd09fa41aa515702
+[08:01:00.836] |I| [renderer::load_shader_generic]: Generating vert.spv.txt shader 03d977f02a7b138b4b1e098bfcbca55a567577cdcc5f26b2bd09fa41aa515702
+[08:01:00.838] |D| [shader::create_parameters]: [BUFFER0  + 0] pa0 = (half4) vi_pos
+[08:01:00.838] |D| [shader::create_parameters]: [BUFFER0  + 2] pa2 = (uchar4) vi_clr
+[08:01:00.838] |D| [shader::create_parameters]: [BUFFER0  + 4] pa4 = (half2) vi_tex
+[08:01:00.838] |D| [shader::create_parameters]: [DEFAULT  + 0] sa0 = (half4) ktglViewport
+[08:01:00.838] |D| [shader::create_parameters]: [DEFAULT  + 2] sa2 = (float1) ktglPointSize
+[08:01:00.838] |T| [shader::usse::USSERecompiler::compile_code_node]: Compiling code_0, size = 3
+[08:01:00.838] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	08a41086a0446042: VMAX sa2.x sa2.x sa4.y
+[08:01:00.838] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	08a40086a0445042: VMIN sa2.x sa2.x sa4.x
+[08:01:00.838] |T| [shader::usse::USSETranslatorVisitor::nop]: 	f804014000000000: NOP
+[08:01:00.838] |T| [shader::usse::USSERecompiler::compile_code_node]: Compiling code_0, size = 10
+[08:01:00.838] |T| [shader::usse::USSETranslatorVisitor::phas]: 	fa44070000000000: PHAS
+[08:01:00.838] |T| [shader::usse::USSETranslatorVisitor::vmad2]: 	04806206f0280000: VF16MAD2 pa0.--zw pa0.--zz sa0.--zz sa0.--ww
+[08:01:00.838] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	10c0f586e0041000: VF16ADD pa0.xy-w sa0.xy-0 pa0.xy-1
+[08:01:00.838] |T| [shader::usse::USSETranslatorVisitor::vpck]: 	40810b8da0010000: VPCKF32F16 o0.xy pa0.xy [noscale]
+[08:01:00.838] |T| [shader::usse::USSETranslatorVisitor::vpck]: 	40810b8da0430002: VPCKF32F16 o2.xy pa0.zw [noscale]
+[08:01:00.838] |T| [shader::usse::USSETranslatorVisitor::vpck]: 	4081018da0850100: VPCKF32U8 o4.xy pa2.xy [scale]
+[08:01:00.838] |T| [shader::usse::USSETranslatorVisitor::vpck]: 	4081018da0c70102: VPCKF32U8 o6.xy pa2.zw [scale]
+[08:01:00.838] |T| [shader::usse::USSETranslatorVisitor::vpck]: 	40810b8da1010200: VPCKF32F16 o8.xy pa4.xy [noscale]
+[08:01:00.838] |T| [shader::usse::USSETranslatorVisitor::vbw]: 	50810009e1400100: OR o10.x sa2.x 0x0
+[08:01:00.838] |T| [shader::usse::USSETranslatorVisitor::spec]: 	fb275000a0200000: SPEC category: 2, special: false
+[08:01:00.840] |I| [renderer::vulkan::PipelineCache::retrieve_shader]: Generating vulkan spv shader 0d31604547850f4f26d8139846fe905b56170bd71628008d564aa5ed130eaf00
+[08:01:00.840] |I| [renderer::load_shader_generic]: Generating frag.spv.txt shader 0d31604547850f4f26d8139846fe905b56170bd71628008d564aa5ed130eaf00
+[08:01:00.841] |D| [shader::create_fragment_inputs]: Iterator: pa0 = (float4) v_Color0
+[08:01:00.841] |T| [shader::create_fragment_inputs]: pa4 = tex2D<float4>(s0, TEXCOORD0.xy)
+[08:01:00.841] |T| [shader::usse::USSERecompiler::compile_code_node]: Compiling code_0, size = 5
+[08:01:00.841] |T| [shader::usse::USSETranslatorVisitor::phas]: 	fa44070000000000: PHAS
+[08:01:00.841] |T| [shader::usse::USSETranslatorVisitor::nop]: 	f800094000000000: NOP
+[08:01:00.841] |T| [shader::usse::USSETranslatorVisitor::vpck]: 	40c00dbcaf998002: VPCKF32F32 i0.xyzw (pa0.xyzw pa2.xyzw) [noscale]
+[08:01:00.841] |T| [shader::usse::USSETranslatorVisitor::vpck]: 	40800dbcafb98206: VPCKF32F32 i1.xyzw (pa4.xyzw pa6.xyzw) [noscale]
+[08:01:00.841] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	10a4478600040f7c: VF16MUL pa0.xyzw i1.xyzw i0.xyzw
+[08:01:00.845] |I| [renderer::vulkan::PipelineCache::retrieve_shader]: Generating vulkan spv shader b05568f1d6ffa796405bf1bc00960982cc642e020ff6c5b07c0afe7c106bf08c
+[08:01:00.845] |I| [renderer::load_shader_generic]: Generating frag.spv.txt shader b05568f1d6ffa796405bf1bc00960982cc642e020ff6c5b07c0afe7c106bf08c
+[08:01:00.847] |D| [shader::create_fragment_inputs]: Iterator: pa0 = (half4) v_Color0
+[08:01:00.847] |T| [shader::usse::USSERecompiler::compile_code_node]: Compiling code_0, size = 1
+[08:01:00.847] |T| [shader::usse::USSETranslatorVisitor::phas]: 	fa44070000000000: PHAS
+[08:01:02.047] |I| [export__sceIoOpen]: Opening file: app0:DATA.BIN
+[08:01:02.047] |T| [open_file]: _sceIoOpen: Opening file app0:/DATA.BIN (ux0:/app/PCSG01124/DATA.BIN), fd: 0x2F
+[08:01:02.079] |T| [close_file]: sceIoClose: Closing file fd: 0x2F
+[08:01:02.085] |I| [export__sceIoOpen]: Opening file: app0:DATA.BIN
+[08:01:02.086] |T| [open_file]: _sceIoOpen: Opening file app0:/DATA.BIN (ux0:/app/PCSG01124/DATA.BIN), fd: 0x30
+[08:01:02.112] |T| [close_file]: sceIoClose: Closing file fd: 0x30
+[08:01:05.029] |I| [export__sceIoOpen]: Opening file: app0:DATA.BIN
+[08:01:05.030] |T| [open_file]: _sceIoOpen: Opening file app0:/DATA.BIN (ux0:/app/PCSG01124/DATA.BIN), fd: 0x31
+[08:01:05.062] |T| [close_file]: sceIoClose: Closing file fd: 0x31
+[08:01:06.663] |I| [export__sceIoOpen]: Opening file: app0:DATA.BIN
+[08:01:06.663] |T| [open_file]: _sceIoOpen: Opening file app0:/DATA.BIN (ux0:/app/PCSG01124/DATA.BIN), fd: 0x32
+[08:01:06.696] |T| [close_file]: sceIoClose: Closing file fd: 0x32
+[08:01:08.562] |I| [export__sceIoOpen]: Opening file: app0:DATA.BIN
+[08:01:08.563] |T| [open_file]: _sceIoOpen: Opening file app0:/DATA.BIN (ux0:/app/PCSG01124/DATA.BIN), fd: 0x33
+[08:01:08.596] |T| [close_file]: sceIoClose: Closing file fd: 0x33
+[08:01:10.236] |I| [export__sceIoOpen]: Opening file: app0:DATA.BIN
+[08:01:10.236] |T| [open_file]: _sceIoOpen: Opening file app0:/DATA.BIN (ux0:/app/PCSG01124/DATA.BIN), fd: 0x34
+[08:01:10.262] |T| [close_file]: sceIoClose: Closing file fd: 0x34
+[08:01:10.425] |I| [export__sceIoOpen]: Opening file: app0:DATA.BIN
+[08:01:10.425] |T| [open_file]: _sceIoOpen: Opening file app0:/DATA.BIN (ux0:/app/PCSG01124/DATA.BIN), fd: 0x35
+[08:01:10.446] |T| [close_file]: sceIoClose: Closing file fd: 0x35
+[08:01:10.598] |T| [open_file]: sceAppUtilSaveDataSlotGetParam: Opening file savedata0:/sce_sys/sdslot.dat (ux0:/user/00/savedata/PCSG01124/sce_sys/sdslot.dat), fd: 0x36
+[08:01:10.599] |T| [close_file]: sceAppUtilSaveDataSlotGetParam: Closing file fd: 0x36
+[08:01:10.603] |I| [export__sceIoOpen]: Opening file: savedata0:./DATA.BIN
+[08:01:10.603] |T| [open_file]: _sceIoOpen: Opening file savedata0:/DATA.BIN (ux0:/user/00/savedata/PCSG01124/DATA.BIN), fd: 0x37
+[08:01:10.608] |T| [close_file]: sceIoClose: Closing file fd: 0x37
+[08:01:11.117] |I| [export__sceIoOpen]: Opening file: app0:DATA.BIN
+[08:01:11.117] |T| [open_file]: _sceIoOpen: Opening file app0:/DATA.BIN (ux0:/app/PCSG01124/DATA.BIN), fd: 0x38
+[08:01:11.145] |T| [close_file]: sceIoClose: Closing file fd: 0x38
+[08:01:11.166] |I| [export__sceIoOpen]: Opening file: app0:DATA.BIN
+[08:01:11.166] |T| [open_file]: _sceIoOpen: Opening file app0:/DATA.BIN (ux0:/app/PCSG01124/DATA.BIN), fd: 0x39
+[08:01:11.178] |T| [close_file]: sceIoClose: Closing file fd: 0x39
+[08:01:18.234] |I| [renderer::vulkan::PipelineCache::retrieve_shader]: Generating vulkan spv shader 0abdb3573f6c99f8efe0b98e81e8a7fbddffc4f7138eba76e371f0218529a6ed
+[08:01:18.234] |I| [renderer::vulkan::PipelineCache::retrieve_shader]: Generating vulkan spv shader f1f6caee7b2d7cc355dcf5a6533fdd453a0a2b35d5113c68455b17fa9a0a4587
+[08:01:18.234] |I| [renderer::load_shader_generic]: Generating vert.spv.txt shader 0abdb3573f6c99f8efe0b98e81e8a7fbddffc4f7138eba76e371f0218529a6ed
+[08:01:18.234] |I| [renderer::load_shader_generic]: Generating vert.spv.txt shader f1f6caee7b2d7cc355dcf5a6533fdd453a0a2b35d5113c68455b17fa9a0a4587
+[08:01:18.236] |D| [shader::create_parameters]: [BUFFER0  + 0] pa0 = (float4) ktglInput_vtxColor1
+[08:01:18.236] |D| [shader::create_parameters]: [BUFFER0  + 4] pa4 = (float4) ktglInput_vtxTex0
+[08:01:18.236] |D| [shader::create_parameters]: [BUFFER0  + 8] pa8 = (float4) ktglInput_vtxColor0
+[08:01:18.236] |D| [shader::create_parameters]: [BUFFER0  + 12] pa12 = (float4) ktglInput_vtxPos
+[08:01:18.236] |D| [shader::create_parameters]: [DEFAULT  + 0] sa0 = (float4) mW2P[4]
+[08:01:18.236] |D| [shader::create_parameters]: [DEFAULT  + 16] sa16 = (float4) fog
+[08:01:18.236] |T| [shader::usse::USSERecompiler::compile_code_node]: Compiling code_0, size = 1
+[08:01:18.236] |D| [shader::create_parameters]: [BUFFER0  + 0] pa0 = (float4) ktglInput_rcTex
+[08:01:18.236] |D| [shader::create_parameters]: [BUFFER0  + 4] pa4 = (float4) ktglInput_color
+[08:01:18.236] |D| [shader::create_parameters]: [BUFFER0  + 8] pa8 = (float4) ktglInput_z
+[08:01:18.236] |D| [shader::create_parameters]: [BUFFER0  + 12] pa12 = (float4) ktglInput_y
+[08:01:18.236] |D| [shader::create_parameters]: [BUFFER0  + 16] pa16 = (float4) ktglInput_x
+[08:01:18.236] |D| [shader::create_parameters]: [BUFFER0  + 20] pa20 = (float4) ktglInput_vtxTex0
+[08:01:18.236] |D| [shader::create_parameters]: [BUFFER0  + 24] pa24 = (float4) ktglInput_vtxColor0
+[08:01:18.236] |D| [shader::create_parameters]: [BUFFER0  + 28] pa28 = (float4) ktglInput_vtxNormal
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vpck]: 	40870b8a62410f00: VPCKF32F16 sa18.-y c15.-y [noscale]
+[08:01:18.236] |D| [shader::create_parameters]: [BUFFER0  + 32] pa32 = (float4) ktglInput_vtxPos
+[08:01:18.236] |D| [shader::create_parameters]: [DEFAULT  + 16] sa16 = (float4) vEye
+[08:01:18.236] |D| [shader::create_parameters]: [DEFAULT  + 0] sa0 = (float4) mW2P[4]
+[08:01:18.236] |D| [shader::create_parameters]: [DEFAULT  + 20] sa20 = (float4) fog
+[08:01:18.236] |T| [shader::usse::USSERecompiler::compile_code_node]: Compiling code_0, size = 12
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::phas]: 	fa44070000000000: PHAS
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vmov]: 	3880052183100080: VMOV.f32 o8.xy pa4.xy 
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vpck]: 	40c10d46a0000101: VPCKF16F32 pa0.x pa2.y [noscale]
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vpck]: 	40c00dbcafb9860e: VPCKF32F32 i1.xyzw (pa12.xyzw pa14.xyzw) [noscale]
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	08a40f84cf84003d: VMUL i2.xyzw sa0.xyzw i1.xxxx
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vmad]: 	18b18f80df852102: VMAD i2.xyzw i1.yyyy sa4.xyzw i2.xyzw
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vmad]: 	18b18f80df892104: VMAD i2.xyzw i1.zzzz sa8.xyzw i2.xyzw
+[08:01:18.236] |T| [shader::usse::USSERecompiler::compile_code_node]: Compiling code_0, size = 1
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vmad]: 	18b18181d00d2106: VMAD o0.xy i1.ww sa12.xy i2.xy
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vmad]: 	18b18181d04ee107: VMAD o2.xy i1.ww sa14.xy i2.zw
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vmov]: 	3886050a412c0040: VMOV.f32 sa22.x c1.y 
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	10a408a6e0441300: VF16ADD pa2.x -sa24.x pa0.x
+[08:01:18.236] |T| [shader::usse::USSERecompiler::compile_code_node]: Compiling code_0, size = 26
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::phas]: 	fa44070000000000: PHAS
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::nop]: 	f800094000000000: NOP
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vmov]: 	38c04c04f1f012ca: VMOVC.f16 i0.x (pa2.x < vec(0)) ? sa22.x : sa20.x
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vpck]: 	40c00dbcaf998206: VPCKF32F32 i0.xyzw (pa4.xyzw pa6.xyzw) [noscale]
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vtst_impl]: 	48c80901b003800c: CMP.ge.f16 p0 pa0.x sa24.x
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vmov]: 	38c14d00dff7c3c0: VMOVC.f32 i1.xyzw (i0.xyzw < vec(0)) ? sa30.xxxx : c0.xxxx
+[08:01:18.236] |T| [shader::usse::USSERecompiler::compile_code_node]: Compiling code_12, size = 1
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	11802882b000100c: p0 VF16ADD pa0.x pa0.x sa24.z
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vmad]: 	18b18f80cf111050: VMAD i0.xyzw i0.xyzw sa32.yyyy i1.xyzw
+[08:01:18.236] |T| [shader::usse::USSERecompiler::compile_code_node]: Compiling code_13, size = 17
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	08a41b84bf845109: VMIN i2.xyz pa8.xyz sa18.yyy
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vpck]: 	40c00dbcafb99022: VPCKF32F32 i1.xyzw (pa32.xyzw pa34.xyzw) [noscale]
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	10a50b8610446f80: VF16MAX pa2.xyz i2.xyz c0.xxx
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::smlsi]: 	fa1400000101fefe: SMLSI  inc.1  inc.1  inc.-2  inc.-2 
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vdp]: 	1891a8809f91a208: VDP i2.x pa16.xyzw i1.xyzw
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vcomp]: 	30a00c8280200081: VLOG pa2.x pa2.x
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vdp]: 	1891a8809f91a208: VDP i2.-y pa12.xyzw i1.xyzw
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vdp]: 	1891a8809f91a208: VDP i2.--z pa8.xyzw i1.xyzw
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vcomp]: 	30a00c8a80200082: VLOG pa2.-y pa2.-y
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::smlsi]: 	fa14000001010101: SMLSI  inc.1  inc.1  inc.1  inc.1 
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	08a44f840f442f3c: VFRC i1.xyzw i0.xyzw i0.xyzw
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vcomp]: 	30a00c9280200084: VLOG pa2.--z pa2.--z
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vmad2]: 	04804884ff6002ca: VF16MAD2 i1.x pa0.x sa22.z sa20.z
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vdual]: 	20a43802a0100781: VMUL i2.xyz pa2.xyz i0.xxx + FEXP pa0.xy i1.x
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vdual]: 	28c4c112021408fd: VADD i0.x--w -i1.x--w i0.x--w + VMOV pa32.xy i2.xy
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vbw]: 	50c10008ef800800: OR i0.x sa16.x 0x0
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vpck]: 	40c10d4e20c33c00: VPCKF16F32 pa6.xy i0.xw [noscale]
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vmad2]: 	008028817153c048: VMAD2 o10.x i0.x o2.y sa16.y
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vpck]: 	40c10b89a1400000: VPCKF32F16 o10.-y pa0.-x [noscale]
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vcomp]: 	30a00e0200003f01: VEXP pa0.x i2.x
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vcomp]: 	30a0060a00003f02: VEXP pa0.-y i2.-y
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	08a40f84cf04003e: VMUL i0.xyzw sa0.xyzw i2.xxxx
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vcomp]: 	30a0061200003f04: VEXP pa0.--z i2.--z
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vmad]: 	18b18f80ef050102: VMAD i0.xyzw i2.yyyy sa4.xyzw i0.xyzw
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vpck]: 	40810b8da0810000: VPCKF32F16 o4.xy pa0.xy [noscale]
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vpck]: 	40810b86a1400002: VPCKF32F16 pa10.x pa0.z [noscale]
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vmad]: 	18b18f80ef090104: VMAD i0.xyzw i2.zzzz sa8.xyzw i0.xyzw
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vpck]: 	40800d8da0c3050a: VPCKF32F32 o6.xy (pa10.xw pa10.xyzw) [noscale]
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vmov]: 	38800d1201440f80: VMOV.f32 pa34.x i2.z 
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::spec]: 	fb275000a0200000: SPEC category: 2, special: false
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vmov]: 	38800d0888f80440: VMOV.f32 i2.---w pa34.---y 
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vmad]: 	18b18981e00d0106: VMAD o0.xy i2.ww sa12.xy i0.xy
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vmad]: 	18b18981e04ec107: VMAD o2.xy i2.ww sa14.xy i0.zw
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	08a44f848f04033d: VMUL i0.xyzw pa24.xyzw i1.xyzw
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vmad]: 	18e18182c2d1804f: VMAD pa22.xy i0.xy sa30.yy i0.00
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	08801182330d0f0f: VMUL pa24.xy i0.zw sa30.yy
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	10a400a6e0841403: VF16ADD pa4.x -sa32.x pa6.x
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vmov]: 	38c04405f108238d: VMOVC.f16 o4.xy (pa4.xy < vec(0)) ? sa28.xx : sa26.xx
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vpck]: 	40800d7ea3598002: VPCKF16F32 pa26.xyzw (pa0.xyzw pa2.xyzw) [noscale]
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vtst_impl]: 	48880901b0038190: CMP.ge.f16 p0 pa6.x sa32.x
+[08:01:18.236] |T| [shader::usse::USSERecompiler::compile_code_node]: Compiling code_26, size = 1
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	11802082b0c010ce: p0 VF16ADD pa6.x pa6.x sa28.z
+[08:01:18.236] |T| [shader::usse::USSERecompiler::compile_code_node]: Compiling code_27, size = 2
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vbw]: 	50810009a1000300: OR o8.x pa6.x 0x0
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vtst_impl]: 	48884a91b003818c: CMP.gt.f16 p0 pa6.-y sa24.-x
+[08:01:18.236] |T| [shader::usse::USSERecompiler::compile_code_node]: Compiling code_30, size = 1
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vbw]: 	5081000ae0800b00: OR pa4.x sa22.x 0x0
+[08:01:18.236] |T| [shader::usse::USSERecompiler::compile_code_node]: Compiling code_32, size = 19
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::nop]: 	f800094000000000: NOP
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vpck]: 	40c00d9caf818812: VPCKF32F32 i0.xyz (pa16.xyz pa18.xyzw) [noscale]
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vmad]: 	18e18b808f698304: VMAD i1.xyz i0.zxy pa8.yzx i0.000
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vmad]: 	18b18bc08f711284: VMAD i1.xyz i0.yzx -pa8.zxy i1.xyz
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vpck]: 	40c00d9cafc1860e: VPCKF32F32 i2.xyz (pa12.xyz pa14.xyzw) [noscale]
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vmad]: 	18e18b80af318284: VMAD i0.xyz i2.yzx pa8.zxy i0.000
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vmad]: 	18b18bc0af290304: VMAD i0.xyz i2.zxy -pa8.yzx i0.xyz
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vdp]: 	188098808f11a20e: VDP i0.x pa28.xyz i0.xyz
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vdp]: 	188098808f11a20e: VDP i0.-y pa28.xyz i1.xyz
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vmad]: 	18e18b80af698308: VMAD i1.xyz i2.zxy pa16.yzx i0.000
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vmad]: 	18b18bc0af711288: VMAD i1.xyz i2.yzx -pa16.zxy i1.xyz
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vdp]: 	18818a009f11a20e: VDP i0.--z pa28.xyz i1.xyz
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vdual]: 	20845102d0080388: VMOV i1.xyz sa16.xyz + VSSQ pa0.x i0.xyz
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vcomp]: 	30800a008fc00001: VRSQ i2.x pa0.x
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vdual]: 	2084c0109f8c1b90: VADD i1.xyz -pa32.xyz i1.xyz + VMUL i0.xyz i2.xxx i0.xyz
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vdp]: 	188188801f91a23d: VDP i2.x i1.xyz i1.xyz
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vcomp]: 	30800a000fc03f01: VRSQ i2.x i2.x
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vmad]: 	18e18b802f41813d: VMAD i1.xyz i2.xxx i1.xyz i0.000
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vdp]: 	188180801f11a23c: VDP i0.x i0.xyz i1.xyz
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vmad]: 	18e3c08240818041: VMAD pa4.x abs(i0).x c1.y i0.0
+[08:01:18.236] |T| [shader::usse::USSERecompiler::compile_code_node]: Compiling code_51, size = 21
+[08:01:18.236] |T| [shader::usse::USSETranslatorVisitor::vpck]: 	40800d7ea0018b18: VPCKF16F32 pa0.xyzw (pa22.xyzx pa24.xyzw) [noscale]
+[08:01:18.236] |W| [export_sceNgsVoiceInit::<lambda_4>::operator ()]: Stubbed sceNgsVoiceInit import called. (Default preset not implemented)
+[08:01:18.237] |W| [ngs::PlayerModule::set_default_preset]: Player reset state
+[08:01:18.237] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	10a513869004500f: VF16MIN pa0.xyz pa0.xyz c15.yyy
+[08:01:18.237] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	10a5038690446000: VF16MAX pa2.xyz pa0.xyz c0.xxx
+[08:01:18.237] |T| [shader::usse::USSETranslatorVisitor::vcomp]: 	30a0048280000081: VLOG pa0.x pa2.x
+[08:01:18.237] |T| [shader::usse::USSETranslatorVisitor::vcomp]: 	30a0048a80000082: VLOG pa0.-y pa2.-y
+[08:01:18.237] |T| [shader::usse::USSETranslatorVisitor::vcomp]: 	30a00c9280000084: VLOG pa0.--z pa2.--z
+[08:01:18.237] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	10a40b849f440002: VF16MUL i1.xyz pa0.xyz o4.xxx
+[08:01:18.237] |T| [shader::usse::USSETranslatorVisitor::vcomp]: 	30800e000fc03e81: VEXP i2.x i1.x
+[08:01:18.237] |T| [shader::usse::USSETranslatorVisitor::vdual]: 	28a45c40af90050d: VMOV i0.xyzw pa26.xyzw + FEXP i2.-y i1.y
+[08:01:18.237] |T| [shader::usse::USSETranslatorVisitor::vdual]: 	20c2410120540a7d: FEXP i2.--z i1.z + VMOV o4.xy i2.xy
+[08:01:18.237] |T| [shader::usse::USSETranslatorVisitor::vmov]: 	38800d11010c0f80: VMOV.f32 o6.x i2.z 
+[08:01:18.237] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	08801901a0c1008c: VMUL o6.-y pa4.-x pa24.-y
+[08:01:18.237] |T| [shader::usse::USSETranslatorVisitor::vmad]: 	18b181848f05010a: VMAD i0.xy i0.zw pa20.xy i0.xy
+[08:01:18.237] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	10a4218630440f0d: VF16MUL pa2.xy i0.xy sa26.zz
+[08:01:18.237] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	10a00086d0091304: VF16ADD pa0.x sa24.z o8.x
+[08:01:18.237] |T| [shader::usse::USSETranslatorVisitor::vcomp]: 	30a0068280200004: VEXP pa2.--z pa0.x
+[08:01:18.237] |T| [shader::usse::USSETranslatorVisitor::vpck]: 	40810b8da1010100: VPCKF32F16 o8.xy pa2.xy [noscale]
+[08:01:18.237] |T| [shader::usse::USSETranslatorVisitor::vpck]: 	40c10b89a1420100: VPCKF32F16 o10.-y pa2.-z [noscale]
+[08:01:18.237] |T| [shader::usse::USSETranslatorVisitor::vbw]: 	50810008ef800a00: OR i0.x sa20.x 0x0
+[08:01:18.237] |T| [shader::usse::USSETranslatorVisitor::vmad2]: 	008020817153c04a: VMAD2 o10.x i0.x o2.y sa20.y
+[08:01:18.237] |T| [shader::usse::USSETranslatorVisitor::spec]: 	fb275000a0200000: SPEC category: 2, special: false
+[08:01:18.238] |I| [renderer::vulkan::PipelineCache::retrieve_shader]: Generating vulkan spv shader 5d7300ffe57dacd1c41745f1338fe687f6847be9be13f56ce34fcae31b71221c
+[08:01:18.238] |I| [renderer::load_shader_generic]: Generating frag.spv.txt shader 5d7300ffe57dacd1c41745f1338fe687f6847be9be13f56ce34fcae31b71221c
+[08:01:18.239] |I| [renderer::vulkan::PipelineCache::retrieve_shader]: Generating vulkan spv shader ca2efb14b4e41db0c5e9ea188d81f05097523238ac9817b232a7ecd7023888e2
+[08:01:18.239] |I| [renderer::load_shader_generic]: Generating frag.spv.txt shader ca2efb14b4e41db0c5e9ea188d81f05097523238ac9817b232a7ecd7023888e2
+[08:01:18.239] |D| [shader::create_parameters]: [DEFAULT  + 0] sa0 = (float1) vATest
+[08:01:18.239] |D| [shader::create_parameters]: [DEFAULT  + 2] sa2 = (half4) cFog
+[08:01:18.239] |D| [shader::create_fragment_inputs]: Iterator: pa0 = (half4) v_TexCoord0
+[08:01:18.239] |T| [shader::create_fragment_inputs]: pa2 = tex2D<half4>(sStage0, TEXCOORD1.xy)
+[08:01:18.239] |D| [shader::create_fragment_inputs]: Iterator: pa4 = (half4) v_TexCoord1
+[08:01:18.239] |T| [shader::usse::USSERecompiler::compile_code_node]: Compiling code_0, size = 1
+[08:01:18.239] |T| [shader::usse::USSETranslatorVisitor::vpck]: 	40850d46a0000000: VPCKF16F32 sa0.x sa0.x [noscale]
+[08:01:18.239] |T| [shader::usse::USSERecompiler::compile_code_node]: Compiling code_0, size = 2
+[08:01:18.239] |T| [shader::usse::USSETranslatorVisitor::phas]: 	fa44010000000000: PHAS
+[08:01:18.239] |T| [shader::usse::USSETranslatorVisitor::vtst_impl]: 	48884935b0038080: CMP.ge.f16 p1 pa2.---w sa0.---x
+[08:01:18.239] |T| [shader::usse::USSERecompiler::compile_code_node]: Compiling code_2, size = 1
+[08:01:18.239] |T| [shader::usse::USSETranslatorVisitor::kill]: 	f9300406f0000204: KILL p1 
+[08:01:18.239] |T| [shader::usse::USSERecompiler::compile_code_node]: Compiling code_3, size = 10
+[08:01:18.239] |T| [shader::usse::USSETranslatorVisitor::nop]: 	f804014000000000: NOP
+[08:01:18.239] |T| [shader::usse::USSETranslatorVisitor::phas]: 	fa44070000000000: PHAS
+[08:01:18.239] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	10a44784a0040001: VF16MUL r0.xyzw pa0.xyzw pa2.xyzw
+[08:01:18.239] |T| [shader::usse::USSETranslatorVisitor::vcomp]: 	30a006b280000101: VEXP pa0.x -pa4.--z
+[08:01:18.239] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	10a42086b0045002: VF16MIN pa0.x pa0.x sa4.z
+[08:01:18.239] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	10a5008690046000: VF16MAX pa0.x pa0.x c0.x
+[08:01:18.239] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	10803082a0400002: VF16MUL pa2.x pa0.x pa4.w
+[08:01:18.239] |T| [shader::usse::USSETranslatorVisitor::vmad2]: 	048092a6f0000041: VF16MAD2 pa0.xyzw pa0.xxxx -sa2.xyzw sa2.xyzw
+[08:01:18.239] |T| [shader::usse::USSETranslatorVisitor::vmad2]: 	0480928620001000: VF16MAD2 pa0.xyzw pa2.xxxx r0.xyzw pa0.xyzw
+[08:01:18.239] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	10a4f78a20368000: VF16MUL pa0.xyzw r0.111w pa0.xyz1
+[08:01:18.240] |D| [shader::create_parameters]: [DEFAULT  + 0] sa0 = (float1) vATest
+[08:01:18.240] |D| [shader::create_fragment_inputs]: Iterator: pa0 = (half4) v_TexCoord0
+[08:01:18.240] |T| [shader::create_fragment_inputs]: pa2 = tex2D<half4>(sStage0, TEXCOORD1.xy)
+[08:01:18.240] |D| [shader::create_fragment_inputs]: Iterator: pa4 = (half4) v_TexCoord1
+[08:01:18.240] |T| [shader::usse::USSERecompiler::compile_code_node]: Compiling code_0, size = 1
+[08:01:18.240] |T| [shader::usse::USSETranslatorVisitor::vpck]: 	40850d46a0000000: VPCKF16F32 sa0.x sa0.x [noscale]
+[08:01:18.240] |T| [shader::usse::USSERecompiler::compile_code_node]: Compiling code_0, size = 2
+[08:01:18.240] |T| [shader::usse::USSETranslatorVisitor::phas]: 	fa44010000000000: PHAS
+[08:01:18.240] |T| [shader::usse::USSETranslatorVisitor::vtst_impl]: 	48884935b0038080: CMP.ge.f16 p1 pa2.---w sa0.---x
+[08:01:18.240] |T| [shader::usse::USSERecompiler::compile_code_node]: Compiling code_2, size = 1
+[08:01:18.240] |T| [shader::usse::USSETranslatorVisitor::kill]: 	f9300406f0000102: KILL p1 
+[08:01:18.240] |T| [shader::usse::USSERecompiler::compile_code_node]: Compiling code_3, size = 8
+[08:01:18.240] |T| [shader::usse::USSETranslatorVisitor::nop]: 	f804014000000000: NOP
+[08:01:18.240] |T| [shader::usse::USSETranslatorVisitor::phas]: 	fa44070000000000: PHAS
+[08:01:18.240] |T| [shader::usse::USSETranslatorVisitor::vcomp]: 	30a006b280400101: VEXP pa4.x -pa4.--z
+[08:01:18.240] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	10a42086b0845081: VF16MIN pa4.x pa4.x sa2.z
+[08:01:18.240] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	10a5008690846080: VF16MAX pa4.x pa4.x c0.x
+[08:01:18.240] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	10803082a0800082: VF16MUL pa4.x pa4.x pa4.w
+[08:01:18.240] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	10a44786a0040001: VF16MUL pa0.xyzw pa0.xyzw pa2.xyzw
+[08:01:18.240] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	10c44782a0000080: VF16MUL pa0.xyzw pa4.xxx1 pa0.xyzw
+[08:01:19.101] |W| [create_decoder]: report it to dev, is_adts: 0, is_sbr: 1
+[08:01:19.106] |W| [AacDecoderState::send]: AAC stream: declared 24000 Hz / 1 ch, decoder reports 48000 Hz / 2 ch, 2048 samples/frame.
+[08:01:19.106] |I| [AacDecoderState::receive]: AAC recv: stream=2084458077648 produced=1008 fits=2048 frames=2048 consumed=1 feedable=0 progress=1 delay=16 drainable=1.
+[08:01:19.106] |I| [AacDecoderState::receive]: AAC recv: stream=2084458077648 produced=16 fits=1040 frames=0 consumed=0 feedable=0 progress=2 delay=16 drainable=1.
+[08:01:19.106] |I| [AacDecoderState::receive]: AAC recv: stream=2084458077648 produced=0 fits=1024 frames=0 consumed=0 feedable=0 progress=2 delay=16 drainable=1.
+[08:01:19.107] |I| [AacDecoderState::receive]: AAC recv: stream=2084458077648 produced=0 fits=2048 frames=0 consumed=0 feedable=0 progress=2 delay=16 drainable=1.
+[08:01:26.122] |I| [export__sceIoOpen]: Skipped 19996 duplicate messages..
+[08:01:26.122] |I| [export__sceIoOpen]: Opening file: app0:DATA.BIN
+[08:01:26.123] |T| [open_file]: _sceIoOpen: Opening file app0:/DATA.BIN (ux0:/app/PCSG01124/DATA.BIN), fd: 0x3A
+[08:01:26.145] |T| [close_file]: sceIoClose: Closing file fd: 0x3A
+[08:01:26.463] |T| [open_file]: sceAppUtilSaveDataSlotGetParam: Opening file savedata0:/sce_sys/sdslot.dat (ux0:/user/00/savedata/PCSG01124/sce_sys/sdslot.dat), fd: 0x3B
+[08:01:26.463] |T| [close_file]: sceAppUtilSaveDataSlotGetParam: Closing file fd: 0x3B
+[08:01:26.463] |I| [export__sceIoOpen]: Opening file: savedata0:./DATA.BIN
+[08:01:26.463] |T| [open_file]: _sceIoOpen: Opening file savedata0:/DATA.BIN (ux0:/user/00/savedata/PCSG01124/DATA.BIN), fd: 0x3C
+[08:01:26.464] |T| [close_file]: sceIoClose: Closing file fd: 0x3C
+[08:01:28.101] |I| [export__sceIoOpen]: Opening file: app0:DATA.BIN
+[08:01:28.101] |T| [open_file]: _sceIoOpen: Opening file app0:/DATA.BIN (ux0:/app/PCSG01124/DATA.BIN), fd: 0x3D
+[08:01:28.128] |T| [close_file]: sceIoClose: Closing file fd: 0x3D
+[08:01:30.996] |I| [export__sceIoOpen]: Opening file: app0:DATA.BIN
+[08:01:30.997] |T| [open_file]: _sceIoOpen: Opening file app0:/DATA.BIN (ux0:/app/PCSG01124/DATA.BIN), fd: 0x3E
+[08:01:31.030] |T| [close_file]: sceIoClose: Closing file fd: 0x3E
+[08:01:31.049] |I| [export__sceIoOpen]: Opening file: app0:DATA.BIN
+[08:01:31.049] |T| [open_file]: _sceIoOpen: Opening file app0:/DATA.BIN (ux0:/app/PCSG01124/DATA.BIN), fd: 0x3F
+[08:01:31.094] |T| [close_file]: sceIoClose: Closing file fd: 0x3F
+[08:01:31.096] |I| [export__sceIoOpen]: Opening file: app0:DATA.BIN
+[08:01:31.096] |T| [open_file]: _sceIoOpen: Opening file app0:/DATA.BIN (ux0:/app/PCSG01124/DATA.BIN), fd: 0x40
+[08:01:31.145] |T| [close_file]: sceIoClose: Closing file fd: 0x40
+[08:01:31.147] |I| [export__sceIoOpen]: Opening file: app0:DATA.BIN
+[08:01:31.147] |T| [open_file]: _sceIoOpen: Opening file app0:/DATA.BIN (ux0:/app/PCSG01124/DATA.BIN), fd: 0x41
+[08:01:31.664] |T| [close_file]: sceIoClose: Closing file fd: 0x41
+[08:01:33.462] |I| [export__sceIoOpen]: Opening file: app0:DATA.BIN
+[08:01:33.462] |T| [open_file]: _sceIoOpen: Opening file app0:/DATA.BIN (ux0:/app/PCSG01124/DATA.BIN), fd: 0x42
+[08:01:33.496] |T| [close_file]: sceIoClose: Closing file fd: 0x42
+[08:01:35.281] |I| [export__sceIoOpen]: Opening file: app0:DATA.BIN
+[08:01:35.281] |T| [open_file]: _sceIoOpen: Opening file app0:/DATA.BIN (ux0:/app/PCSG01124/DATA.BIN), fd: 0x43
+[08:01:35.496] |T| [close_file]: sceIoClose: Closing file fd: 0x43
+[08:01:36.047] |I| [renderer::vulkan::PipelineCache::retrieve_shader]: Generating vulkan spv shader 5a74470f8129e5e315bbccd9825271366c128b92f68aa74992318c9bfd2fd389
+[08:01:36.047] |I| [renderer::load_shader_generic]: Generating vert.spv.txt shader 5a74470f8129e5e315bbccd9825271366c128b92f68aa74992318c9bfd2fd389
+[08:01:36.048] |D| [shader::create_parameters]: [BUFFER0  + 0] pa0 = (float4) In_vPos
+[08:01:36.048] |D| [shader::create_parameters]: [BUFFER0  + 4] pa4 = (float4) In_vTex
+[08:01:36.048] |D| [shader::create_parameters]: [DEFAULT  + 0] sa0 = (float4) g_vecPosOffset
+[08:01:36.048] |D| [shader::create_parameters]: [DEFAULT  + 4] sa4 = (float4) g_vecTexParam
+[08:01:36.049] |T| [shader::usse::USSERecompiler::compile_code_node]: Compiling code_0, size = 7
+[08:01:36.049] |T| [shader::usse::USSETranslatorVisitor::phas]: 	fa44070000000000: PHAS
+[08:01:36.049] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	08a44186b0041000: VADD pa0.xy pa0.xy sa0.xy
+[08:01:36.049] |T| [shader::usse::USSETranslatorVisitor::vmad2]: 	00a2218670000104: VMAD2 pa0.xy pa0.xy c4.xx sa8.yy
+[08:01:36.049] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	08c44189e0228100: VMUL o0.xy sa8.1x pa0.xy
+[08:01:36.049] |T| [shader::usse::USSETranslatorVisitor::vmov]: 	3880052183040040: VMOV.f32 o2.xy pa2.xy 
+[08:01:36.049] |T| [shader::usse::USSETranslatorVisitor::vmad2]: 	00a09185f0802083: VMAD2 o4.xy pa4.xy sa4.xy sa6.xy
+[08:01:36.049] |T| [shader::usse::USSETranslatorVisitor::spec]: 	fb275000a0200000: SPEC category: 2, special: false
+[08:01:36.051] |I| [renderer::vulkan::PipelineCache::retrieve_shader]: Generating vulkan spv shader 3b98175da36d3de42503bf7e4e0763c87c505814163384c98c7b5a62bea4a7d1
+[08:01:36.051] |I| [renderer::load_shader_generic]: Generating frag.spv.txt shader 3b98175da36d3de42503bf7e4e0763c87c505814163384c98c7b5a62bea4a7d1
+[08:01:36.052] |D| [shader::create_parameters]: [DEFAULT  + 0] sa0 = (float1) fLerpWeight
+[08:01:36.052] |T| [shader::create_fragment_inputs]: pa0 = tex2D<half4>(s0, TEXCOORD0.xy)
+[08:01:36.052] |T| [shader::usse::USSERecompiler::compile_code_node]: Compiling code_0, size = 3
+[08:01:36.052] |T| [shader::usse::USSETranslatorVisitor::vpck]: 	40810d46a1000000: VPCKF16F32 sa8.x sa0.x [noscale]
+[08:01:36.052] |T| [shader::usse::USSETranslatorVisitor::vbw]: 	5081000aa0000300: OR sa0.x sa6.x 0x0
+[08:01:36.052] |T| [shader::usse::USSETranslatorVisitor::vmov]: 	3884050a82000080: VMOV.f32 sa0.-y sa4.-y 
+[08:01:36.052] |T| [shader::usse::USSERecompiler::compile_code_node]: Compiling code_0, size = 8
+[08:01:36.052] |T| [shader::usse::USSETranslatorVisitor::phas]: 	fa44070000000000: PHAS
+[08:01:36.052] |T| [shader::usse::USSETranslatorVisitor::nop]: 	f800094000000000: NOP
+[08:01:36.052] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	10c0f884ef047040: VF16DP i0.x sa2.xyz0 pa0.xyz1
+[08:01:36.052] |T| [shader::usse::USSETranslatorVisitor::vmad]: 	18a18984cf5c0100: VMAD i1.xy i0.11 sa0.xy i0.xx
+[08:01:36.052] |T| [shader::usse::USSETranslatorVisitor::vmad]: 	18a18204cf5c0002: VMAD i1.--z i0.--1 sa4.--x i0.--x
+[08:01:36.052] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	10a443a48004103d: VF16ADD r0.xyz -pa0.xyz i1.xyz
+[08:01:36.052] |T| [shader::usse::USSETranslatorVisitor::vmad2]: 	04a08280e0000100: VF16MAD2 r0.xyzw r0.xyzw sa8.xxxx pa0.xyzw
+[08:01:36.052] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	10a4f78a80368000: VF16MUL pa0.xyzw pa0.111w r0.xyz1
+[08:01:45.138] |I| [MainWindow::on_game_closed]: Game closed: 金色のコルダ２ff フォルテッシモ
+[08:01:45.138] |D| [app::AppSessionController::set_phase]: App session phase: Running -> Stopping
+[08:01:45.159] |I| [renderer::vulkan::PipelineCache::save_pipeline_cache]: Saving pipeline cache...
+[08:01:45.159] |I| [renderer::vulkan::PipelineCache::save_pipeline_cache]: Pipeline cache saved
+[08:01:45.161] |I| [adhoc_thread]: Adhoc thread stopped
+[08:01:45.163] |T| [close_file]: np_deinit: Closing file fd: 0xB
+[08:01:45.163] |I| [renderer::vulkan::PipelineCache::set_async_compilation]: Asynchronous pipeline compilation is now disabled
+[08:01:45.429] |I| [export_library_init_taihen]: taiHEN: HLE module initialized
+[08:01:45.438] |D| [app::AppSessionController::set_phase]: App session phase: Stopping -> Idle

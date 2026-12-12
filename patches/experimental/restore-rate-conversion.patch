@@ -1,0 +1,136 @@
+From 34d7b990a94af5a91e6a4c06792ba5c64e0ee352 Mon Sep 17 00:00:00 2001
+From: erobug <erobug@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 07:24:24 +0800
+Subject: [PATCH] EXPERIMENTAL: restore the 48 kHz to 24 kHz conversion so the
+ drain candidate can be exercised
+
+Not a fix. Not for any PR. This exists only so the candidate drain rework can be
+put under a condition that actually reaches it.
+
+The shipped code pins both sides of the resampler to the guest's declared rate, so
+the context never resamples, swr_get_delay() stays at zero for ever, and the code
+path the candidate changes is dead. That is why the first hardware comparison could
+not tell the two builds apart: drainable=1 was never once observed.
+
+This build reads at the decoder's real rate and writes at the declared one. The SBR
+case then reports 48000 in while the guest asked for 24000 out, so the context really
+converts and the delay really becomes nonzero -- the state the candidate was written
+for.
+
+Two consequences follow from making the input follow the decoder, and both are
+handled here rather than left implicit:
+
+  * configure_resampler() takes the input rate as an argument instead of assuming
+    the declared one. Passing 0 keeps the old meaning for the two call sites that
+    have no frame yet (the constructor and flush()).
+  * send() must rebuild when the rate changes, not only when the channel count
+    does. The shipped code compares channels alone, which was sufficient only
+    because the input rate was pinned; an SBR stream can change the rate while the
+    channel count stays the same.
+---
+ vita3k/codec/include/codec/state.h | 12 +++++++++++-
+ vita3k/codec/src/aac.cpp           | 23 +++++++++++++++++------
+ 2 files changed, 28 insertions(+), 7 deletions(-)
+
+diff --git a/vita3k/codec/include/codec/state.h b/vita3k/codec/include/codec/state.h
+index b33b35f3..c9d7fd42 100644
+--- a/vita3k/codec/include/codec/state.h
++++ b/vita3k/codec/include/codec/state.h
+@@ -436,6 +436,16 @@ struct AacDecoderState : public DecoderState {
+      */
+     uint32_t swr_in_channels = 0;
+ 
++    /**
++     * @brief Sample rate swr is currently configured to *read*. EXPERIMENTAL.
++     *
++     * Part of the experimental rate-restoration build only: the shipped arrangement pins the input
++     * rate to the declared one so the context never resamples, and this records what was configured
++     * so a frame arriving at a different rate can trigger a rebuild. Without it, a stream whose
++     * channel count happens to match but whose rate does not would keep reading at the wrong rate.
++     */
++    int swr_in_rate = 0;
++
+     /**
+      * @brief Whether the current decoded frame still has to be handed to the resampler.
+      *
+@@ -487,7 +497,7 @@ struct AacDecoderState : public DecoderState {
+      *
+      * @param in_channels Channel count of the frame about to be fed.
+      */
+-    bool configure_resampler(uint32_t in_channels);
++    bool configure_resampler(uint32_t in_channels, int in_rate);
+ 
+     /**
+      * @brief Drop all decoded but not yet delivered audio, and reset the codec.
+diff --git a/vita3k/codec/src/aac.cpp b/vita3k/codec/src/aac.cpp
+index 0093a929..0f167c8f 100644
+--- a/vita3k/codec/src/aac.cpp
++++ b/vita3k/codec/src/aac.cpp
+@@ -64,7 +64,7 @@ AacDecoderState::AacDecoderState(uint32_t sample_rate, uint32_t channels)
+     // it if the decoder later reports different ones (HE-AAC/SBR doubles both).
+     // Nothing has been decoded yet, so the declared rate is the only rate known; send() rebuilds
+     // this as soon as a frame arrives at a different one.
+-    if (!configure_resampler(channels))
++    if (!configure_resampler(channels, 0))
+         LOG_WARN("AAC resampler initial configuration failed.");
+     // Marked broken, not merely left with swr == nullptr: the flag is what receive() checks before
+     // it hands a frame to a resampler that was never configured, so leaving it clear would let the
+@@ -81,7 +81,7 @@ bool AacDecoderState::is_usable() const {
+     return !resampler_broken && swr != nullptr;
+ }
+ 
+-bool AacDecoderState::configure_resampler(uint32_t in_channels) {
++bool AacDecoderState::configure_resampler(uint32_t in_channels, int in_rate) {
+     if (in_channels == 0 || out_channels == 0 || out_sample_rate <= 0)
+         return false;
+ 
+@@ -111,7 +111,12 @@ bool AacDecoderState::configure_resampler(uint32_t in_channels) {
+     // Restoring the conversion therefore needs has_drainable_output() reworked to answer "would
+     // receive() deliver anything", which a nonzero delay cannot answer. Until that is done and
+     // verified, the declared rate stays on both sides.
+-    const int input_rate = out_sample_rate;
++    //
++    // EXPERIMENTAL BUILD: that restoration is what this branch does, on purpose, so the candidate
++    // rework can be exercised. It reads at the decoder's real rate and writes at the guest's declared
++    // one, which makes the context converting -- the condition that makes swr_get_delay() report a
++    // nonzero residual. It is not a fix and must not be shipped as one.
++    const int input_rate = in_rate > 0 ? in_rate : out_sample_rate;
+     const int alloc_ret = swr_alloc_set_opts2(&fresh,
+         &out_layout, AV_SAMPLE_FMT_S16, out_sample_rate,
+         &in_layout, AV_SAMPLE_FMT_FLTP, input_rate,
+@@ -136,6 +141,7 @@ bool AacDecoderState::configure_resampler(uint32_t in_channels) {
+     swr_free(&swr);
+     swr = fresh;
+     swr_in_channels = in_channels;
++    swr_in_rate = input_rate;
+     // A context that just initialised is by definition usable again, so stop reporting the failure.
+     // Without this, a decoder whose first layout failed would stay refused for ever even after a later
+     // frame rebuilt the resampler successfully.
+@@ -226,8 +232,13 @@ bool AacDecoderState::send(const uint8_t *data, uint32_t size) {
+             frame->nb_samples);
+     }
+ 
+-    if (in_channels > 0 && in_channels != swr_in_channels) {
+-        if (!configure_resampler(in_channels)) {
++    // EXPERIMENTAL: a rate change has to rebuild too. The shipped code only compares channels,
++    // because it pins the input rate; once the input follows the decoder, the SBR case can change the
++    // rate without changing the channel count.
++    const int in_rate = frame->sample_rate;
++    if (in_channels > 0
++        && (in_channels != swr_in_channels || (in_rate > 0 && in_rate != swr_in_rate))) {
++        if (!configure_resampler(in_channels, in_rate)) {
+             // The frame's layout differs from what swr reads, and the rebuild that would have made
+             // them agree failed. Keeping the old context and converting anyway is not a safe
+             // fallback: it would read the wrong number of planes, so the audio would be wrong in a
+@@ -270,7 +281,7 @@ bool AacDecoderState::flush() {
+     //
+     // Rebuilding returns the output side to the declared layout and rate; the input side is reset to
+     // the declared rate too, and send() rebuilds it again as soon as a frame arrives at another.
+-    if (configure_resampler(out_channels)) {
++    if (configure_resampler(out_channels, 0)) {
+         resampler_broken = false;
+     } else {
+         LOG_WARN("AAC resampler reset failed; decoder disabled until it can be rebuilt.");
+-- 
+2.56.0.windows.4.niugit
+
