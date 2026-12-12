@@ -117,11 +117,26 @@ B 组该标志可由日志推导：`drainable=0` 且同行 `feedable=0`、`delay
 | `../../tools/hardware-ab/analyse-ab-logs.py` | 从日志重算全部结论的脚本 |
 | `recording-template.md` | §七 录音与结果记录模板 |
 | `results-r1.md` | 第一轮实机结果与分析（PCSG01124） |
-| `clock-determination.md` | **时钟判定：四轮采集整合，CodeRabbit Major 的证据** |
+| `clock-determination.md` | **时钟判定：六轮采集整合，CodeRabbit Major 的证据** |
 | `experiment-rate-restore.md` | 恢复速率转换的实验方案 + 结果 |
 | `experiment-ngs-clock.md` | 加测：NGS 侧时钟与声明速率探针 |
-| `experiment-correlation.md` | **关联验证：AAC 输出 ↔ NGS 输入缓冲区（待跑）** |
-| `logs/*.log` | 七份原始日志（第一/二轮诊断、直通、实验转换），全部可复核 |
+| `experiment-correlation.md` | 关联验证：AAC 输出 ↔ NGS 输入缓冲区（**已完成，含一次运行三段对白**）|
+| `logs/*.log` | **十三份**原始日志，全部逐字节归档、可复核（清单见下）|
+
+原始日志清单：
+
+| 文件 | 轮次 | 大小 | 说明 |
+|:--|:--|--:|:--|
+| `diag-aac-port-4titles.log` | 一 | 507,817 | 4 标题、87 条 AAC 流配置 |
+| `diag-audiopath-3titles.log` | 二 | 402,810 | 3 标题 + AudioOut 端口/提交探针 |
+| `A.log` / `B.log` | 三 | 299,029 / 271,143 | PCSG01124 直通 A/B 两组 |
+| `PCSH00054-pass.log` | 三 | 732,746 | PCSH00054 直通（16k/48k 两档并存）|
+| `xc-old-48to24.log` / `xc-new-48to24.log` | 四 | 77,462 / 115,875 | 转换场景下旧/新 drain 判断 |
+| `diag-ngs-PCSG01124.log` / `diag-ngs-PCSG01183.log` | 五 | 232,398 / 159,216 | NGS 时钟探针 |
+| `diag-ngs-3titles.log` | 五 | 446,044 | 3 标题同一次会话 |
+| `diag-corr-PCSH00054-run1.log` | 六 | 1,883,207 | 关联探针首次运行（哈希取样过早）|
+| `diag-corr-PCSH00054-run2.log` | 六 | 5,101,192 | 修正后哈希，用于内容比对 |
+| `diag-corr-PCSH00054-run3.log` | 六 | 5,919,137 | **三段对白定案运行** |
 
 ## 七、构建过程中遇到并已解决的问题
 
