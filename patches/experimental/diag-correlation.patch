@@ -1,0 +1,141 @@
+From 5156fe4609114b97b85dd88209ced92d44770d2d Mon Sep 17 00:00:00 2001
+From: erobug <erobug@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 08:42:32 +0800
+Subject: [PATCH] DIAGNOSTIC: correlate the AAC output buffer with the NGS
+ input buffer
+
+The last round could only say the two rates matched two milliseconds apart. That is a
+correlation, not a chain: nothing identified the voice, nothing recorded either buffer's
+address, and no content was compared. This adds the three traces needed to turn one
+into the other, all on top of the pass-through baseline.
+
+  * "AAC out:" fires on every exit from a decode call -- destructor based so no early
+    return skips it -- and reports the decoder handle, the control block, the guest
+    address it wrote to, the byte count and an FNV-1a hash of the first 512 bytes.
+  * "NGS src:" fires when a source buffer starts and reports the voice, the guest
+    buffer address, its length, the rate the guest declared for it, the scalar, the
+    channel count, the system rate and the same hash over the same span.
+  * "NGS consumed:" fires once per finished buffer with the bytes consumed and the
+    frames the decoder produced from them.
+
+Address equality proves the guest handed our buffer straight to NGS. Address inequality
+with hash equality proves it copied the content faithfully, which is the case worth
+being able to state rather than guess. Hashing the same 512 bytes at the same offset on
+both sides is what makes those comparable; hashing different spans would have produced
+two numbers that could never match.
+
+Diagnostic only, not for any PR.
+---
+ .../modules/SceAudiodec/SceAudiodecUser.cpp   | 34 ++++++++++++++++++
+ vita3k/ngs/src/modules/player.cpp             | 36 +++++++++++++++++++
+ 2 files changed, 70 insertions(+)
+
+diff --git a/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp b/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
+index ee88f5c0..ece39a0b 100644
+--- a/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
++++ b/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
+@@ -290,6 +290,13 @@ EXPORT(int, sceAudiodecCreateDecoderResident) {
+     return UNIMPLEMENTED();
+ }
+ 
++// Shared by the correlation traces on both sides of the audio path. Hashing the same number of bytes
++// at the same offset is what lets the two lines be compared when the buffer addresses differ because
++// the guest copied the data somewhere else before handing it to NGS.
++static constexpr uint32_t kHashBytes = 512;
++static constexpr uint64_t kFnvOffset = 1469598103934665603ULL;
++static constexpr uint64_t kFnvPrime = 1099511628211ULL;
++
+ static int decode_audio_frames(EmuEnvState &emuenv, const char *export_name, SceAudiodecCtrl *ctrl, SceUInt32 nb_frames) {
+     if (!ctrl)
+         return SCE_AUDIODEC_ERROR_INVALID_PTR;
+@@ -349,6 +356,33 @@ static int decode_audio_frames(EmuEnvState &emuenv, const char *export_name, Sce
+     ctrl->es_size_used = 0;
+     ctrl->pcm_size_given = 0;
+ 
++    // Correlation trace. Every exit of this call reports which decoder wrote, into which guest buffer,
++    // how many bytes, and a hash of the first bytes of that buffer. The hash is what makes this
++    // comparable with the NGS side: an address match proves the guest handed our buffer straight to
++    // NGS, and a hash match proves the content survived a copy when the addresses differ. Destructor
++    // based so no early return can skip it.
++    struct CorrelationTrace {
++        const uint8_t *base;
++        const SceAudiodecCtrl *ctrl;
++        uint32_t frames;
++        ~CorrelationTrace() {
++            const uint32_t bytes = ctrl->pcm_size_given;
++            const uint32_t n = bytes < kHashBytes ? bytes : kHashBytes;
++            uint64_t h = kFnvOffset;
++            if (base) {
++                for (uint32_t i = 0; i < n; ++i) {
++                    h ^= base[i];
++                    h *= kFnvPrime;
++                }
++            }
++            LOG_INFO("AAC out: handle={} ctrl=0x{:x} pcm=0x{:x} bytes={} frames={} hash=0x{:x}.",
++                static_cast<uint32_t>(ctrl->handle),
++                static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(ctrl)),
++                static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(base)),
++                bytes, frames, static_cast<unsigned long long>(h));
++        }
++    } correlation_trace{ pcm_data, ctrl, nb_frames };
++
+     for (uint32_t frame = 0; frame < nb_frames; frame++) {
+         // pcm_size_max bounds ONE frame's output; the guest buffer holds nb_frames of them.
+         //
+diff --git a/vita3k/ngs/src/modules/player.cpp b/vita3k/ngs/src/modules/player.cpp
+index 41d0e7ab..b3aef115 100644
+--- a/vita3k/ngs/src/modules/player.cpp
++++ b/vita3k/ngs/src/modules/player.cpp
+@@ -133,6 +133,33 @@ bool PlayerModule::process(KernelState &kern, const MemState &mem, const SceUID
+ 
+     logical->decoded_pcm.compact();
+ 
++    // Correlation trace: when a source buffer starts, record which voice, which guest address, how
++    // many bytes, the rate the guest declared for it, and a hash of its first bytes. Comparing the
++    // address with the "AAC out: pcm=" line answers whether the guest handed our output straight
++    // through; comparing the hashes answers whether the content survived a copy when it did not.
++    if (state->current_buffer > -1 && state->current_buffer < SCE_NGS_PLAYER_MAX_BUFFERS
++        && params->buffer_params[state->current_buffer].buffer
++        && state->current_byte_position_in_buffer == 0) {
++        const uint8_t *src = static_cast<const uint8_t *>(
++            params->buffer_params[state->current_buffer].buffer.get(mem));
++        const uint32_t bytes_count =
++            static_cast<uint32_t>(params->buffer_params[state->current_buffer].bytes_count);
++        const uint32_t n = bytes_count < 512u ? bytes_count : 512u;
++        uint64_t h = 1469598103934665603ULL;
++        if (src) {
++            for (uint32_t i = 0; i < n; ++i) {
++                h ^= src[i];
++                h *= 1099511628211ULL;
++            }
++        }
++        LOG_INFO("NGS src: voice=0x{:x} buf=0x{:x} bytes={} freq={} scalar={} ch={} sys={} hash=0x{:x}.",
++            static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(data.parent)),
++            static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(src)), bytes_count,
++            params->playback_frequency, params->playback_scalar,
++            static_cast<int32_t>(params->channels), sample_rate,
++            static_cast<unsigned long long>(h));
++    }
++
+     while (static_cast<int>(logical->decoded_pcm.available_frames()) < granularity) {
+         if ((state->current_buffer == -1)
+             || !params->buffer_params[state->current_buffer].buffer
+@@ -164,6 +191,15 @@ bool PlayerModule::process(KernelState &kern, const MemState &mem, const SceUID
+             }
+             break;
+         } else if (state->current_byte_position_in_buffer >= params->buffer_params[state->current_buffer].bytes_count) {
++            // One line per finished buffer: how many bytes were consumed from it and how many frames
++            // the decoder produced from them. Together with the "NGS src:" line for the same buffer
++            // this gives the consumption side the correlation needs -- address and hash say WHAT was
++            // read, this says HOW MUCH of it was turned into output.
++            LOG_INFO("NGS consumed: voice=0x{:x} buf_index={} consumed_bytes={} decoded_frames={}.",
++                static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(data.parent)),
++                state->current_buffer, state->current_byte_position_in_buffer,
++                static_cast<unsigned long long>(logical->decoded_pcm.available_frames()));
++
+             const int32_t prev_index = state->current_buffer;
+             state->current_byte_position_in_buffer = 0;
+             logical->current_loop_count++;
+-- 
+2.56.0.windows.4.niugit
+
