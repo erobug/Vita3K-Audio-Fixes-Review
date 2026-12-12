@@ -1,0 +1,64 @@
+From 83ec1277bfea31c2866871f5a9e0acd03d29914b Mon Sep 17 00:00:00 2001
+From: erobug <erobug@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 08:58:19 +0800
+Subject: [PATCH] DIAGNOSTIC: hash the NGS buffer when it finishes, not when it
+ starts
+
+The first run of this probe hashed at position 0 and every one of the five samples
+came back as the FNV-1a of 512 zero bytes. That is not evidence of anything: the
+guest refills a source buffer from the SCE_NGS_PLAYER_SWAPPED_BUFFER callback, so at
+buffer start the content can still be the previous fill, which was silent.
+
+Hashing at end of buffer instead means the data has definitely been written and read.
+Also counting non-zero bytes in the hashed span, because a hash alone cannot tell
+"same content" from "both silent" -- which is exactly the mistake that made the first
+run look like a match between the two sides.
+
+The address result from that run stands on its own and needs no hash: none of the NGS
+source buffers equals any AAC output address.
+---
+ vita3k/ngs/src/modules/player.cpp | 26 ++++++++++++++++++++++++--
+ 1 file changed, 24 insertions(+), 2 deletions(-)
+
+diff --git a/vita3k/ngs/src/modules/player.cpp b/vita3k/ngs/src/modules/player.cpp
+index b3aef115..a1e09578 100644
+--- a/vita3k/ngs/src/modules/player.cpp
++++ b/vita3k/ngs/src/modules/player.cpp
+@@ -195,10 +195,32 @@ bool PlayerModule::process(KernelState &kern, const MemState &mem, const SceUID
+             // the decoder produced from them. Together with the "NGS src:" line for the same buffer
+             // this gives the consumption side the correlation needs -- address and hash say WHAT was
+             // read, this says HOW MUCH of it was turned into output.
+-            LOG_INFO("NGS consumed: voice=0x{:x} buf_index={} consumed_bytes={} decoded_frames={}.",
++            // Hash here rather than only at buffer start: the guest refills a buffer from the
++            // SCE_NGS_PLAYER_SWAPPED_BUFFER callback, so at position 0 the content can still be the
++            // previous (often silent) fill. At end of buffer the data has definitely been written and
++            // read, which is the moment worth comparing with the AAC side.
++            const uint8_t *finished_src = static_cast<const uint8_t *>(
++                params->buffer_params[state->current_buffer].buffer.get(mem));
++            const uint32_t finished_bytes =
++                static_cast<uint32_t>(params->buffer_params[state->current_buffer].bytes_count);
++            const uint32_t hn = finished_bytes < 512u ? finished_bytes : 512u;
++            uint64_t hh = 1469598103934665603ULL;
++            uint32_t non_zero = 0;
++            if (finished_src) {
++                for (uint32_t i = 0; i < hn; ++i) {
++                    hh ^= finished_src[i];
++                    hh *= 1099511628211ULL;
++                    if (finished_src[i] != 0)
++                        ++non_zero;
++                }
++            }
++            LOG_INFO("NGS consumed: voice=0x{:x} buf=0x{:x} buf_index={} consumed_bytes={} "
++                     "decoded_frames={} hash=0x{:x} nonzero={}.",
+                 static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(data.parent)),
++                static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(finished_src)),
+                 state->current_buffer, state->current_byte_position_in_buffer,
+-                static_cast<unsigned long long>(logical->decoded_pcm.available_frames()));
++                static_cast<unsigned long long>(logical->decoded_pcm.available_frames()),
++                static_cast<unsigned long long>(hh), non_zero);
+ 
+             const int32_t prev_index = state->current_buffer;
+             state->current_byte_position_in_buffer = 0;
+-- 
+2.56.0.windows.4.niugit
+
