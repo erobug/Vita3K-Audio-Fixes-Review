@@ -176,3 +176,74 @@ guest 向 NGS 声明的是 **48000 Hz**，与 `sys_rate` 相同，`resample=0` �
 本轮只有 2 行正是这个原因。
 
 若 PCSG01183 也只打出很少几行，需要再加一个「voice 启动时打印一次」的探针。
+
+---
+
+## 九、第二次运行结果：PCSG01183（纯 NGS 组）
+
+构建 `4616-2e6143af`，日志 `logs/diag-ngs-PCSG01183.log`，会话 08:26:39 – 08:28:08（89 秒）。
+
+### 9.1 结果：`NGS player:` 零行，但不是探针坏了
+
+```
+NGS sys: sample_rate=48000 max_racks=17 max_voices=17 granularity=512.
+```
+
+NGS 系统确实初始化了，时钟仍是 **48000 Hz**、17 racks / 17 voices。
+但该会话中 **NGS 导出调用全部为 0**：
+
+| 调用 | 次数 |
+|:--|--:|
+| `sceNgsVoiceInit` | **0** |
+| `sceNgsRackInit` | 0 |
+| `sceNgsVoicePlay` | 0 |
+| `set_default_preset` | 0 |
+| `PlayerModule::on_param_change` | 0 |
+| `sceAudiodec` 解码器 | 0 |
+
+`on_param_change` 只在该模块被真正驱动时触发。**没有创建 voice，就没有声明速率可记**，
+所以 `NGS player:` 为 0 是正确结果，不是探针失效。
+
+### 9.2 游戏自己在说 NGS 没数据
+
+TTY 输出里反复出现：
+
+```
+*** TTY: ngs end of data.      ×11
+*** TTY: mgs::Audio::Initialize()
+```
+
+也就是说游戏初始化了音频子系统、初始化了 NGS，然后 11 次报告「ngs 数据结束」，
+但**从未创建 voice**。这更像模拟器 NGS HLE 的一个缺口（游戏要播 NGS 音频却没播起来），
+与采样率时钟问题无关，但值得单独记录。
+
+### 9.3 对照第二轮同一标题
+
+第二轮（`4612-b85f193d`）该标题的记录与此一致：
+
+| 项 | 第二轮观测 |
+|:--|:--|
+| `sceNgsVoiceInit` | 0 |
+| `sceAudiodec` | 0 |
+| `AudioOutOutput` | 13 次探针，port 1, **len=512, freq=48000**, silent=0 |
+| `create_decoder` | 0 |
+| `ngs end of data` | 13 次 |
+
+该标题的音频**直接由 guest 提交到 sceAudioOut**，端口仍开在 48 kHz。
+所以它的输出时钟依然是 48 kHz，只是完全绕过了 AAC 与 NGS 的解码路径。
+
+### 9.4 对缺口的实际影响
+
+原缺口是「NGS 直接以声明速率消费 PCM」。两轮跑下来：
+
+| 标题 | NGS 是否创建 voice | 声明速率 | `resample` |
+|:--|:--|:--|:--|
+| PCSG01124 | **1 个** | 48000 | **0** |
+| PCSH00054 | 未 instrument（第二轮有 `sceNgsSystemInit`） | — | — |
+| PCSG01183 | **0 个** | — | — |
+
+结论更新为：**在能够观测到的 NGS voice 上，从未出现过声明速率与 NGS 时钟不一致的情况**
+（目前样本量 = 1 个 voice）。缺口从「完全未 instrument」变成「已 instrument，但样本极少」。
+
+要真正把它压实，需要一个**会创建多个 NGS voice、且以 PCM 为音源**的标题。
+现有语料里没有已确认的样本；PCSH00054 是混合路径，值得用本构建再跑一次看它是否创建 voice。

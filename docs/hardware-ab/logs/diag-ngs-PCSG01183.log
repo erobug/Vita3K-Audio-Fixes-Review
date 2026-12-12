@@ -1,0 +1,1606 @@
+[08:26:39.241] |I| [config::init_config]: log-level: trace
+[08:26:39.696] |I| [main]: Vita3K v0.2.1 4616-2e6143af-erobug/diag-ngs-rate
+[08:26:39.697] |I| [main]: OS: Windows 11 Version 26H2
+[08:26:39.697] |I| [main]: CPU: Intel(R) Core(TM) Ultra 7 255H | 16 Threads | 3.69 GHz | AVX+ | FMA3
+[08:26:39.697] |I| [main]: Available ram memory: 32188 MiB
+[08:26:39.697] |I| [app::init]: Base path: C:\Users\28940\Desktop\Vita3K_AB\DIAG_NGS_RATE\
+[08:26:39.697] |I| [app::init]: VitaFS path: C:\Users\28940\AppData\Roaming\Vita3K\Vita3K\
+[08:26:39.706] |E| [discordrpc::init]: Failed to initialize Discord Rich Presence, err_code: 4
+[08:26:39.706] |I| [export_library_init_taihen]: taiHEN: HLE module initialized
+[08:26:40.379] |I| [ThemeManager::apply_theme_entry]: Loaded stylesheet 'light' from :/themes/light/light.qss
+[08:26:40.924] |I| [GameCompatibility::on_ver_reply_finished]: DB is up to date (2026-12-11 14:36:40Z)
+[08:26:50.749] |D| [app::AppSessionController::set_phase]: App session phase: Idle -> Launching
+[08:26:50.823] |I| [renderer::vulkan::VKState::create]: Vulkan RGBA4444 optimal tiling features: { SampledImage | BlitSrc | SampledImageFilterLinear | TransferSrc | TransferDst | SampledImageFilterMinmax }; surface usage query: ErrorFormatNotSupported
+[08:26:50.823] |I| [renderer::vulkan::VKState::create]: Vulkan device: NVIDIA GeForce RTX 5060 Laptop GPU
+[08:26:50.823] |I| [renderer::vulkan::VKState::create]: Driver version: 573.66.0.0
+[08:26:51.102] |I| [renderer::vulkan::ScreenRenderer::setup]: Your device support high deep stencil quality
+[08:26:51.104] |I| [renderer::vulkan::ScreenRenderer::setup]: Present mode: Mailbox
+[08:26:51.277] |I| [renderer::State::init_overlay_font_dirs]: Overlay font firmware dir: C:\Users\28940\AppData\Roaming\Vita3K\Vita3K\sa0\data\font\pvf/
+[08:26:51.277] |I| [renderer::State::init_overlay_font_dirs]: Overlay font system dirs: 1 entries
+[08:26:51.277] |D| [renderer::State::init_overlay_font_dirs]:   system font dir: C:/windows/Fonts/
+[08:26:51.279] |I| [renderer::vulkan::VKState::late_init]: Vulkan RGBA4444 render surfaces: RGBA8 fallback (native surface usages unsupported)
+[08:26:51.279] |I| [renderer::vulkan::VKState::late_init]: The Vulkan renderer is using texture viewport for better performance
+[08:26:51.279] |I| [renderer::vulkan::VKState::late_init]: Using the following memory mapping method: Double buffer
+[08:26:51.312] |I| [renderer::vulkan::PipelineCache::set_async_compilation]: Enabling asynchronous pipeline compilation with 6 threads
+[08:26:51.344] |I| [load_app_impl]: CPU Optimisation state: true
+[08:26:51.344] |I| [load_app_impl]: ngs state: true
+[08:26:51.344] |I| [load_app_impl]: Resolution multiplier: 1
+[08:26:51.344] |I| [load_app_impl]: modules mode: Automatic
+[08:26:51.344] |I| [load_app_impl]: Title: メモリーズオフ -Innocent Fille-
+[08:26:51.344] |I| [load_app_impl]: Serial: PCSG01183
+[08:26:51.344] |I| [load_app_impl]: Version: 1.00
+[08:26:51.344] |I| [load_app_impl]: Category: gd
+[08:26:51.348] |I| [load_module]: Loading module "app0:eboot.bin"
+[08:26:51.356] |T| [load_self]: ELF Header: e_type: 0xFE04, e_machine: 0x28, e_version: 0x1, e_entry: 0xE32A0, e_phoff: 0x34, e_shoff: 0x0, e_flags: 0x5000000, e_ehsize: 0x34, e_phentsize: 0x20, e_phnum: 0x5, e_shentsize: 0x0, e_shnum: 0x0, e_shstrndx: 0x0
+[08:26:51.361] |I| [load_self]: app0:eboot.bin: Skipping special segment 0x6FFFFF01...
+[08:26:51.361] |I| [load_self]: Loaded module segment 0 @ [0x81000000 - 0x81110063 / 0x81000000] (size: 0x00110063) of module app0:eboot.bin
+[08:26:51.361] |I| [load_self]: Loaded module segment 1 @ [0x81111000 - 0x82308C90 / 0x81111000] (size: 0x011F7C90) of module app0:eboot.bin
+[08:26:51.361] |I| [load_self]: Linking SELF app0:eboot.bin...
+[08:26:51.361] |I| [load_self]: eboot.bin module NID: 0x4E492ABD
+[08:26:51.361] |D| [var_stub]: 	NID NOT FOUND 0xDDF9BB09 (UNRECOGNISED), setting to stub value 0xDEADBEEF
+[08:26:51.361] |I| [load_module::<lambda_1>::operator ()]: Module MemoriesOff8 (at "app0:eboot.bin") loaded
+[08:26:51.361] |I| [load_app_impl]: Main executable MemoriesOff8 (eboot.bin) loaded
+[08:26:51.361] |I| [load_app_impl]: Main executable NID: 0x4E492ABD (for the NID attribute of a patch)
+[08:26:51.361] |I| [get_patches]: Found 0 patches for titleid PCSG01183
+[08:26:51.361] |D| [cheat::load]: No cheat file found for PCSG01183 in C:\Users\28940\Desktop\Vita3K_AB\DIAG_NGS_RATE\cheats
+[08:26:51.362] |I| [load_module]: Loading module "os0:kd/bootimage.skprx"
+[08:26:51.382] |T| [load_self]: ELF Header: e_type: 0xFE04, e_machine: 0x28, e_version: 0x1, e_entry: 0x0, e_phoff: 0x34, e_shoff: 0x0, e_flags: 0x5000000, e_ehsize: 0x34, e_phentsize: 0x20, e_phnum: 0x3, e_shentsize: 0x0, e_shnum: 0x0, e_shstrndx: 0x0
+[08:26:51.383] |I| [load_self]: Loaded module segment 0 @ [0x80007000 - 0x80311E5C / 0x81000000] (size: 0x0030AE5C) of module os0:kd/bootimage.skprx
+[08:26:51.383] |I| [load_self]: Linking SELF os0:kd/bootimage.skprx...
+[08:26:51.383] |I| [load_module::<lambda_1>::operator ()]: Module SceKernelBootimage (at "os0:kd/bootimage.skprx") loaded
+[08:26:51.383] |I| [load_module]: Loading module "os0:kd/sysmodule.skprx"
+[08:26:51.383] |T| [load_self]: ELF Header: e_type: 0xFE04, e_machine: 0x28, e_version: 0x1, e_entry: 0x1010, e_phoff: 0x34, e_shoff: 0x0, e_flags: 0x5000000, e_ehsize: 0x34, e_phentsize: 0x20, e_phnum: 0x3, e_shentsize: 0x0, e_shnum: 0x0, e_shstrndx: 0x0
+[08:26:51.383] |I| [load_self]: Loaded module segment 0 @ [0x80312000 - 0x80314D74 / 0x81000000] (size: 0x00002D74) of module os0:kd/sysmodule.skprx
+[08:26:51.383] |I| [load_self]: Loaded module segment 1 @ [0x80315000 - 0x80315004 / 0x81003000] (size: 0x00000004) of module os0:kd/sysmodule.skprx
+[08:26:51.383] |I| [load_self]: Linking ELF os0:kd/sysmodule.skprx...
+[08:26:51.383] |D| [var_stub]: 	NID NOT FOUND 0x99EEBD1F (UNRECOGNISED), setting to stub value 0xDEADBEEF
+[08:26:51.383] |I| [load_module::<lambda_1>::operator ()]: Module SceSysmodule (at "os0:kd/sysmodule.skprx") loaded
+[08:26:51.383] |I| [load_module]: Loading module "app0:sce_module/libc.suprx"
+[08:26:51.385] |T| [load_self]: ELF Header: e_type: 0xFE04, e_machine: 0x28, e_version: 0x1, e_entry: 0x3C550, e_phoff: 0x34, e_shoff: 0x0, e_flags: 0x5000000, e_ehsize: 0x34, e_phentsize: 0x20, e_phnum: 0x5, e_shentsize: 0x0, e_shnum: 0x0, e_shstrndx: 0x0
+[08:26:51.386] |I| [load_self]: app0:sce_module/libc.suprx: Skipping special segment 0x6FFFFF01...
+[08:26:51.386] |I| [load_self]: Loaded module segment 0 @ [0x80317000 - 0x8036891C / 0x81000000] (size: 0x0005191C) of module app0:sce_module/libc.suprx
+[08:26:51.386] |I| [load_self]: Loaded module segment 1 @ [0x80369000 - 0x8036B8A0 / 0x81052000] (size: 0x000028A0) of module app0:sce_module/libc.suprx
+[08:26:51.386] |I| [load_self]: Linking SELF app0:sce_module/libc.suprx...
+[08:26:51.386] |I| [load_module::<lambda_1>::operator ()]: Module SceLibc (at "app0:sce_module/libc.suprx") loaded
+[08:26:51.386] |I| [load_module]: Loading module "app0:sce_module/libfios2.suprx"
+[08:26:51.387] |T| [load_self]: ELF Header: e_type: 0xFE04, e_machine: 0x28, e_version: 0x1, e_entry: 0x23F08, e_phoff: 0x34, e_shoff: 0x0, e_flags: 0x5000000, e_ehsize: 0x34, e_phentsize: 0x20, e_phnum: 0x5, e_shentsize: 0x0, e_shnum: 0x0, e_shstrndx: 0x0
+[08:26:51.387] |I| [load_self]: app0:sce_module/libfios2.suprx: Skipping special segment 0x6FFFFF01...
+[08:26:51.387] |I| [load_self]: Loaded module segment 0 @ [0x8036C000 - 0x80398CBF / 0x81000000] (size: 0x0002CCBF) of module app0:sce_module/libfios2.suprx
+[08:26:51.387] |I| [load_self]: Loaded module segment 1 @ [0x80399000 - 0x8039E255 / 0x8102D000] (size: 0x00005255) of module app0:sce_module/libfios2.suprx
+[08:26:51.387] |I| [load_self]: Linking SELF app0:sce_module/libfios2.suprx...
+[08:26:51.387] |I| [load_module::<lambda_1>::operator ()]: Module SceLibFios2 (at "app0:sce_module/libfios2.suprx") loaded
+[08:26:51.387] |I| [load_module]: Loading module "vs0:sys/external/libSceFt2.suprx"
+[08:26:51.389] |T| [load_self]: ELF Header: e_type: 0xFE04, e_machine: 0x28, e_version: 0x1, e_entry: 0x3BF10, e_phoff: 0x34, e_shoff: 0x0, e_flags: 0x5000000, e_ehsize: 0x34, e_phentsize: 0x20, e_phnum: 0x3, e_shentsize: 0x0, e_shnum: 0x0, e_shstrndx: 0x0
+[08:26:51.389] |I| [load_self]: Loaded module segment 0 @ [0x8039F000 - 0x803EFF04 / 0x81000000] (size: 0x00050F04) of module vs0:sys/external/libSceFt2.suprx
+[08:26:51.389] |I| [load_self]: Loaded module segment 1 @ [0x803F0000 - 0x803F02F4 / 0x81051000] (size: 0x000002F4) of module vs0:sys/external/libSceFt2.suprx
+[08:26:51.389] |I| [load_self]: Linking SELF vs0:sys/external/libSceFt2.suprx...
+[08:26:51.389] |I| [load_module::<lambda_1>::operator ()]: Module SceLibft2 (at "vs0:sys/external/libSceFt2.suprx") loaded
+[08:26:51.389] |I| [load_module]: Loading module "vs0:sys/external/libpvf.suprx"
+[08:26:51.389] |T| [load_self]: ELF Header: e_type: 0xFE04, e_machine: 0x28, e_version: 0x1, e_entry: 0xE300, e_phoff: 0x34, e_shoff: 0x0, e_flags: 0x5000000, e_ehsize: 0x34, e_phentsize: 0x20, e_phnum: 0x3, e_shentsize: 0x0, e_shnum: 0x0, e_shstrndx: 0x0
+[08:26:51.389] |I| [load_self]: Loaded module segment 0 @ [0x803F1000 - 0x80400F14 / 0x81000000] (size: 0x0000FF14) of module vs0:sys/external/libpvf.suprx
+[08:26:51.389] |I| [load_self]: Loaded module segment 1 @ [0x80401000 - 0x80401008 / 0x81010000] (size: 0x00000008) of module vs0:sys/external/libpvf.suprx
+[08:26:51.389] |I| [load_self]: Linking SELF vs0:sys/external/libpvf.suprx...
+[08:26:51.389] |I| [load_module::<lambda_1>::operator ()]: Module SceLibPvf (at "vs0:sys/external/libpvf.suprx") loaded
+[08:26:51.389] |D| [load_taihen_config]: taiHEN: no config.txt found
+[08:26:51.399] |T| [open_file]: run_app: Opening terminal tty0:
+[08:26:51.399] |T| [start_module]: Skipped 2 duplicate messages..
+[08:26:51.399] |D| [start_module]: Running module_start of library: SceSysmodule at address 0x80312CC9
+[08:26:51.430] |W| [export_ksceKernelRegisterProcEventHandler::<lambda_1>::operator ()]: Stubbed ksceKernelRegisterProcEventHandler import called. (Immediately run create and start callbacks on current thread)
+[08:26:51.430] |I| [start_module]: Module SceSysmodule (at "os0:kd/sysmodule.skprx") module_start returned 0x0
+[08:26:51.431] |D| [start_module]: Running module_start of library: SceLibc at address 0x80317871
+[08:26:51.445] |I| [start_module]: Module SceLibc (at "app0:sce_module/libc.suprx") module_start returned 0x0
+[08:26:51.446] |D| [start_module]: Running module_start of library: SceLibFios2 at address 0x8036C001
+[08:26:51.454] |W| [export_sceKernelGetProcessId::<lambda_1>::operator ()]: Stubbed sceKernelGetProcessId import called. (pid: 1)
+[08:26:51.454] |I| [start_module]: Module SceLibFios2 (at "app0:sce_module/libfios2.suprx") module_start returned 0x0
+[08:26:51.455] |D| [app::AppSessionController::set_phase]: App session phase: Launching -> Running
+[08:26:51.455] |I| [MainWindow::boot_game_once]: Game started: メモリーズオフ -Innocent Fille- (PCSG01183)
+[08:26:51.499] |T| [write_file]: *** TTY: **** Start apprication ****
+[08:26:51.499] |T| [write_file]: *** TTY: mgs::Initialize()
+[08:26:51.499] |T| [write_file]: *** TTY: mgs::Module::Initialize()
+[08:26:51.499] |W| [export_SceThreadmgrForDriver_20C228E4::<lambda_1>::operator ()]: Unimplemented SceThreadmgrForDriver_20C228E4 import called.
+[08:26:51.500] |W| [export_SceQafMgrForDriver_B9770A13::<lambda_1>::operator ()]: Unimplemented SceQafMgrForDriver_B9770A13 import called.
+[08:26:51.500] |W| [export_ksceKernelSetPermission::<lambda_1>::operator ()]: Unimplemented ksceKernelSetPermission import called.
+[08:26:51.500] |I| [load_module]: Loading module "vs0:sys/external/libsystemgesture.suprx"
+[08:26:51.500] |T| [load_self]: ELF Header: e_type: 0xFE04, e_machine: 0x28, e_version: 0x1, e_entry: 0x2BD4, e_phoff: 0x34, e_shoff: 0x0, e_flags: 0x5000000, e_ehsize: 0x34, e_phentsize: 0x20, e_phnum: 0x5, e_shentsize: 0x0, e_shnum: 0x0, e_shstrndx: 0x0
+[08:26:51.500] |I| [load_self]: vs0:sys/external/libsystemgesture.suprx: Skipping special segment 0x6FFFFF01...
+[08:26:51.500] |I| [load_self]: Loaded module segment 0 @ [0x80403000 - 0x8040608C / 0x81000000] (size: 0x0000308C) of module vs0:sys/external/libsystemgesture.suprx
+[08:26:51.500] |I| [load_self]: Loaded module segment 1 @ [0x80006000 - 0x80006BF0 / 0x81004000] (size: 0x00000BF0) of module vs0:sys/external/libsystemgesture.suprx
+[08:26:51.500] |I| [load_self]: Linking SELF vs0:sys/external/libsystemgesture.suprx...
+[08:26:51.500] |I| [load_module::<lambda_1>::operator ()]: Module SceSystemGesture (at "vs0:sys/external/libsystemgesture.suprx") loaded
+[08:26:51.500] |D| [start_module]: Running module_start of library: SceSystemGesture at address 0x80403001
+[08:26:51.509] |I| [start_module]: Module SceSystemGesture (at "vs0:sys/external/libsystemgesture.suprx") module_start returned 0x0
+[08:26:51.510] |T| [write_file]: *** TTY: Load Module SYSTEM_GESTURE
+[08:26:51.510] |I| [load_module]: Loading module "vs0:sys/external/libnet.suprx"
+[08:26:51.510] |I| [load_module]: Module libnet is HLE. Skipping load.
+[08:26:51.510] |I| [load_module]: Loading module "vs0:sys/external/libnetctl.suprx"
+[08:26:51.510] |I| [load_module]: Module libnetctl is HLE. Skipping load.
+[08:26:51.510] |I| [load_module]: Loading module "vs0:sys/external/np_manager.suprx"
+[08:26:51.510] |I| [load_module]: Module np_manager is HLE. Skipping load.
+[08:26:51.510] |I| [load_module]: Loading module "vs0:sys/external/np_common.suprx"
+[08:26:51.510] |I| [load_module]: Module np_common is HLE. Skipping load.
+[08:26:51.510] |T| [write_file]: *** TTY: Load Module NP
+[08:26:51.510] |I| [load_module]: Loading module "vs0:sys/external/np_trophy.suprx"
+[08:26:51.510] |I| [load_module]: Module np_trophy is HLE. Skipping load.
+[08:26:51.510] |T| [write_file]: *** TTY: Load Module NP_TROPHY
+[08:26:51.510] |I| [load_module]: Loading module "vs0:sys/external/libngs.suprx"
+[08:26:51.510] |I| [load_module]: Module libngs is HLE. Skipping load.
+[08:26:51.510] |T| [write_file]: *** TTY: Load Module NGS
+[08:26:51.510] |I| [load_module]: Loading module "vs0:sys/external/libscemp4.suprx"
+[08:26:51.511] |T| [load_self]: ELF Header: e_type: 0xFE04, e_machine: 0x28, e_version: 0x1, e_entry: 0xE8C4, e_phoff: 0x34, e_shoff: 0x0, e_flags: 0x5000000, e_ehsize: 0x34, e_phentsize: 0x20, e_phnum: 0x5, e_shentsize: 0x0, e_shnum: 0x0, e_shstrndx: 0x0
+[08:26:51.511] |I| [load_self]: vs0:sys/external/libscemp4.suprx: Skipping special segment 0x6FFFFF01...
+[08:26:51.511] |I| [load_self]: Loaded module segment 0 @ [0x80407000 - 0x80416D20 / 0x81000000] (size: 0x0000FD20) of module vs0:sys/external/libscemp4.suprx
+[08:26:51.511] |I| [load_self]: Loaded module segment 1 @ [0x80417000 - 0x80417028 / 0x81010000] (size: 0x00000028) of module vs0:sys/external/libscemp4.suprx
+[08:26:51.511] |I| [load_self]: Linking SELF vs0:sys/external/libscemp4.suprx...
+[08:26:51.511] |I| [load_module::<lambda_1>::operator ()]: Module SceMp4 (at "vs0:sys/external/libscemp4.suprx") loaded
+[08:26:51.511] |I| [load_module]: Loading module "vs0:sys/external/libsceavplayer.suprx"
+[08:26:51.512] |T| [load_self]: ELF Header: e_type: 0xFE04, e_machine: 0x28, e_version: 0x1, e_entry: 0x10548, e_phoff: 0x34, e_shoff: 0x0, e_flags: 0x5000000, e_ehsize: 0x34, e_phentsize: 0x20, e_phnum: 0x5, e_shentsize: 0x0, e_shnum: 0x0, e_shstrndx: 0x0
+[08:26:51.512] |I| [load_self]: vs0:sys/external/libsceavplayer.suprx: Skipping special segment 0x6FFFFF01...
+[08:26:51.512] |I| [load_self]: Loaded module segment 0 @ [0x80418000 - 0x8042C9FC / 0x81000000] (size: 0x000149FC) of module vs0:sys/external/libsceavplayer.suprx
+[08:26:51.512] |I| [load_self]: Loaded module segment 1 @ [0x8042D000 - 0x8042D06C / 0x81015000] (size: 0x0000006C) of module vs0:sys/external/libsceavplayer.suprx
+[08:26:51.512] |I| [load_self]: Linking SELF vs0:sys/external/libsceavplayer.suprx...
+[08:26:51.512] |I| [load_module::<lambda_1>::operator ()]: Module SceAvPlayer (at "vs0:sys/external/libsceavplayer.suprx") loaded
+[08:26:51.512] |D| [start_module]: Running module_start of library: SceAvPlayer at address 0x80418001
+[08:26:51.523] |I| [start_module]: Module SceAvPlayer (at "vs0:sys/external/libsceavplayer.suprx") module_start returned 0x0
+[08:26:51.523] |T| [write_file]: *** TTY: Load Module AVP
+[08:26:51.523] |I| [load_module]: Loading module "vs0:sys/external/libSceScreenShot.suprx"
+[08:26:51.523] |I| [load_module]: Module libSceScreenShot is HLE. Skipping load.
+[08:26:51.523] |T| [write_file]: *** TTY: Load Module SCREEN SHOT
+[08:26:51.523] |T| [write_file]: *** TTY: mgs::Debug::Initialize()
+[08:26:51.524] |T| [write_file]: *** TTY: mgs::Std::Initialize()
+[08:26:51.524] |T| [write_file]: *** TTY: mgs::GL::Initialize()
+[08:26:51.533] |T| [write_file]: *** TTY: mgs::Memory::Initialize()
+[08:26:51.624] |T| [write_file]: *** TTY: mgs::Sys::Initialize()
+[08:26:51.625] |W| [export_sceAppMgrAcquireBgmPort::<lambda_1>::operator ()]: Unimplemented sceAppMgrAcquireBgmPort import called.
+[08:26:51.625] |W| [export_sceAppUtilInit::<lambda_1>::operator ()]: Unimplemented sceAppUtilInit import called.
+[08:26:51.625] |T| [write_file]: *** TTY: Boot Dir Path : app0:
+[08:26:51.625] |T| [write_file]: *** TTY: Data Dir Path : app0:
+[08:26:51.625] |W| [export_sceScreenShotSetOverlayImage::<lambda_1>::operator ()]: Unimplemented sceScreenShotSetOverlayImage import called.
+[08:26:51.626] |T| [write_file]: *** TTY: mgs::File::Initialize()
+[08:26:51.626] |T| [write_file]: *** TTY: mgs::GL::Initialize2()
+[08:26:51.636] |W| [export_sceGxmMapVertexUsseMemory::<lambda_1>::operator ()]: Stubbed sceGxmMapVertexUsseMemory import called. (always return success)
+[08:26:51.636] |W| [export_sceGxmMapFragmentUsseMemory::<lambda_1>::operator ()]: Stubbed sceGxmMapFragmentUsseMemory import called. (always return success)
+[08:26:51.653] |W| [export_sceGxmTextureValidate::<lambda_2>::operator ()]: Unimplemented sceGxmTextureValidate import called.
+[08:26:51.674] |T| [write_file]: *** TTY: mgs::Console::Initialize()
+[08:26:51.674] |T| [write_file]: *** TTY: mgs::Timer::Initialize()
+[08:26:51.674] |T| [write_file]: *** TTY: mgs::Meter::Initialize()
+[08:26:51.674] |T| [write_file]: *** TTY: mgs::Audio::Initialize()
+[08:26:51.675] |I| [ngs::init_system]: NGS sys: sample_rate=48000 max_racks=17 max_voices=17 granularity=512.
+[08:26:51.684] |T| [write_file]: *** TTY: mgs::Movie::Initialize()
+[08:26:51.685] |T| [open_file]: create_trophy_context: Opening file app0:/sce_sys/trophy/NPWR14947_00/TROPHY.TRP (ux0:/app/PCSG01183/sce_sys/trophy/NPWR14947_00/TROPHY.TRP), fd: 0x4
+[08:26:51.687] |T| [open_file]: create_trophy_context: Opening file ux0:/user/00/trophy/data/NPWR14947_00/TROPUSR.DAT (ux0:/user/00/trophy/data/NPWR14947_00/TROPUSR.DAT), fd: 0x5
+[08:26:51.691] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14947_00/TROPCONF.SFM (ux0:/user/00/trophy/conf/NPWR14947_00/TROPCONF.SFM), fd: 0x6
+[08:26:51.691] |T| [write_file]: install_trophy_context: Writing to fd: 0x6, size: 2148
+[08:26:51.691] |T| [close_file]: install_trophy_context: Closing file fd: 0x6
+[08:26:51.692] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14947_00/TROP.SFM (ux0:/user/00/trophy/conf/NPWR14947_00/TROP.SFM), fd: 0x7
+[08:26:51.692] |T| [write_file]: install_trophy_context: Writing to fd: 0x7, size: 5614
+[08:26:51.692] |T| [close_file]: install_trophy_context: Closing file fd: 0x7
+[08:26:51.693] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14947_00/ICON0.PNG (ux0:/user/00/trophy/conf/NPWR14947_00/ICON0.PNG), fd: 0x8
+[08:26:51.693] |T| [write_file]: install_trophy_context: Writing to fd: 0x8, size: 117896
+[08:26:51.693] |T| [close_file]: install_trophy_context: Closing file fd: 0x8
+[08:26:51.694] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14947_00/TROP000.PNG (ux0:/user/00/trophy/conf/NPWR14947_00/TROP000.PNG), fd: 0x9
+[08:26:51.694] |T| [write_file]: install_trophy_context: Writing to fd: 0x9, size: 95562
+[08:26:51.694] |T| [close_file]: install_trophy_context: Closing file fd: 0x9
+[08:26:51.695] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14947_00/TROP001.PNG (ux0:/user/00/trophy/conf/NPWR14947_00/TROP001.PNG), fd: 0xA
+[08:26:51.695] |T| [write_file]: install_trophy_context: Writing to fd: 0xA, size: 72728
+[08:26:51.696] |T| [close_file]: install_trophy_context: Closing file fd: 0xA
+[08:26:51.696] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14947_00/TROP002.PNG (ux0:/user/00/trophy/conf/NPWR14947_00/TROP002.PNG), fd: 0xB
+[08:26:51.697] |T| [write_file]: install_trophy_context: Writing to fd: 0xB, size: 59898
+[08:26:51.697] |T| [close_file]: install_trophy_context: Closing file fd: 0xB
+[08:26:51.697] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14947_00/TROP003.PNG (ux0:/user/00/trophy/conf/NPWR14947_00/TROP003.PNG), fd: 0xC
+[08:26:51.698] |T| [write_file]: install_trophy_context: Writing to fd: 0xC, size: 87982
+[08:26:51.698] |T| [close_file]: install_trophy_context: Closing file fd: 0xC
+[08:26:51.698] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14947_00/TROP004.PNG (ux0:/user/00/trophy/conf/NPWR14947_00/TROP004.PNG), fd: 0xD
+[08:26:51.699] |T| [write_file]: install_trophy_context: Writing to fd: 0xD, size: 75920
+[08:26:51.699] |T| [close_file]: install_trophy_context: Closing file fd: 0xD
+[08:26:51.699] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14947_00/TROP005.PNG (ux0:/user/00/trophy/conf/NPWR14947_00/TROP005.PNG), fd: 0xE
+[08:26:51.699] |T| [write_file]: install_trophy_context: Writing to fd: 0xE, size: 75243
+[08:26:51.699] |T| [close_file]: install_trophy_context: Closing file fd: 0xE
+[08:26:51.700] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14947_00/TROP006.PNG (ux0:/user/00/trophy/conf/NPWR14947_00/TROP006.PNG), fd: 0xF
+[08:26:51.700] |T| [write_file]: install_trophy_context: Writing to fd: 0xF, size: 75217
+[08:26:51.700] |T| [close_file]: install_trophy_context: Closing file fd: 0xF
+[08:26:51.701] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14947_00/TROP007.PNG (ux0:/user/00/trophy/conf/NPWR14947_00/TROP007.PNG), fd: 0x10
+[08:26:51.701] |T| [write_file]: install_trophy_context: Writing to fd: 0x10, size: 85717
+[08:26:51.701] |T| [close_file]: install_trophy_context: Closing file fd: 0x10
+[08:26:51.702] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14947_00/TROP008.PNG (ux0:/user/00/trophy/conf/NPWR14947_00/TROP008.PNG), fd: 0x11
+[08:26:51.702] |T| [write_file]: install_trophy_context: Writing to fd: 0x11, size: 72916
+[08:26:51.702] |T| [close_file]: install_trophy_context: Closing file fd: 0x11
+[08:26:51.703] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14947_00/TROP009.PNG (ux0:/user/00/trophy/conf/NPWR14947_00/TROP009.PNG), fd: 0x12
+[08:26:51.703] |T| [write_file]: install_trophy_context: Writing to fd: 0x12, size: 80544
+[08:26:51.703] |T| [close_file]: install_trophy_context: Closing file fd: 0x12
+[08:26:51.704] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14947_00/TROP010.PNG (ux0:/user/00/trophy/conf/NPWR14947_00/TROP010.PNG), fd: 0x13
+[08:26:51.704] |T| [write_file]: install_trophy_context: Writing to fd: 0x13, size: 86126
+[08:26:51.704] |T| [close_file]: install_trophy_context: Closing file fd: 0x13
+[08:26:51.705] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14947_00/TROP011.PNG (ux0:/user/00/trophy/conf/NPWR14947_00/TROP011.PNG), fd: 0x14
+[08:26:51.705] |T| [write_file]: install_trophy_context: Writing to fd: 0x14, size: 83238
+[08:26:51.705] |T| [close_file]: install_trophy_context: Closing file fd: 0x14
+[08:26:51.705] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14947_00/TROP012.PNG (ux0:/user/00/trophy/conf/NPWR14947_00/TROP012.PNG), fd: 0x15
+[08:26:51.706] |T| [write_file]: install_trophy_context: Writing to fd: 0x15, size: 68206
+[08:26:51.706] |T| [close_file]: install_trophy_context: Closing file fd: 0x15
+[08:26:51.706] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14947_00/TROP013.PNG (ux0:/user/00/trophy/conf/NPWR14947_00/TROP013.PNG), fd: 0x16
+[08:26:51.706] |T| [write_file]: install_trophy_context: Writing to fd: 0x16, size: 70867
+[08:26:51.706] |T| [close_file]: install_trophy_context: Closing file fd: 0x16
+[08:26:51.707] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14947_00/TROP014.PNG (ux0:/user/00/trophy/conf/NPWR14947_00/TROP014.PNG), fd: 0x17
+[08:26:51.707] |T| [write_file]: install_trophy_context: Writing to fd: 0x17, size: 76807
+[08:26:51.707] |T| [close_file]: install_trophy_context: Closing file fd: 0x17
+[08:26:51.708] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14947_00/TROP015.PNG (ux0:/user/00/trophy/conf/NPWR14947_00/TROP015.PNG), fd: 0x18
+[08:26:51.708] |T| [write_file]: install_trophy_context: Writing to fd: 0x18, size: 77186
+[08:26:51.708] |T| [close_file]: install_trophy_context: Closing file fd: 0x18
+[08:26:51.709] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14947_00/TROP016.PNG (ux0:/user/00/trophy/conf/NPWR14947_00/TROP016.PNG), fd: 0x19
+[08:26:51.709] |T| [write_file]: install_trophy_context: Writing to fd: 0x19, size: 72356
+[08:26:51.709] |T| [close_file]: install_trophy_context: Closing file fd: 0x19
+[08:26:51.709] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14947_00/TROP017.PNG (ux0:/user/00/trophy/conf/NPWR14947_00/TROP017.PNG), fd: 0x1A
+[08:26:51.710] |T| [write_file]: install_trophy_context: Writing to fd: 0x1A, size: 90829
+[08:26:51.710] |T| [close_file]: install_trophy_context: Closing file fd: 0x1A
+[08:26:51.710] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14947_00/TROP018.PNG (ux0:/user/00/trophy/conf/NPWR14947_00/TROP018.PNG), fd: 0x1B
+[08:26:51.710] |T| [write_file]: install_trophy_context: Writing to fd: 0x1B, size: 82074
+[08:26:51.710] |T| [close_file]: install_trophy_context: Closing file fd: 0x1B
+[08:26:51.711] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14947_00/TROP019.PNG (ux0:/user/00/trophy/conf/NPWR14947_00/TROP019.PNG), fd: 0x1C
+[08:26:51.711] |T| [write_file]: install_trophy_context: Writing to fd: 0x1C, size: 59957
+[08:26:51.711] |T| [close_file]: install_trophy_context: Closing file fd: 0x1C
+[08:26:51.712] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14947_00/TROP020.PNG (ux0:/user/00/trophy/conf/NPWR14947_00/TROP020.PNG), fd: 0x1D
+[08:26:51.712] |T| [write_file]: install_trophy_context: Writing to fd: 0x1D, size: 67926
+[08:26:51.712] |T| [close_file]: install_trophy_context: Closing file fd: 0x1D
+[08:26:51.713] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14947_00/TROP021.PNG (ux0:/user/00/trophy/conf/NPWR14947_00/TROP021.PNG), fd: 0x1E
+[08:26:51.713] |T| [write_file]: install_trophy_context: Writing to fd: 0x1E, size: 67485
+[08:26:51.713] |T| [close_file]: install_trophy_context: Closing file fd: 0x1E
+[08:26:51.714] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14947_00/TROP022.PNG (ux0:/user/00/trophy/conf/NPWR14947_00/TROP022.PNG), fd: 0x1F
+[08:26:51.714] |T| [write_file]: install_trophy_context: Writing to fd: 0x1F, size: 67599
+[08:26:51.714] |T| [close_file]: install_trophy_context: Closing file fd: 0x1F
+[08:26:51.715] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14947_00/TROP023.PNG (ux0:/user/00/trophy/conf/NPWR14947_00/TROP023.PNG), fd: 0x20
+[08:26:51.715] |T| [write_file]: install_trophy_context: Writing to fd: 0x20, size: 57141
+[08:26:51.715] |T| [close_file]: install_trophy_context: Closing file fd: 0x20
+[08:26:51.716] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14947_00/TROP024.PNG (ux0:/user/00/trophy/conf/NPWR14947_00/TROP024.PNG), fd: 0x21
+[08:26:51.716] |T| [write_file]: install_trophy_context: Writing to fd: 0x21, size: 72189
+[08:26:51.716] |T| [close_file]: install_trophy_context: Closing file fd: 0x21
+[08:26:51.717] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14947_00/TROP025.PNG (ux0:/user/00/trophy/conf/NPWR14947_00/TROP025.PNG), fd: 0x22
+[08:26:51.717] |T| [write_file]: install_trophy_context: Writing to fd: 0x22, size: 85093
+[08:26:51.717] |T| [close_file]: install_trophy_context: Closing file fd: 0x22
+[08:26:51.717] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14947_00/TROP026.PNG (ux0:/user/00/trophy/conf/NPWR14947_00/TROP026.PNG), fd: 0x23
+[08:26:51.717] |T| [write_file]: install_trophy_context: Writing to fd: 0x23, size: 58672
+[08:26:51.717] |T| [close_file]: install_trophy_context: Closing file fd: 0x23
+[08:26:51.718] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14947_00/TROP027.PNG (ux0:/user/00/trophy/conf/NPWR14947_00/TROP027.PNG), fd: 0x24
+[08:26:51.718] |T| [write_file]: install_trophy_context: Writing to fd: 0x24, size: 72080
+[08:26:51.718] |T| [close_file]: install_trophy_context: Closing file fd: 0x24
+[08:26:51.719] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14947_00/TROP028.PNG (ux0:/user/00/trophy/conf/NPWR14947_00/TROP028.PNG), fd: 0x25
+[08:26:51.719] |T| [write_file]: install_trophy_context: Writing to fd: 0x25, size: 70675
+[08:26:51.719] |T| [close_file]: install_trophy_context: Closing file fd: 0x25
+[08:26:51.720] |T| [open_file]: install_trophy_context: Opening file ux0:/user/00/trophy/conf/NPWR14947_00/TROP029.PNG (ux0:/user/00/trophy/conf/NPWR14947_00/TROP029.PNG), fd: 0x26
+[08:26:51.720] |T| [write_file]: install_trophy_context: Writing to fd: 0x26, size: 85840
+[08:26:51.720] |T| [close_file]: install_trophy_context: Closing file fd: 0x26
+[08:26:51.721] |T| [close_file]: create_trophy_context: Closing file fd: 0x5
+[08:26:51.721] |T| [export_sceNpTrophyCreateContext]: Trophy context for NPWR14947_00 create successfuly!
+[08:26:51.721] |W| [export_sceNpTrophyCreateHandle::<lambda_1>::operator ()]: Stubbed sceNpTrophyCreateHandle import called. (Stubbed handle with 1)
+[08:26:51.732] |I| [export__sceIoOpen]: Opening file: app0:/script.cls
+[08:26:51.732] |E| [open_file]: Missing file at C:/Users/28940/AppData/Roaming/Vita3K/Vita3K/ux0/app/PCSG01183/script.cls (target path: app0:/script.cls)
+[08:26:51.732] |W| [io_error_impl]: open_file (_sceIoOpen) returned 0x80010002
+[08:26:51.732] |I| [export__sceIoOpen]: Opening file: app0:/script.mpk
+[08:26:51.733] |T| [open_file]: _sceIoOpen: Opening file app0:/script.mpk (ux0:/app/PCSG01183/script.mpk), fd: 0x27
+[08:26:51.733] |T| [close_file]: sceIoClose: Closing file fd: 0x27
+[08:26:51.734] |I| [export__sceIoOpen]: Opening file: app0:/script.mpk
+[08:26:51.734] |T| [open_file]: _sceIoOpen: Opening file app0:/script.mpk (ux0:/app/PCSG01183/script.mpk), fd: 0x28
+[08:26:51.735] |T| [close_file]: sceIoClose: Closing file fd: 0x28
+[08:26:51.735] |I| [export__sceIoOpen]: Opening file: app0:/shader.cls
+[08:26:51.736] |T| [open_file]: _sceIoOpen: Opening file app0:/shader.cls (ux0:/app/PCSG01183/shader.cls), fd: 0x29
+[08:26:51.736] |T| [close_file]: sceIoClose: Closing file fd: 0x29
+[08:26:51.737] |I| [export__sceIoOpen]: Opening file: app0:/shader.cls
+[08:26:51.738] |T| [open_file]: _sceIoOpen: Opening file app0:/shader.cls (ux0:/app/PCSG01183/shader.cls), fd: 0x2A
+[08:26:51.739] |T| [close_file]: sceIoClose: Closing file fd: 0x2A
+[08:26:51.740] |I| [export__sceIoOpen]: Opening file: app0:/system.cls
+[08:26:51.741] |E| [open_file]: Missing file at C:/Users/28940/AppData/Roaming/Vita3K/Vita3K/ux0/app/PCSG01183/system.cls (target path: app0:/system.cls)
+[08:26:51.741] |W| [io_error_impl]: open_file (_sceIoOpen) returned 0x80010002
+[08:26:51.741] |I| [export__sceIoOpen]: Opening file: app0:/system.mpk
+[08:26:51.741] |T| [open_file]: _sceIoOpen: Opening file app0:/system.mpk (ux0:/app/PCSG01183/system.mpk), fd: 0x2B
+[08:26:51.741] |T| [close_file]: sceIoClose: Closing file fd: 0x2B
+[08:26:51.741] |I| [export__sceIoOpen]: Opening file: app0:/system.mpk
+[08:26:51.742] |T| [open_file]: _sceIoOpen: Opening file app0:/system.mpk (ux0:/app/PCSG01183/system.mpk), fd: 0x2C
+[08:26:51.742] |T| [close_file]: sceIoClose: Closing file fd: 0x2C
+[08:26:51.743] |I| [export__sceIoOpen]: Opening file: app0:/mask.cls
+[08:26:51.743] |E| [open_file]: Missing file at C:/Users/28940/AppData/Roaming/Vita3K/Vita3K/ux0/app/PCSG01183/mask.cls (target path: app0:/mask.cls)
+[08:26:51.743] |W| [io_error_impl]: open_file (_sceIoOpen) returned 0x80010002
+[08:26:51.743] |I| [export__sceIoOpen]: Opening file: app0:/mask.mpk
+[08:26:51.743] |T| [open_file]: _sceIoOpen: Opening file app0:/mask.mpk (ux0:/app/PCSG01183/mask.mpk), fd: 0x2D
+[08:26:51.743] |T| [close_file]: sceIoClose: Closing file fd: 0x2D
+[08:26:51.743] |I| [export__sceIoOpen]: Opening file: app0:/mask.mpk
+[08:26:51.743] |T| [open_file]: _sceIoOpen: Opening file app0:/mask.mpk (ux0:/app/PCSG01183/mask.mpk), fd: 0x2E
+[08:26:51.744] |T| [close_file]: sceIoClose: Closing file fd: 0x2E
+[08:26:51.744] |I| [export__sceIoOpen]: Opening file: app0:/bg.cls
+[08:26:51.744] |E| [open_file]: Missing file at C:/Users/28940/AppData/Roaming/Vita3K/Vita3K/ux0/app/PCSG01183/bg.cls (target path: app0:/bg.cls)
+[08:26:51.744] |W| [io_error_impl]: open_file (_sceIoOpen) returned 0x80010002
+[08:26:51.744] |I| [export__sceIoOpen]: Opening file: app0:/bg.mpk
+[08:26:51.744] |T| [open_file]: _sceIoOpen: Opening file app0:/bg.mpk (ux0:/app/PCSG01183/bg.mpk), fd: 0x2F
+[08:26:51.745] |T| [close_file]: sceIoClose: Closing file fd: 0x2F
+[08:26:51.745] |I| [export__sceIoOpen]: Opening file: app0:/bg.mpk
+[08:26:51.745] |T| [open_file]: _sceIoOpen: Opening file app0:/bg.mpk (ux0:/app/PCSG01183/bg.mpk), fd: 0x30
+[08:26:51.745] |T| [close_file]: sceIoClose: Closing file fd: 0x30
+[08:26:51.746] |I| [export__sceIoOpen]: Opening file: app0:/chara.cls
+[08:26:51.746] |E| [open_file]: Missing file at C:/Users/28940/AppData/Roaming/Vita3K/Vita3K/ux0/app/PCSG01183/chara.cls (target path: app0:/chara.cls)
+[08:26:51.746] |W| [io_error_impl]: open_file (_sceIoOpen) returned 0x80010002
+[08:26:51.746] |I| [export__sceIoOpen]: Opening file: app0:/chara.mpk
+[08:26:51.746] |T| [open_file]: _sceIoOpen: Opening file app0:/chara.mpk (ux0:/app/PCSG01183/chara.mpk), fd: 0x31
+[08:26:51.746] |T| [close_file]: sceIoClose: Closing file fd: 0x31
+[08:26:51.746] |I| [export__sceIoOpen]: Opening file: app0:/chara.mpk
+[08:26:51.746] |T| [open_file]: _sceIoOpen: Opening file app0:/chara.mpk (ux0:/app/PCSG01183/chara.mpk), fd: 0x32
+[08:26:51.747] |T| [close_file]: sceIoClose: Closing file fd: 0x32
+[08:26:51.747] |I| [export__sceIoOpen]: Opening file: app0:/voice.cls
+[08:26:51.747] |E| [open_file]: Missing file at C:/Users/28940/AppData/Roaming/Vita3K/Vita3K/ux0/app/PCSG01183/voice.cls (target path: app0:/voice.cls)
+[08:26:51.747] |W| [io_error_impl]: open_file (_sceIoOpen) returned 0x80010002
+[08:26:51.747] |I| [export__sceIoOpen]: Opening file: app0:/voice.mpk
+[08:26:51.748] |T| [open_file]: _sceIoOpen: Opening file app0:/voice.mpk (ux0:/app/PCSG01183/voice.mpk), fd: 0x33
+[08:26:51.748] |T| [close_file]: sceIoClose: Closing file fd: 0x33
+[08:26:51.748] |I| [export__sceIoOpen]: Opening file: app0:/voice.mpk
+[08:26:51.748] |T| [open_file]: _sceIoOpen: Opening file app0:/voice.mpk (ux0:/app/PCSG01183/voice.mpk), fd: 0x34
+[08:26:51.750] |T| [close_file]: sceIoClose: Closing file fd: 0x34
+[08:26:51.751] |I| [export__sceIoOpen]: Opening file: app0:/bgm.cls
+[08:26:51.752] |E| [open_file]: Missing file at C:/Users/28940/AppData/Roaming/Vita3K/Vita3K/ux0/app/PCSG01183/bgm.cls (target path: app0:/bgm.cls)
+[08:26:51.752] |W| [io_error_impl]: open_file (_sceIoOpen) returned 0x80010002
+[08:26:51.752] |I| [export__sceIoOpen]: Opening file: app0:/bgm.mpk
+[08:26:51.752] |T| [open_file]: _sceIoOpen: Opening file app0:/bgm.mpk (ux0:/app/PCSG01183/bgm.mpk), fd: 0x35
+[08:26:51.752] |T| [close_file]: sceIoClose: Closing file fd: 0x35
+[08:26:51.752] |I| [export__sceIoOpen]: Opening file: app0:/bgm.mpk
+[08:26:51.752] |T| [open_file]: _sceIoOpen: Opening file app0:/bgm.mpk (ux0:/app/PCSG01183/bgm.mpk), fd: 0x36
+[08:26:51.753] |T| [close_file]: sceIoClose: Closing file fd: 0x36
+[08:26:51.754] |I| [export__sceIoOpen]: Opening file: app0:/se.cls
+[08:26:51.754] |E| [open_file]: Missing file at C:/Users/28940/AppData/Roaming/Vita3K/Vita3K/ux0/app/PCSG01183/se.cls (target path: app0:/se.cls)
+[08:26:51.754] |W| [io_error_impl]: open_file (_sceIoOpen) returned 0x80010002
+[08:26:51.754] |I| [export__sceIoOpen]: Opening file: app0:/se.mpk
+[08:26:51.754] |T| [open_file]: _sceIoOpen: Opening file app0:/se.mpk (ux0:/app/PCSG01183/se.mpk), fd: 0x37
+[08:26:51.754] |T| [close_file]: sceIoClose: Closing file fd: 0x37
+[08:26:51.754] |I| [export__sceIoOpen]: Opening file: app0:/se.mpk
+[08:26:51.754] |T| [open_file]: _sceIoOpen: Opening file app0:/se.mpk (ux0:/app/PCSG01183/se.mpk), fd: 0x38
+[08:26:51.755] |T| [close_file]: sceIoClose: Closing file fd: 0x38
+[08:26:51.755] |I| [export__sceIoOpen]: Opening file: app0:/sysse.cls
+[08:26:51.755] |E| [open_file]: Missing file at C:/Users/28940/AppData/Roaming/Vita3K/Vita3K/ux0/app/PCSG01183/sysse.cls (target path: app0:/sysse.cls)
+[08:26:51.755] |W| [io_error_impl]: open_file (_sceIoOpen) returned 0x80010002
+[08:26:51.755] |I| [export__sceIoOpen]: Opening file: app0:/sysse.mpk
+[08:26:51.756] |T| [open_file]: _sceIoOpen: Opening file app0:/sysse.mpk (ux0:/app/PCSG01183/sysse.mpk), fd: 0x39
+[08:26:51.756] |T| [close_file]: sceIoClose: Closing file fd: 0x39
+[08:26:51.756] |I| [export__sceIoOpen]: Opening file: app0:/sysse.mpk
+[08:26:51.756] |T| [open_file]: _sceIoOpen: Opening file app0:/sysse.mpk (ux0:/app/PCSG01183/sysse.mpk), fd: 0x3A
+[08:26:51.756] |T| [close_file]: sceIoClose: Closing file fd: 0x3A
+[08:26:51.757] |I| [export__sceIoOpen]: Opening file: app0:/movie.cls
+[08:26:51.757] |T| [open_file]: _sceIoOpen: Opening file app0:/movie.cls (ux0:/app/PCSG01183/movie.cls), fd: 0x3B
+[08:26:51.757] |T| [close_file]: sceIoClose: Closing file fd: 0x3B
+[08:26:51.757] |I| [export__sceIoOpen]: Opening file: app0:/movie.cls
+[08:26:51.757] |T| [open_file]: _sceIoOpen: Opening file app0:/movie.cls (ux0:/app/PCSG01183/movie.cls), fd: 0x3C
+[08:26:51.758] |T| [close_file]: sceIoClose: Closing file fd: 0x3C
+[08:26:51.758] |I| [export__sceIoOpen]: Opening file: app0:/face.cls
+[08:26:51.758] |E| [open_file]: Missing file at C:/Users/28940/AppData/Roaming/Vita3K/Vita3K/ux0/app/PCSG01183/face.cls (target path: app0:/face.cls)
+[08:26:51.758] |W| [io_error_impl]: open_file (_sceIoOpen) returned 0x80010002
+[08:26:51.758] |I| [export__sceIoOpen]: Opening file: app0:/face.mpk
+[08:26:51.758] |T| [open_file]: _sceIoOpen: Opening file app0:/face.mpk (ux0:/app/PCSG01183/face.mpk), fd: 0x3D
+[08:26:51.759] |T| [close_file]: sceIoClose: Closing file fd: 0x3D
+[08:26:51.759] |I| [export__sceIoOpen]: Opening file: app0:/face.mpk
+[08:26:51.759] |T| [open_file]: _sceIoOpen: Opening file app0:/face.mpk (ux0:/app/PCSG01183/face.mpk), fd: 0x3E
+[08:26:51.759] |T| [close_file]: sceIoClose: Closing file fd: 0x3E
+[08:26:51.764] |T| [write_file]: *** TTY: GSLcreateRenderTarget(7, 960, 540)
+[08:26:51.768] |T| [write_file]: *** TTY: GSLcreateRenderTarget(3, 960, 540)
+[08:26:51.770] |T| [write_file]: *** TTY: GSLcreateRenderTarget(0, 960, 540)
+[08:26:51.772] |T| [write_file]: *** TTY: GSLcreateRenderTarget(1, 960, 540)
+[08:26:51.774] |T| [write_file]: *** TTY: GSLcreateRenderTarget(2, 960, 540)
+[08:26:51.776] |T| [write_file]: *** TTY: GSLcreateRenderTarget(5, 1024, 512)
+[08:26:51.777] |T| [write_file]: *** TTY: GSLcreateRenderTarget(6, 1024, 512)
+[08:26:51.779] |T| [write_file]: *** TTY: GSLcreateRenderTarget(4, 120, 68)
+[08:26:51.783] |T| [write_file]: *** TTY: GSLcreateRenderTarget(8, 960, 540)
+[08:26:51.784] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh000tlv_vs.gxp
+[08:26:51.785] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh000tlv_vs.gxp (ux0:/app/PCSG01183/shader/sh000tlv_vs.gxp), fd: 0x3F
+[08:26:51.786] |T| [close_file]: sceIoClose: Closing file fd: 0x3F
+[08:26:51.787] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh000tlv_ps.gxp
+[08:26:51.788] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh000tlv_ps.gxp (ux0:/app/PCSG01183/shader/sh000tlv_ps.gxp), fd: 0x40
+[08:26:51.788] |T| [close_file]: sceIoClose: Closing file fd: 0x40
+[08:26:51.788] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh000tlvm_vs.gxp
+[08:26:51.788] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh000tlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh000tlvm_vs.gxp), fd: 0x41
+[08:26:51.788] |T| [close_file]: sceIoClose: Closing file fd: 0x41
+[08:26:51.789] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh000tlv_ps.gxp
+[08:26:51.789] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh000tlv_ps.gxp (ux0:/app/PCSG01183/shader/sh000tlv_ps.gxp), fd: 0x42
+[08:26:51.789] |T| [close_file]: sceIoClose: Closing file fd: 0x42
+[08:26:51.789] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh001tlv_vs.gxp
+[08:26:51.789] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh001tlv_vs.gxp (ux0:/app/PCSG01183/shader/sh001tlv_vs.gxp), fd: 0x43
+[08:26:51.789] |T| [close_file]: sceIoClose: Closing file fd: 0x43
+[08:26:51.789] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh001tlv_ps.gxp
+[08:26:51.790] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh001tlv_ps.gxp (ux0:/app/PCSG01183/shader/sh001tlv_ps.gxp), fd: 0x44
+[08:26:51.790] |T| [close_file]: sceIoClose: Closing file fd: 0x44
+[08:26:51.790] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh001tlvm_vs.gxp
+[08:26:51.790] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh001tlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh001tlvm_vs.gxp), fd: 0x45
+[08:26:51.790] |T| [close_file]: sceIoClose: Closing file fd: 0x45
+[08:26:51.790] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh001tlv_ps.gxp
+[08:26:51.790] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh001tlv_ps.gxp (ux0:/app/PCSG01183/shader/sh001tlv_ps.gxp), fd: 0x46
+[08:26:51.791] |T| [close_file]: sceIoClose: Closing file fd: 0x46
+[08:26:51.791] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh002ttlv_vs.gxp
+[08:26:51.791] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh002ttlv_vs.gxp (ux0:/app/PCSG01183/shader/sh002ttlv_vs.gxp), fd: 0x47
+[08:26:51.791] |T| [close_file]: sceIoClose: Closing file fd: 0x47
+[08:26:51.791] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh002ttlv_ps.gxp
+[08:26:51.791] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh002ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh002ttlv_ps.gxp), fd: 0x48
+[08:26:51.792] |T| [close_file]: sceIoClose: Closing file fd: 0x48
+[08:26:51.792] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh002ttlvm_vs.gxp
+[08:26:51.792] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh002ttlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh002ttlvm_vs.gxp), fd: 0x49
+[08:26:51.792] |T| [close_file]: sceIoClose: Closing file fd: 0x49
+[08:26:51.792] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh002ttlv_ps.gxp
+[08:26:51.792] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh002ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh002ttlv_ps.gxp), fd: 0x4A
+[08:26:51.793] |T| [close_file]: sceIoClose: Closing file fd: 0x4A
+[08:26:51.793] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh003ttlv_vs.gxp
+[08:26:51.793] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh003ttlv_vs.gxp (ux0:/app/PCSG01183/shader/sh003ttlv_vs.gxp), fd: 0x4B
+[08:26:51.794] |T| [close_file]: sceIoClose: Closing file fd: 0x4B
+[08:26:51.794] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh003ttlv_ps.gxp
+[08:26:51.794] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh003ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh003ttlv_ps.gxp), fd: 0x4C
+[08:26:51.794] |T| [close_file]: sceIoClose: Closing file fd: 0x4C
+[08:26:51.794] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh003ttlvm_vs.gxp
+[08:26:51.795] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh003ttlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh003ttlvm_vs.gxp), fd: 0x4D
+[08:26:51.795] |T| [close_file]: sceIoClose: Closing file fd: 0x4D
+[08:26:51.795] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh003ttlv_ps.gxp
+[08:26:51.795] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh003ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh003ttlv_ps.gxp), fd: 0x4E
+[08:26:51.795] |T| [close_file]: sceIoClose: Closing file fd: 0x4E
+[08:26:51.796] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh004tlv_vs.gxp
+[08:26:51.796] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh004tlv_vs.gxp (ux0:/app/PCSG01183/shader/sh004tlv_vs.gxp), fd: 0x4F
+[08:26:51.796] |T| [close_file]: sceIoClose: Closing file fd: 0x4F
+[08:26:51.796] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh004tlv_ps.gxp
+[08:26:51.797] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh004tlv_ps.gxp (ux0:/app/PCSG01183/shader/sh004tlv_ps.gxp), fd: 0x50
+[08:26:51.797] |T| [close_file]: sceIoClose: Closing file fd: 0x50
+[08:26:51.797] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh004tlvm_vs.gxp
+[08:26:51.798] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh004tlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh004tlvm_vs.gxp), fd: 0x51
+[08:26:51.798] |T| [close_file]: sceIoClose: Closing file fd: 0x51
+[08:26:51.798] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh004tlv_ps.gxp
+[08:26:51.798] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh004tlv_ps.gxp (ux0:/app/PCSG01183/shader/sh004tlv_ps.gxp), fd: 0x52
+[08:26:51.799] |T| [close_file]: sceIoClose: Closing file fd: 0x52
+[08:26:51.799] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh005lv_vs.gxp
+[08:26:51.799] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh005lv_vs.gxp (ux0:/app/PCSG01183/shader/sh005lv_vs.gxp), fd: 0x53
+[08:26:51.799] |T| [close_file]: sceIoClose: Closing file fd: 0x53
+[08:26:51.799] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh005lv_ps.gxp
+[08:26:51.800] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh005lv_ps.gxp (ux0:/app/PCSG01183/shader/sh005lv_ps.gxp), fd: 0x54
+[08:26:51.800] |T| [close_file]: sceIoClose: Closing file fd: 0x54
+[08:26:51.800] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh005lvm_vs.gxp
+[08:26:51.800] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh005lvm_vs.gxp (ux0:/app/PCSG01183/shader/sh005lvm_vs.gxp), fd: 0x55
+[08:26:51.800] |T| [close_file]: sceIoClose: Closing file fd: 0x55
+[08:26:51.800] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh005lv_ps.gxp
+[08:26:51.800] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh005lv_ps.gxp (ux0:/app/PCSG01183/shader/sh005lv_ps.gxp), fd: 0x56
+[08:26:51.801] |T| [close_file]: sceIoClose: Closing file fd: 0x56
+[08:26:51.801] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh006tlv_vs.gxp
+[08:26:51.801] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh006tlv_vs.gxp (ux0:/app/PCSG01183/shader/sh006tlv_vs.gxp), fd: 0x57
+[08:26:51.801] |T| [close_file]: sceIoClose: Closing file fd: 0x57
+[08:26:51.801] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh006tlv_ps.gxp
+[08:26:51.801] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh006tlv_ps.gxp (ux0:/app/PCSG01183/shader/sh006tlv_ps.gxp), fd: 0x58
+[08:26:51.802] |T| [close_file]: sceIoClose: Closing file fd: 0x58
+[08:26:51.802] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh006tlvm_vs.gxp
+[08:26:51.802] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh006tlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh006tlvm_vs.gxp), fd: 0x59
+[08:26:51.802] |T| [close_file]: sceIoClose: Closing file fd: 0x59
+[08:26:51.802] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh006tlv_ps.gxp
+[08:26:51.802] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh006tlv_ps.gxp (ux0:/app/PCSG01183/shader/sh006tlv_ps.gxp), fd: 0x5A
+[08:26:51.803] |T| [close_file]: sceIoClose: Closing file fd: 0x5A
+[08:26:51.803] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh007tlv_vs.gxp
+[08:26:51.803] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh007tlv_vs.gxp (ux0:/app/PCSG01183/shader/sh007tlv_vs.gxp), fd: 0x5B
+[08:26:51.804] |T| [close_file]: sceIoClose: Closing file fd: 0x5B
+[08:26:51.804] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh007tlv_ps.gxp
+[08:26:51.804] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh007tlv_ps.gxp (ux0:/app/PCSG01183/shader/sh007tlv_ps.gxp), fd: 0x5C
+[08:26:51.804] |T| [close_file]: sceIoClose: Closing file fd: 0x5C
+[08:26:51.804] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh007tlvm_vs.gxp
+[08:26:51.804] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh007tlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh007tlvm_vs.gxp), fd: 0x5D
+[08:26:51.805] |T| [close_file]: sceIoClose: Closing file fd: 0x5D
+[08:26:51.805] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh007tlv_ps.gxp
+[08:26:51.805] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh007tlv_ps.gxp (ux0:/app/PCSG01183/shader/sh007tlv_ps.gxp), fd: 0x5E
+[08:26:51.805] |T| [close_file]: sceIoClose: Closing file fd: 0x5E
+[08:26:51.805] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh008tlv_vs.gxp
+[08:26:51.805] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh008tlv_vs.gxp (ux0:/app/PCSG01183/shader/sh008tlv_vs.gxp), fd: 0x5F
+[08:26:51.805] |T| [close_file]: sceIoClose: Closing file fd: 0x5F
+[08:26:51.806] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh008tlv_ps.gxp
+[08:26:51.806] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh008tlv_ps.gxp (ux0:/app/PCSG01183/shader/sh008tlv_ps.gxp), fd: 0x60
+[08:26:51.806] |T| [close_file]: sceIoClose: Closing file fd: 0x60
+[08:26:51.806] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh008tlvm_vs.gxp
+[08:26:51.807] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh008tlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh008tlvm_vs.gxp), fd: 0x61
+[08:26:51.807] |T| [close_file]: sceIoClose: Closing file fd: 0x61
+[08:26:51.807] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh008tlv_ps.gxp
+[08:26:51.807] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh008tlv_ps.gxp (ux0:/app/PCSG01183/shader/sh008tlv_ps.gxp), fd: 0x62
+[08:26:51.807] |T| [close_file]: sceIoClose: Closing file fd: 0x62
+[08:26:51.807] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh009ttlv_vs.gxp
+[08:26:51.808] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh009ttlv_vs.gxp (ux0:/app/PCSG01183/shader/sh009ttlv_vs.gxp), fd: 0x63
+[08:26:51.808] |T| [close_file]: sceIoClose: Closing file fd: 0x63
+[08:26:51.808] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh009ttlv_ps.gxp
+[08:26:51.808] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh009ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh009ttlv_ps.gxp), fd: 0x64
+[08:26:51.808] |T| [close_file]: sceIoClose: Closing file fd: 0x64
+[08:26:51.809] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh009ttlvm_vs.gxp
+[08:26:51.809] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh009ttlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh009ttlvm_vs.gxp), fd: 0x65
+[08:26:51.809] |T| [close_file]: sceIoClose: Closing file fd: 0x65
+[08:26:51.809] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh009ttlv_ps.gxp
+[08:26:51.809] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh009ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh009ttlv_ps.gxp), fd: 0x66
+[08:26:51.810] |T| [close_file]: sceIoClose: Closing file fd: 0x66
+[08:26:51.810] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh010ttlv_vs.gxp
+[08:26:51.810] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh010ttlv_vs.gxp (ux0:/app/PCSG01183/shader/sh010ttlv_vs.gxp), fd: 0x67
+[08:26:51.810] |T| [close_file]: sceIoClose: Closing file fd: 0x67
+[08:26:51.810] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh010ttlv_ps.gxp
+[08:26:51.811] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh010ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh010ttlv_ps.gxp), fd: 0x68
+[08:26:51.811] |T| [close_file]: sceIoClose: Closing file fd: 0x68
+[08:26:51.811] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh010ttlvm_vs.gxp
+[08:26:51.811] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh010ttlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh010ttlvm_vs.gxp), fd: 0x69
+[08:26:51.811] |T| [close_file]: sceIoClose: Closing file fd: 0x69
+[08:26:51.811] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh010ttlv_ps.gxp
+[08:26:51.811] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh010ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh010ttlv_ps.gxp), fd: 0x6A
+[08:26:51.812] |T| [close_file]: sceIoClose: Closing file fd: 0x6A
+[08:26:51.812] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh011ttlv_vs.gxp
+[08:26:51.812] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh011ttlv_vs.gxp (ux0:/app/PCSG01183/shader/sh011ttlv_vs.gxp), fd: 0x6B
+[08:26:51.813] |T| [close_file]: sceIoClose: Closing file fd: 0x6B
+[08:26:51.813] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh011ttlv_ps.gxp
+[08:26:51.813] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh011ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh011ttlv_ps.gxp), fd: 0x6C
+[08:26:51.814] |T| [close_file]: sceIoClose: Closing file fd: 0x6C
+[08:26:51.814] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh011ttlvm_vs.gxp
+[08:26:51.814] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh011ttlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh011ttlvm_vs.gxp), fd: 0x6D
+[08:26:51.814] |T| [close_file]: sceIoClose: Closing file fd: 0x6D
+[08:26:51.814] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh011ttlv_ps.gxp
+[08:26:51.814] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh011ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh011ttlv_ps.gxp), fd: 0x6E
+[08:26:51.814] |T| [close_file]: sceIoClose: Closing file fd: 0x6E
+[08:26:51.815] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh012tttlv_vs.gxp
+[08:26:51.815] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh012tttlv_vs.gxp (ux0:/app/PCSG01183/shader/sh012tttlv_vs.gxp), fd: 0x6F
+[08:26:51.815] |T| [close_file]: sceIoClose: Closing file fd: 0x6F
+[08:26:51.815] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh012tttlv_ps.gxp
+[08:26:51.815] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh012tttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh012tttlv_ps.gxp), fd: 0x70
+[08:26:51.816] |T| [close_file]: sceIoClose: Closing file fd: 0x70
+[08:26:51.816] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh012tttlvm_vs.gxp
+[08:26:51.816] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh012tttlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh012tttlvm_vs.gxp), fd: 0x71
+[08:26:51.816] |T| [close_file]: sceIoClose: Closing file fd: 0x71
+[08:26:51.816] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh012tttlv_ps.gxp
+[08:26:51.816] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh012tttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh012tttlv_ps.gxp), fd: 0x72
+[08:26:51.816] |T| [close_file]: sceIoClose: Closing file fd: 0x72
+[08:26:51.817] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh013tttlv_vs.gxp
+[08:26:51.817] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh013tttlv_vs.gxp (ux0:/app/PCSG01183/shader/sh013tttlv_vs.gxp), fd: 0x73
+[08:26:51.817] |T| [close_file]: sceIoClose: Closing file fd: 0x73
+[08:26:51.817] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh013tttlv_ps.gxp
+[08:26:51.817] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh013tttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh013tttlv_ps.gxp), fd: 0x74
+[08:26:51.817] |T| [close_file]: sceIoClose: Closing file fd: 0x74
+[08:26:51.818] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh013tttlvm_vs.gxp
+[08:26:51.818] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh013tttlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh013tttlvm_vs.gxp), fd: 0x75
+[08:26:51.818] |T| [close_file]: sceIoClose: Closing file fd: 0x75
+[08:26:51.818] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh013tttlv_ps.gxp
+[08:26:51.818] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh013tttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh013tttlv_ps.gxp), fd: 0x76
+[08:26:51.818] |T| [close_file]: sceIoClose: Closing file fd: 0x76
+[08:26:51.818] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh014ttlv_vs.gxp
+[08:26:51.819] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh014ttlv_vs.gxp (ux0:/app/PCSG01183/shader/sh014ttlv_vs.gxp), fd: 0x77
+[08:26:51.819] |T| [close_file]: sceIoClose: Closing file fd: 0x77
+[08:26:51.819] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh014ttlv_ps.gxp
+[08:26:51.820] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh014ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh014ttlv_ps.gxp), fd: 0x78
+[08:26:51.820] |T| [close_file]: sceIoClose: Closing file fd: 0x78
+[08:26:51.820] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh014ttlvm_vs.gxp
+[08:26:51.820] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh014ttlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh014ttlvm_vs.gxp), fd: 0x79
+[08:26:51.821] |T| [close_file]: sceIoClose: Closing file fd: 0x79
+[08:26:51.821] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh014ttlv_ps.gxp
+[08:26:51.821] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh014ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh014ttlv_ps.gxp), fd: 0x7A
+[08:26:51.821] |T| [close_file]: sceIoClose: Closing file fd: 0x7A
+[08:26:51.821] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh015tttlv_vs.gxp
+[08:26:51.822] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh015tttlv_vs.gxp (ux0:/app/PCSG01183/shader/sh015tttlv_vs.gxp), fd: 0x7B
+[08:26:51.822] |T| [close_file]: sceIoClose: Closing file fd: 0x7B
+[08:26:51.822] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh015tttlv_ps.gxp
+[08:26:51.822] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh015tttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh015tttlv_ps.gxp), fd: 0x7C
+[08:26:51.822] |T| [close_file]: sceIoClose: Closing file fd: 0x7C
+[08:26:51.822] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh015tttlvm_vs.gxp
+[08:26:51.823] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh015tttlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh015tttlvm_vs.gxp), fd: 0x7D
+[08:26:51.823] |T| [close_file]: sceIoClose: Closing file fd: 0x7D
+[08:26:51.823] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh015tttlv_ps.gxp
+[08:26:51.823] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh015tttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh015tttlv_ps.gxp), fd: 0x7E
+[08:26:51.823] |T| [close_file]: sceIoClose: Closing file fd: 0x7E
+[08:26:51.823] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh016tttlv_vs.gxp
+[08:26:51.823] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh016tttlv_vs.gxp (ux0:/app/PCSG01183/shader/sh016tttlv_vs.gxp), fd: 0x7F
+[08:26:51.823] |T| [close_file]: sceIoClose: Closing file fd: 0x7F
+[08:26:51.824] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh016tttlv_ps.gxp
+[08:26:51.824] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh016tttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh016tttlv_ps.gxp), fd: 0x80
+[08:26:51.824] |T| [close_file]: sceIoClose: Closing file fd: 0x80
+[08:26:51.824] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh016tttlvm_vs.gxp
+[08:26:51.824] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh016tttlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh016tttlvm_vs.gxp), fd: 0x81
+[08:26:51.825] |T| [close_file]: sceIoClose: Closing file fd: 0x81
+[08:26:51.825] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh016tttlv_ps.gxp
+[08:26:51.825] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh016tttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh016tttlv_ps.gxp), fd: 0x82
+[08:26:51.825] |T| [close_file]: sceIoClose: Closing file fd: 0x82
+[08:26:51.825] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh017ttlv_vs.gxp
+[08:26:51.825] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh017ttlv_vs.gxp (ux0:/app/PCSG01183/shader/sh017ttlv_vs.gxp), fd: 0x83
+[08:26:51.825] |T| [close_file]: sceIoClose: Closing file fd: 0x83
+[08:26:51.825] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh017ttlv_ps.gxp
+[08:26:51.826] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh017ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh017ttlv_ps.gxp), fd: 0x84
+[08:26:51.826] |T| [close_file]: sceIoClose: Closing file fd: 0x84
+[08:26:51.826] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh017ttlvm_vs.gxp
+[08:26:51.826] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh017ttlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh017ttlvm_vs.gxp), fd: 0x85
+[08:26:51.826] |T| [close_file]: sceIoClose: Closing file fd: 0x85
+[08:26:51.827] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh017ttlv_ps.gxp
+[08:26:51.827] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh017ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh017ttlv_ps.gxp), fd: 0x86
+[08:26:51.827] |T| [close_file]: sceIoClose: Closing file fd: 0x86
+[08:26:51.827] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh018tttlv_vs.gxp
+[08:26:51.827] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh018tttlv_vs.gxp (ux0:/app/PCSG01183/shader/sh018tttlv_vs.gxp), fd: 0x87
+[08:26:51.827] |T| [close_file]: sceIoClose: Closing file fd: 0x87
+[08:26:51.828] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh018tttlv_ps.gxp
+[08:26:51.828] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh018tttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh018tttlv_ps.gxp), fd: 0x88
+[08:26:51.828] |T| [close_file]: sceIoClose: Closing file fd: 0x88
+[08:26:51.828] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh018tttlvm_vs.gxp
+[08:26:51.829] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh018tttlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh018tttlvm_vs.gxp), fd: 0x89
+[08:26:51.829] |T| [close_file]: sceIoClose: Closing file fd: 0x89
+[08:26:51.829] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh018tttlv_ps.gxp
+[08:26:51.829] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh018tttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh018tttlv_ps.gxp), fd: 0x8A
+[08:26:51.829] |T| [close_file]: sceIoClose: Closing file fd: 0x8A
+[08:26:51.829] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh019tttlv_vs.gxp
+[08:26:51.830] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh019tttlv_vs.gxp (ux0:/app/PCSG01183/shader/sh019tttlv_vs.gxp), fd: 0x8B
+[08:26:51.830] |T| [close_file]: sceIoClose: Closing file fd: 0x8B
+[08:26:51.830] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh019tttlv_ps.gxp
+[08:26:51.831] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh019tttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh019tttlv_ps.gxp), fd: 0x8C
+[08:26:51.831] |T| [close_file]: sceIoClose: Closing file fd: 0x8C
+[08:26:51.831] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh019tttlvm_vs.gxp
+[08:26:51.832] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh019tttlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh019tttlvm_vs.gxp), fd: 0x8D
+[08:26:51.832] |T| [close_file]: sceIoClose: Closing file fd: 0x8D
+[08:26:51.832] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh019tttlv_ps.gxp
+[08:26:51.832] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh019tttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh019tttlv_ps.gxp), fd: 0x8E
+[08:26:51.832] |T| [close_file]: sceIoClose: Closing file fd: 0x8E
+[08:26:51.832] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh020ttlv_vs.gxp
+[08:26:51.833] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh020ttlv_vs.gxp (ux0:/app/PCSG01183/shader/sh020ttlv_vs.gxp), fd: 0x8F
+[08:26:51.833] |T| [close_file]: sceIoClose: Closing file fd: 0x8F
+[08:26:51.833] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh020ttlv_ps.gxp
+[08:26:51.833] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh020ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh020ttlv_ps.gxp), fd: 0x90
+[08:26:51.833] |T| [close_file]: sceIoClose: Closing file fd: 0x90
+[08:26:51.833] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh020ttlvm_vs.gxp
+[08:26:51.834] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh020ttlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh020ttlvm_vs.gxp), fd: 0x91
+[08:26:51.834] |T| [close_file]: sceIoClose: Closing file fd: 0x91
+[08:26:51.834] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh020ttlv_ps.gxp
+[08:26:51.834] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh020ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh020ttlv_ps.gxp), fd: 0x92
+[08:26:51.834] |T| [close_file]: sceIoClose: Closing file fd: 0x92
+[08:26:51.835] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh021tttlv_vs.gxp
+[08:26:51.835] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh021tttlv_vs.gxp (ux0:/app/PCSG01183/shader/sh021tttlv_vs.gxp), fd: 0x93
+[08:26:51.835] |T| [close_file]: sceIoClose: Closing file fd: 0x93
+[08:26:51.835] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh021tttlv_ps.gxp
+[08:26:51.835] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh021tttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh021tttlv_ps.gxp), fd: 0x94
+[08:26:51.835] |T| [close_file]: sceIoClose: Closing file fd: 0x94
+[08:26:51.836] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh021tttlvm_vs.gxp
+[08:26:51.836] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh021tttlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh021tttlvm_vs.gxp), fd: 0x95
+[08:26:51.836] |T| [close_file]: sceIoClose: Closing file fd: 0x95
+[08:26:51.836] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh021tttlv_ps.gxp
+[08:26:51.837] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh021tttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh021tttlv_ps.gxp), fd: 0x96
+[08:26:51.837] |T| [close_file]: sceIoClose: Closing file fd: 0x96
+[08:26:51.837] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh022tttlv_vs.gxp
+[08:26:51.838] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh022tttlv_vs.gxp (ux0:/app/PCSG01183/shader/sh022tttlv_vs.gxp), fd: 0x97
+[08:26:51.838] |T| [close_file]: sceIoClose: Closing file fd: 0x97
+[08:26:51.838] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh022tttlv_ps.gxp
+[08:26:51.839] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh022tttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh022tttlv_ps.gxp), fd: 0x98
+[08:26:51.839] |T| [close_file]: sceIoClose: Closing file fd: 0x98
+[08:26:51.839] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh022tttlvm_vs.gxp
+[08:26:51.839] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh022tttlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh022tttlvm_vs.gxp), fd: 0x99
+[08:26:51.840] |T| [close_file]: sceIoClose: Closing file fd: 0x99
+[08:26:51.840] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh022tttlv_ps.gxp
+[08:26:51.840] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh022tttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh022tttlv_ps.gxp), fd: 0x9A
+[08:26:51.840] |T| [close_file]: sceIoClose: Closing file fd: 0x9A
+[08:26:51.840] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh023ttlv_vs.gxp
+[08:26:51.840] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh023ttlv_vs.gxp (ux0:/app/PCSG01183/shader/sh023ttlv_vs.gxp), fd: 0x9B
+[08:26:51.841] |T| [close_file]: sceIoClose: Closing file fd: 0x9B
+[08:26:51.841] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh023ttlv_ps.gxp
+[08:26:51.841] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh023ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh023ttlv_ps.gxp), fd: 0x9C
+[08:26:51.841] |T| [close_file]: sceIoClose: Closing file fd: 0x9C
+[08:26:51.841] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh023ttlvm_vs.gxp
+[08:26:51.842] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh023ttlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh023ttlvm_vs.gxp), fd: 0x9D
+[08:26:51.842] |T| [close_file]: sceIoClose: Closing file fd: 0x9D
+[08:26:51.842] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh023ttlv_ps.gxp
+[08:26:51.842] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh023ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh023ttlv_ps.gxp), fd: 0x9E
+[08:26:51.842] |T| [close_file]: sceIoClose: Closing file fd: 0x9E
+[08:26:51.843] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh024tttlv_vs.gxp
+[08:26:51.843] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh024tttlv_vs.gxp (ux0:/app/PCSG01183/shader/sh024tttlv_vs.gxp), fd: 0x9F
+[08:26:51.843] |T| [close_file]: sceIoClose: Closing file fd: 0x9F
+[08:26:51.843] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh024tttlv_ps.gxp
+[08:26:51.843] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh024tttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh024tttlv_ps.gxp), fd: 0xA0
+[08:26:51.843] |T| [close_file]: sceIoClose: Closing file fd: 0xA0
+[08:26:51.844] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh024tttlvm_vs.gxp
+[08:26:51.844] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh024tttlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh024tttlvm_vs.gxp), fd: 0xA1
+[08:26:51.844] |T| [close_file]: sceIoClose: Closing file fd: 0xA1
+[08:26:51.844] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh024tttlv_ps.gxp
+[08:26:51.845] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh024tttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh024tttlv_ps.gxp), fd: 0xA2
+[08:26:51.845] |T| [close_file]: sceIoClose: Closing file fd: 0xA2
+[08:26:51.845] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh025tttlv_vs.gxp
+[08:26:51.845] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh025tttlv_vs.gxp (ux0:/app/PCSG01183/shader/sh025tttlv_vs.gxp), fd: 0xA3
+[08:26:51.845] |T| [close_file]: sceIoClose: Closing file fd: 0xA3
+[08:26:51.845] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh025tttlv_ps.gxp
+[08:26:51.846] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh025tttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh025tttlv_ps.gxp), fd: 0xA4
+[08:26:51.846] |T| [close_file]: sceIoClose: Closing file fd: 0xA4
+[08:26:51.846] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh025tttlvm_vs.gxp
+[08:26:51.846] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh025tttlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh025tttlvm_vs.gxp), fd: 0xA5
+[08:26:51.846] |T| [close_file]: sceIoClose: Closing file fd: 0xA5
+[08:26:51.847] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh025tttlv_ps.gxp
+[08:26:51.847] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh025tttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh025tttlv_ps.gxp), fd: 0xA6
+[08:26:51.847] |T| [close_file]: sceIoClose: Closing file fd: 0xA6
+[08:26:51.847] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh026ttlv_vs.gxp
+[08:26:51.848] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh026ttlv_vs.gxp (ux0:/app/PCSG01183/shader/sh026ttlv_vs.gxp), fd: 0xA7
+[08:26:51.848] |T| [close_file]: sceIoClose: Closing file fd: 0xA7
+[08:26:51.848] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh026ttlv_ps.gxp
+[08:26:51.848] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh026ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh026ttlv_ps.gxp), fd: 0xA8
+[08:26:51.849] |T| [close_file]: sceIoClose: Closing file fd: 0xA8
+[08:26:51.849] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh026ttlvm_vs.gxp
+[08:26:51.849] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh026ttlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh026ttlvm_vs.gxp), fd: 0xA9
+[08:26:51.849] |T| [close_file]: sceIoClose: Closing file fd: 0xA9
+[08:26:51.850] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh026ttlv_ps.gxp
+[08:26:51.850] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh026ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh026ttlv_ps.gxp), fd: 0xAA
+[08:26:51.850] |T| [close_file]: sceIoClose: Closing file fd: 0xAA
+[08:26:51.850] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh027tttlv_vs.gxp
+[08:26:51.851] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh027tttlv_vs.gxp (ux0:/app/PCSG01183/shader/sh027tttlv_vs.gxp), fd: 0xAB
+[08:26:51.851] |T| [close_file]: sceIoClose: Closing file fd: 0xAB
+[08:26:51.851] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh027tttlv_ps.gxp
+[08:26:51.851] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh027tttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh027tttlv_ps.gxp), fd: 0xAC
+[08:26:51.852] |T| [close_file]: sceIoClose: Closing file fd: 0xAC
+[08:26:51.852] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh027tttlvm_vs.gxp
+[08:26:51.852] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh027tttlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh027tttlvm_vs.gxp), fd: 0xAD
+[08:26:51.853] |T| [close_file]: sceIoClose: Closing file fd: 0xAD
+[08:26:51.853] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh027tttlv_ps.gxp
+[08:26:51.853] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh027tttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh027tttlv_ps.gxp), fd: 0xAE
+[08:26:51.853] |T| [close_file]: sceIoClose: Closing file fd: 0xAE
+[08:26:51.853] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh028tttlv_vs.gxp
+[08:26:51.853] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh028tttlv_vs.gxp (ux0:/app/PCSG01183/shader/sh028tttlv_vs.gxp), fd: 0xAF
+[08:26:51.854] |T| [close_file]: sceIoClose: Closing file fd: 0xAF
+[08:26:51.854] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh028tttlv_ps.gxp
+[08:26:51.854] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh028tttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh028tttlv_ps.gxp), fd: 0xB0
+[08:26:51.854] |T| [close_file]: sceIoClose: Closing file fd: 0xB0
+[08:26:51.854] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh028tttlvm_vs.gxp
+[08:26:51.855] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh028tttlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh028tttlvm_vs.gxp), fd: 0xB1
+[08:26:51.855] |T| [close_file]: sceIoClose: Closing file fd: 0xB1
+[08:26:51.855] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh028tttlv_ps.gxp
+[08:26:51.855] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh028tttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh028tttlv_ps.gxp), fd: 0xB2
+[08:26:51.856] |T| [close_file]: sceIoClose: Closing file fd: 0xB2
+[08:26:51.856] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh029tlv_vs.gxp
+[08:26:51.856] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh029tlv_vs.gxp (ux0:/app/PCSG01183/shader/sh029tlv_vs.gxp), fd: 0xB3
+[08:26:51.856] |T| [close_file]: sceIoClose: Closing file fd: 0xB3
+[08:26:51.856] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh029tlv_ps.gxp
+[08:26:51.856] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh029tlv_ps.gxp (ux0:/app/PCSG01183/shader/sh029tlv_ps.gxp), fd: 0xB4
+[08:26:51.857] |T| [close_file]: sceIoClose: Closing file fd: 0xB4
+[08:26:51.857] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh029tlvm_vs.gxp
+[08:26:51.857] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh029tlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh029tlvm_vs.gxp), fd: 0xB5
+[08:26:51.857] |T| [close_file]: sceIoClose: Closing file fd: 0xB5
+[08:26:51.857] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh029tlv_ps.gxp
+[08:26:51.857] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh029tlv_ps.gxp (ux0:/app/PCSG01183/shader/sh029tlv_ps.gxp), fd: 0xB6
+[08:26:51.857] |T| [close_file]: sceIoClose: Closing file fd: 0xB6
+[08:26:51.858] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh030tlv_vs.gxp
+[08:26:51.858] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh030tlv_vs.gxp (ux0:/app/PCSG01183/shader/sh030tlv_vs.gxp), fd: 0xB7
+[08:26:51.858] |T| [close_file]: sceIoClose: Closing file fd: 0xB7
+[08:26:51.858] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh030tlv_ps.gxp
+[08:26:51.859] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh030tlv_ps.gxp (ux0:/app/PCSG01183/shader/sh030tlv_ps.gxp), fd: 0xB8
+[08:26:51.859] |T| [close_file]: sceIoClose: Closing file fd: 0xB8
+[08:26:51.859] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh030tlvm_vs.gxp
+[08:26:51.859] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh030tlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh030tlvm_vs.gxp), fd: 0xB9
+[08:26:51.859] |T| [close_file]: sceIoClose: Closing file fd: 0xB9
+[08:26:51.860] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh030tlv_ps.gxp
+[08:26:51.860] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh030tlv_ps.gxp (ux0:/app/PCSG01183/shader/sh030tlv_ps.gxp), fd: 0xBA
+[08:26:51.860] |T| [close_file]: sceIoClose: Closing file fd: 0xBA
+[08:26:51.860] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh031tlv_vs.gxp
+[08:26:51.861] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh031tlv_vs.gxp (ux0:/app/PCSG01183/shader/sh031tlv_vs.gxp), fd: 0xBB
+[08:26:51.861] |T| [close_file]: sceIoClose: Closing file fd: 0xBB
+[08:26:51.861] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh031tlv_ps.gxp
+[08:26:51.861] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh031tlv_ps.gxp (ux0:/app/PCSG01183/shader/sh031tlv_ps.gxp), fd: 0xBC
+[08:26:51.861] |T| [close_file]: sceIoClose: Closing file fd: 0xBC
+[08:26:51.862] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh031tlvm_vs.gxp
+[08:26:51.862] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh031tlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh031tlvm_vs.gxp), fd: 0xBD
+[08:26:51.862] |T| [close_file]: sceIoClose: Closing file fd: 0xBD
+[08:26:51.862] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh031tlv_ps.gxp
+[08:26:51.863] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh031tlv_ps.gxp (ux0:/app/PCSG01183/shader/sh031tlv_ps.gxp), fd: 0xBE
+[08:26:51.863] |T| [close_file]: sceIoClose: Closing file fd: 0xBE
+[08:26:51.863] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh032tlv_vs.gxp
+[08:26:51.863] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh032tlv_vs.gxp (ux0:/app/PCSG01183/shader/sh032tlv_vs.gxp), fd: 0xBF
+[08:26:51.863] |T| [close_file]: sceIoClose: Closing file fd: 0xBF
+[08:26:51.864] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh032tlv_ps.gxp
+[08:26:51.864] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh032tlv_ps.gxp (ux0:/app/PCSG01183/shader/sh032tlv_ps.gxp), fd: 0xC0
+[08:26:51.864] |T| [close_file]: sceIoClose: Closing file fd: 0xC0
+[08:26:51.864] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh032tlvm_vs.gxp
+[08:26:51.865] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh032tlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh032tlvm_vs.gxp), fd: 0xC1
+[08:26:51.865] |T| [close_file]: sceIoClose: Closing file fd: 0xC1
+[08:26:51.865] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh032tlv_ps.gxp
+[08:26:51.866] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh032tlv_ps.gxp (ux0:/app/PCSG01183/shader/sh032tlv_ps.gxp), fd: 0xC2
+[08:26:51.866] |T| [close_file]: sceIoClose: Closing file fd: 0xC2
+[08:26:51.866] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh033ttlv_vs.gxp
+[08:26:51.866] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh033ttlv_vs.gxp (ux0:/app/PCSG01183/shader/sh033ttlv_vs.gxp), fd: 0xC3
+[08:26:51.867] |T| [close_file]: sceIoClose: Closing file fd: 0xC3
+[08:26:51.867] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh033ttlv_ps.gxp
+[08:26:51.867] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh033ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh033ttlv_ps.gxp), fd: 0xC4
+[08:26:51.867] |T| [close_file]: sceIoClose: Closing file fd: 0xC4
+[08:26:51.867] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh033ttlvm_vs.gxp
+[08:26:51.868] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh033ttlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh033ttlvm_vs.gxp), fd: 0xC5
+[08:26:51.868] |T| [close_file]: sceIoClose: Closing file fd: 0xC5
+[08:26:51.868] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh033ttlv_ps.gxp
+[08:26:51.868] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh033ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh033ttlv_ps.gxp), fd: 0xC6
+[08:26:51.868] |T| [close_file]: sceIoClose: Closing file fd: 0xC6
+[08:26:51.868] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh034tlv_vs.gxp
+[08:26:51.869] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh034tlv_vs.gxp (ux0:/app/PCSG01183/shader/sh034tlv_vs.gxp), fd: 0xC7
+[08:26:51.869] |T| [close_file]: sceIoClose: Closing file fd: 0xC7
+[08:26:51.869] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh034tlv_ps.gxp
+[08:26:51.870] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh034tlv_ps.gxp (ux0:/app/PCSG01183/shader/sh034tlv_ps.gxp), fd: 0xC8
+[08:26:51.870] |T| [close_file]: sceIoClose: Closing file fd: 0xC8
+[08:26:51.870] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh034tlvm_vs.gxp
+[08:26:51.871] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh034tlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh034tlvm_vs.gxp), fd: 0xC9
+[08:26:51.871] |T| [close_file]: sceIoClose: Closing file fd: 0xC9
+[08:26:51.871] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh034tlv_ps.gxp
+[08:26:51.871] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh034tlv_ps.gxp (ux0:/app/PCSG01183/shader/sh034tlv_ps.gxp), fd: 0xCA
+[08:26:51.872] |T| [close_file]: sceIoClose: Closing file fd: 0xCA
+[08:26:51.872] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh035ttlv_vs.gxp
+[08:26:51.872] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh035ttlv_vs.gxp (ux0:/app/PCSG01183/shader/sh035ttlv_vs.gxp), fd: 0xCB
+[08:26:51.872] |T| [close_file]: sceIoClose: Closing file fd: 0xCB
+[08:26:51.873] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh035ttlv_ps.gxp
+[08:26:51.873] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh035ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh035ttlv_ps.gxp), fd: 0xCC
+[08:26:51.873] |T| [close_file]: sceIoClose: Closing file fd: 0xCC
+[08:26:51.873] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh035ttlvm_vs.gxp
+[08:26:51.873] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh035ttlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh035ttlvm_vs.gxp), fd: 0xCD
+[08:26:51.874] |T| [close_file]: sceIoClose: Closing file fd: 0xCD
+[08:26:51.874] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh035ttlv_ps.gxp
+[08:26:51.874] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh035ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh035ttlv_ps.gxp), fd: 0xCE
+[08:26:51.874] |T| [close_file]: sceIoClose: Closing file fd: 0xCE
+[08:26:51.874] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh036ttlv_vs.gxp
+[08:26:51.874] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh036ttlv_vs.gxp (ux0:/app/PCSG01183/shader/sh036ttlv_vs.gxp), fd: 0xCF
+[08:26:51.874] |T| [close_file]: sceIoClose: Closing file fd: 0xCF
+[08:26:51.875] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh036ttlv_ps.gxp
+[08:26:51.875] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh036ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh036ttlv_ps.gxp), fd: 0xD0
+[08:26:51.875] |T| [close_file]: sceIoClose: Closing file fd: 0xD0
+[08:26:51.875] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh036ttlvm_vs.gxp
+[08:26:51.876] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh036ttlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh036ttlvm_vs.gxp), fd: 0xD1
+[08:26:51.876] |T| [close_file]: sceIoClose: Closing file fd: 0xD1
+[08:26:51.876] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh036ttlv_ps.gxp
+[08:26:51.876] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh036ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh036ttlv_ps.gxp), fd: 0xD2
+[08:26:51.876] |T| [close_file]: sceIoClose: Closing file fd: 0xD2
+[08:26:51.876] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh037tlv_vs.gxp
+[08:26:51.877] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh037tlv_vs.gxp (ux0:/app/PCSG01183/shader/sh037tlv_vs.gxp), fd: 0xD3
+[08:26:51.877] |T| [close_file]: sceIoClose: Closing file fd: 0xD3
+[08:26:51.877] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh037tlv_ps.gxp
+[08:26:51.877] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh037tlv_ps.gxp (ux0:/app/PCSG01183/shader/sh037tlv_ps.gxp), fd: 0xD4
+[08:26:51.877] |T| [close_file]: sceIoClose: Closing file fd: 0xD4
+[08:26:51.877] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh037tlvm_vs.gxp
+[08:26:51.878] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh037tlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh037tlvm_vs.gxp), fd: 0xD5
+[08:26:51.878] |T| [close_file]: sceIoClose: Closing file fd: 0xD5
+[08:26:51.878] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh037tlv_ps.gxp
+[08:26:51.878] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh037tlv_ps.gxp (ux0:/app/PCSG01183/shader/sh037tlv_ps.gxp), fd: 0xD6
+[08:26:51.878] |T| [close_file]: sceIoClose: Closing file fd: 0xD6
+[08:26:51.878] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh038ttlv_vs.gxp
+[08:26:51.879] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh038ttlv_vs.gxp (ux0:/app/PCSG01183/shader/sh038ttlv_vs.gxp), fd: 0xD7
+[08:26:51.879] |T| [close_file]: sceIoClose: Closing file fd: 0xD7
+[08:26:51.879] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh038ttlv_ps.gxp
+[08:26:51.879] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh038ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh038ttlv_ps.gxp), fd: 0xD8
+[08:26:51.879] |T| [close_file]: sceIoClose: Closing file fd: 0xD8
+[08:26:51.880] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh038ttlvm_vs.gxp
+[08:26:51.880] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh038ttlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh038ttlvm_vs.gxp), fd: 0xD9
+[08:26:51.880] |T| [close_file]: sceIoClose: Closing file fd: 0xD9
+[08:26:51.880] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh038ttlv_ps.gxp
+[08:26:51.880] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh038ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh038ttlv_ps.gxp), fd: 0xDA
+[08:26:51.880] |T| [close_file]: sceIoClose: Closing file fd: 0xDA
+[08:26:51.881] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh039ttlv_vs.gxp
+[08:26:51.881] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh039ttlv_vs.gxp (ux0:/app/PCSG01183/shader/sh039ttlv_vs.gxp), fd: 0xDB
+[08:26:51.881] |T| [close_file]: sceIoClose: Closing file fd: 0xDB
+[08:26:51.881] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh039ttlv_ps.gxp
+[08:26:51.882] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh039ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh039ttlv_ps.gxp), fd: 0xDC
+[08:26:51.882] |T| [close_file]: sceIoClose: Closing file fd: 0xDC
+[08:26:51.882] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh039ttlvm_vs.gxp
+[08:26:51.882] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh039ttlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh039ttlvm_vs.gxp), fd: 0xDD
+[08:26:51.882] |T| [close_file]: sceIoClose: Closing file fd: 0xDD
+[08:26:51.883] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh039ttlv_ps.gxp
+[08:26:51.883] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh039ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh039ttlv_ps.gxp), fd: 0xDE
+[08:26:51.883] |T| [close_file]: sceIoClose: Closing file fd: 0xDE
+[08:26:51.883] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh040ttlv_vs.gxp
+[08:26:51.884] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh040ttlv_vs.gxp (ux0:/app/PCSG01183/shader/sh040ttlv_vs.gxp), fd: 0xDF
+[08:26:51.884] |T| [close_file]: sceIoClose: Closing file fd: 0xDF
+[08:26:51.884] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh040ttlv_ps.gxp
+[08:26:51.884] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh040ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh040ttlv_ps.gxp), fd: 0xE0
+[08:26:51.884] |T| [close_file]: sceIoClose: Closing file fd: 0xE0
+[08:26:51.884] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh040ttlvm_vs.gxp
+[08:26:51.885] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh040ttlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh040ttlvm_vs.gxp), fd: 0xE1
+[08:26:51.885] |T| [close_file]: sceIoClose: Closing file fd: 0xE1
+[08:26:51.885] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh040ttlv_ps.gxp
+[08:26:51.886] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh040ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh040ttlv_ps.gxp), fd: 0xE2
+[08:26:51.886] |T| [close_file]: sceIoClose: Closing file fd: 0xE2
+[08:26:51.886] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh041ttlv_vs.gxp
+[08:26:51.886] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh041ttlv_vs.gxp (ux0:/app/PCSG01183/shader/sh041ttlv_vs.gxp), fd: 0xE3
+[08:26:51.887] |T| [close_file]: sceIoClose: Closing file fd: 0xE3
+[08:26:51.887] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh041ttlv_ps.gxp
+[08:26:51.887] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh041ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh041ttlv_ps.gxp), fd: 0xE4
+[08:26:51.887] |T| [close_file]: sceIoClose: Closing file fd: 0xE4
+[08:26:51.888] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh041ttlvm_vs.gxp
+[08:26:51.888] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh041ttlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh041ttlvm_vs.gxp), fd: 0xE5
+[08:26:51.888] |T| [close_file]: sceIoClose: Closing file fd: 0xE5
+[08:26:51.888] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh041ttlv_ps.gxp
+[08:26:51.889] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh041ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh041ttlv_ps.gxp), fd: 0xE6
+[08:26:51.889] |T| [close_file]: sceIoClose: Closing file fd: 0xE6
+[08:26:51.889] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh042tlv_vs.gxp
+[08:26:51.889] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh042tlv_vs.gxp (ux0:/app/PCSG01183/shader/sh042tlv_vs.gxp), fd: 0xE7
+[08:26:51.890] |T| [close_file]: sceIoClose: Closing file fd: 0xE7
+[08:26:51.890] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh042tlv_ps.gxp
+[08:26:51.890] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh042tlv_ps.gxp (ux0:/app/PCSG01183/shader/sh042tlv_ps.gxp), fd: 0xE8
+[08:26:51.890] |T| [close_file]: sceIoClose: Closing file fd: 0xE8
+[08:26:51.891] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh042tlvm_vs.gxp
+[08:26:51.891] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh042tlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh042tlvm_vs.gxp), fd: 0xE9
+[08:26:51.891] |T| [close_file]: sceIoClose: Closing file fd: 0xE9
+[08:26:51.892] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh042tlv_ps.gxp
+[08:26:51.892] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh042tlv_ps.gxp (ux0:/app/PCSG01183/shader/sh042tlv_ps.gxp), fd: 0xEA
+[08:26:51.892] |T| [close_file]: sceIoClose: Closing file fd: 0xEA
+[08:26:51.892] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh043ttlv_vs.gxp
+[08:26:51.893] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh043ttlv_vs.gxp (ux0:/app/PCSG01183/shader/sh043ttlv_vs.gxp), fd: 0xEB
+[08:26:51.893] |T| [close_file]: sceIoClose: Closing file fd: 0xEB
+[08:26:51.893] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh043ttlv_ps.gxp
+[08:26:51.893] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh043ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh043ttlv_ps.gxp), fd: 0xEC
+[08:26:51.893] |T| [close_file]: sceIoClose: Closing file fd: 0xEC
+[08:26:51.894] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh043ttlvm_vs.gxp
+[08:26:51.894] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh043ttlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh043ttlvm_vs.gxp), fd: 0xED
+[08:26:51.894] |T| [close_file]: sceIoClose: Closing file fd: 0xED
+[08:26:51.894] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh043ttlv_ps.gxp
+[08:26:51.895] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh043ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh043ttlv_ps.gxp), fd: 0xEE
+[08:26:51.895] |T| [close_file]: sceIoClose: Closing file fd: 0xEE
+[08:26:51.895] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh044ttlv_vs.gxp
+[08:26:51.895] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh044ttlv_vs.gxp (ux0:/app/PCSG01183/shader/sh044ttlv_vs.gxp), fd: 0xEF
+[08:26:51.896] |T| [close_file]: sceIoClose: Closing file fd: 0xEF
+[08:26:51.896] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh044ttlv_ps.gxp
+[08:26:51.896] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh044ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh044ttlv_ps.gxp), fd: 0xF0
+[08:26:51.896] |T| [close_file]: sceIoClose: Closing file fd: 0xF0
+[08:26:51.896] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh044ttlvm_vs.gxp
+[08:26:51.897] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh044ttlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh044ttlvm_vs.gxp), fd: 0xF1
+[08:26:51.897] |T| [close_file]: sceIoClose: Closing file fd: 0xF1
+[08:26:51.898] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh044ttlv_ps.gxp
+[08:26:51.898] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh044ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh044ttlv_ps.gxp), fd: 0xF2
+[08:26:51.898] |T| [close_file]: sceIoClose: Closing file fd: 0xF2
+[08:26:51.898] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh045ttlv_vs.gxp
+[08:26:51.899] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh045ttlv_vs.gxp (ux0:/app/PCSG01183/shader/sh045ttlv_vs.gxp), fd: 0xF3
+[08:26:51.899] |T| [close_file]: sceIoClose: Closing file fd: 0xF3
+[08:26:51.899] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh045ttlv_ps.gxp
+[08:26:51.899] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh045ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh045ttlv_ps.gxp), fd: 0xF4
+[08:26:51.900] |T| [close_file]: sceIoClose: Closing file fd: 0xF4
+[08:26:51.900] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh045ttlvm_vs.gxp
+[08:26:51.900] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh045ttlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh045ttlvm_vs.gxp), fd: 0xF5
+[08:26:51.901] |T| [close_file]: sceIoClose: Closing file fd: 0xF5
+[08:26:51.901] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh045ttlv_ps.gxp
+[08:26:51.901] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh045ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh045ttlv_ps.gxp), fd: 0xF6
+[08:26:51.901] |T| [close_file]: sceIoClose: Closing file fd: 0xF6
+[08:26:51.902] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh046ttlv_vs.gxp
+[08:26:51.902] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh046ttlv_vs.gxp (ux0:/app/PCSG01183/shader/sh046ttlv_vs.gxp), fd: 0xF7
+[08:26:51.902] |T| [close_file]: sceIoClose: Closing file fd: 0xF7
+[08:26:51.903] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh046ttlv_ps.gxp
+[08:26:51.903] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh046ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh046ttlv_ps.gxp), fd: 0xF8
+[08:26:51.903] |T| [close_file]: sceIoClose: Closing file fd: 0xF8
+[08:26:51.904] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh046ttlvm_vs.gxp
+[08:26:51.904] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh046ttlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh046ttlvm_vs.gxp), fd: 0xF9
+[08:26:51.904] |T| [close_file]: sceIoClose: Closing file fd: 0xF9
+[08:26:51.905] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh046ttlv_ps.gxp
+[08:26:51.905] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh046ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh046ttlv_ps.gxp), fd: 0xFA
+[08:26:51.905] |T| [close_file]: sceIoClose: Closing file fd: 0xFA
+[08:26:51.905] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh047ttlv_vs.gxp
+[08:26:51.905] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh047ttlv_vs.gxp (ux0:/app/PCSG01183/shader/sh047ttlv_vs.gxp), fd: 0xFB
+[08:26:51.906] |T| [close_file]: sceIoClose: Closing file fd: 0xFB
+[08:26:51.906] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh047ttlv_ps.gxp
+[08:26:51.906] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh047ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh047ttlv_ps.gxp), fd: 0xFC
+[08:26:51.906] |T| [close_file]: sceIoClose: Closing file fd: 0xFC
+[08:26:51.907] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh047ttlvm_vs.gxp
+[08:26:51.907] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh047ttlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh047ttlvm_vs.gxp), fd: 0xFD
+[08:26:51.907] |T| [close_file]: sceIoClose: Closing file fd: 0xFD
+[08:26:51.907] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh047ttlv_ps.gxp
+[08:26:51.908] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh047ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh047ttlv_ps.gxp), fd: 0xFE
+[08:26:51.908] |T| [close_file]: sceIoClose: Closing file fd: 0xFE
+[08:26:51.908] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh048ttlv_vs.gxp
+[08:26:51.909] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh048ttlv_vs.gxp (ux0:/app/PCSG01183/shader/sh048ttlv_vs.gxp), fd: 0xFF
+[08:26:51.909] |T| [close_file]: sceIoClose: Closing file fd: 0xFF
+[08:26:51.909] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh048ttlv_ps.gxp
+[08:26:51.909] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh048ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh048ttlv_ps.gxp), fd: 0x100
+[08:26:51.909] |T| [close_file]: sceIoClose: Closing file fd: 0x100
+[08:26:51.910] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh048ttlvm_vs.gxp
+[08:26:51.910] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh048ttlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh048ttlvm_vs.gxp), fd: 0x101
+[08:26:51.910] |T| [close_file]: sceIoClose: Closing file fd: 0x101
+[08:26:51.910] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh048ttlv_ps.gxp
+[08:26:51.911] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh048ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh048ttlv_ps.gxp), fd: 0x102
+[08:26:51.911] |T| [close_file]: sceIoClose: Closing file fd: 0x102
+[08:26:51.911] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh049ttlv_vs.gxp
+[08:26:51.912] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh049ttlv_vs.gxp (ux0:/app/PCSG01183/shader/sh049ttlv_vs.gxp), fd: 0x103
+[08:26:51.912] |T| [close_file]: sceIoClose: Closing file fd: 0x103
+[08:26:51.912] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh049ttlv_ps.gxp
+[08:26:51.912] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh049ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh049ttlv_ps.gxp), fd: 0x104
+[08:26:51.913] |T| [close_file]: sceIoClose: Closing file fd: 0x104
+[08:26:51.913] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh049ttlvm_vs.gxp
+[08:26:51.913] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh049ttlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh049ttlvm_vs.gxp), fd: 0x105
+[08:26:51.914] |T| [close_file]: sceIoClose: Closing file fd: 0x105
+[08:26:51.914] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh049ttlv_ps.gxp
+[08:26:51.914] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh049ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh049ttlv_ps.gxp), fd: 0x106
+[08:26:51.914] |T| [close_file]: sceIoClose: Closing file fd: 0x106
+[08:26:51.915] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh050ttlv_vs.gxp
+[08:26:51.915] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh050ttlv_vs.gxp (ux0:/app/PCSG01183/shader/sh050ttlv_vs.gxp), fd: 0x107
+[08:26:51.915] |T| [close_file]: sceIoClose: Closing file fd: 0x107
+[08:26:51.916] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh050ttlv_ps.gxp
+[08:26:51.916] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh050ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh050ttlv_ps.gxp), fd: 0x108
+[08:26:51.916] |T| [close_file]: sceIoClose: Closing file fd: 0x108
+[08:26:51.916] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh050ttlvm_vs.gxp
+[08:26:51.916] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh050ttlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh050ttlvm_vs.gxp), fd: 0x109
+[08:26:51.917] |T| [close_file]: sceIoClose: Closing file fd: 0x109
+[08:26:51.917] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh050ttlv_ps.gxp
+[08:26:51.917] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh050ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh050ttlv_ps.gxp), fd: 0x10A
+[08:26:51.917] |T| [close_file]: sceIoClose: Closing file fd: 0x10A
+[08:26:51.917] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh051ttlv_vs.gxp
+[08:26:51.918] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh051ttlv_vs.gxp (ux0:/app/PCSG01183/shader/sh051ttlv_vs.gxp), fd: 0x10B
+[08:26:51.918] |T| [close_file]: sceIoClose: Closing file fd: 0x10B
+[08:26:51.918] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh051ttlv_ps.gxp
+[08:26:51.919] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh051ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh051ttlv_ps.gxp), fd: 0x10C
+[08:26:51.919] |T| [close_file]: sceIoClose: Closing file fd: 0x10C
+[08:26:51.920] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh051ttlvm_vs.gxp
+[08:26:51.920] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh051ttlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh051ttlvm_vs.gxp), fd: 0x10D
+[08:26:51.920] |T| [close_file]: sceIoClose: Closing file fd: 0x10D
+[08:26:51.920] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh051ttlv_ps.gxp
+[08:26:51.921] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh051ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh051ttlv_ps.gxp), fd: 0x10E
+[08:26:51.921] |T| [close_file]: sceIoClose: Closing file fd: 0x10E
+[08:26:51.921] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh052tlv_vs.gxp
+[08:26:51.921] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh052tlv_vs.gxp (ux0:/app/PCSG01183/shader/sh052tlv_vs.gxp), fd: 0x10F
+[08:26:51.922] |T| [close_file]: sceIoClose: Closing file fd: 0x10F
+[08:26:51.922] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh052tlv_ps.gxp
+[08:26:51.922] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh052tlv_ps.gxp (ux0:/app/PCSG01183/shader/sh052tlv_ps.gxp), fd: 0x110
+[08:26:51.922] |T| [close_file]: sceIoClose: Closing file fd: 0x110
+[08:26:51.923] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh052tlvm_vs.gxp
+[08:26:51.923] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh052tlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh052tlvm_vs.gxp), fd: 0x111
+[08:26:51.923] |T| [close_file]: sceIoClose: Closing file fd: 0x111
+[08:26:51.924] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh052tlv_ps.gxp
+[08:26:51.924] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh052tlv_ps.gxp (ux0:/app/PCSG01183/shader/sh052tlv_ps.gxp), fd: 0x112
+[08:26:51.924] |T| [close_file]: sceIoClose: Closing file fd: 0x112
+[08:26:51.924] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh053ttlv_vs.gxp
+[08:26:51.924] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh053ttlv_vs.gxp (ux0:/app/PCSG01183/shader/sh053ttlv_vs.gxp), fd: 0x113
+[08:26:51.925] |T| [close_file]: sceIoClose: Closing file fd: 0x113
+[08:26:51.925] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh053ttlv_ps.gxp
+[08:26:51.925] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh053ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh053ttlv_ps.gxp), fd: 0x114
+[08:26:51.925] |T| [close_file]: sceIoClose: Closing file fd: 0x114
+[08:26:51.925] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh053ttlvm_vs.gxp
+[08:26:51.926] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh053ttlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh053ttlvm_vs.gxp), fd: 0x115
+[08:26:51.926] |T| [close_file]: sceIoClose: Closing file fd: 0x115
+[08:26:51.926] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh053ttlv_ps.gxp
+[08:26:51.926] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh053ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh053ttlv_ps.gxp), fd: 0x116
+[08:26:51.926] |T| [close_file]: sceIoClose: Closing file fd: 0x116
+[08:26:51.927] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh054ttlv_vs.gxp
+[08:26:51.927] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh054ttlv_vs.gxp (ux0:/app/PCSG01183/shader/sh054ttlv_vs.gxp), fd: 0x117
+[08:26:51.927] |T| [close_file]: sceIoClose: Closing file fd: 0x117
+[08:26:51.927] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh054ttlv_ps.gxp
+[08:26:51.927] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh054ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh054ttlv_ps.gxp), fd: 0x118
+[08:26:51.928] |T| [close_file]: sceIoClose: Closing file fd: 0x118
+[08:26:51.928] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh054ttlvm_vs.gxp
+[08:26:51.928] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh054ttlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh054ttlvm_vs.gxp), fd: 0x119
+[08:26:51.928] |T| [close_file]: sceIoClose: Closing file fd: 0x119
+[08:26:51.929] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh054ttlv_ps.gxp
+[08:26:51.929] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh054ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh054ttlv_ps.gxp), fd: 0x11A
+[08:26:51.929] |T| [close_file]: sceIoClose: Closing file fd: 0x11A
+[08:26:51.929] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh055tlv_vs.gxp
+[08:26:51.929] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh055tlv_vs.gxp (ux0:/app/PCSG01183/shader/sh055tlv_vs.gxp), fd: 0x11B
+[08:26:51.929] |T| [close_file]: sceIoClose: Closing file fd: 0x11B
+[08:26:51.930] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh055tlv_ps.gxp
+[08:26:51.930] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh055tlv_ps.gxp (ux0:/app/PCSG01183/shader/sh055tlv_ps.gxp), fd: 0x11C
+[08:26:51.930] |T| [close_file]: sceIoClose: Closing file fd: 0x11C
+[08:26:51.930] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh055tlvm_vs.gxp
+[08:26:51.930] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh055tlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh055tlvm_vs.gxp), fd: 0x11D
+[08:26:51.931] |T| [close_file]: sceIoClose: Closing file fd: 0x11D
+[08:26:51.931] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh055tlv_ps.gxp
+[08:26:51.931] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh055tlv_ps.gxp (ux0:/app/PCSG01183/shader/sh055tlv_ps.gxp), fd: 0x11E
+[08:26:51.932] |T| [close_file]: sceIoClose: Closing file fd: 0x11E
+[08:26:51.932] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh056tlv_vs.gxp
+[08:26:51.933] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh056tlv_vs.gxp (ux0:/app/PCSG01183/shader/sh056tlv_vs.gxp), fd: 0x11F
+[08:26:51.933] |T| [close_file]: sceIoClose: Closing file fd: 0x11F
+[08:26:51.933] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh056tlv_ps.gxp
+[08:26:51.933] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh056tlv_ps.gxp (ux0:/app/PCSG01183/shader/sh056tlv_ps.gxp), fd: 0x120
+[08:26:51.934] |T| [close_file]: sceIoClose: Closing file fd: 0x120
+[08:26:51.934] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh056tlvm_vs.gxp
+[08:26:51.934] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh056tlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh056tlvm_vs.gxp), fd: 0x121
+[08:26:51.934] |T| [close_file]: sceIoClose: Closing file fd: 0x121
+[08:26:51.935] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh056tlv_ps.gxp
+[08:26:51.935] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh056tlv_ps.gxp (ux0:/app/PCSG01183/shader/sh056tlv_ps.gxp), fd: 0x122
+[08:26:51.935] |T| [close_file]: sceIoClose: Closing file fd: 0x122
+[08:26:51.935] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh057ttlv_vs.gxp
+[08:26:51.935] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh057ttlv_vs.gxp (ux0:/app/PCSG01183/shader/sh057ttlv_vs.gxp), fd: 0x123
+[08:26:51.935] |T| [close_file]: sceIoClose: Closing file fd: 0x123
+[08:26:51.936] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh057ttlv_ps.gxp
+[08:26:51.936] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh057ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh057ttlv_ps.gxp), fd: 0x124
+[08:26:51.936] |T| [close_file]: sceIoClose: Closing file fd: 0x124
+[08:26:51.937] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh057ttlvm_vs.gxp
+[08:26:51.937] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh057ttlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh057ttlvm_vs.gxp), fd: 0x125
+[08:26:51.937] |T| [close_file]: sceIoClose: Closing file fd: 0x125
+[08:26:51.938] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh057ttlv_ps.gxp
+[08:26:51.938] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh057ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh057ttlv_ps.gxp), fd: 0x126
+[08:26:51.938] |T| [close_file]: sceIoClose: Closing file fd: 0x126
+[08:26:51.938] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh058ttlv_vs.gxp
+[08:26:51.938] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh058ttlv_vs.gxp (ux0:/app/PCSG01183/shader/sh058ttlv_vs.gxp), fd: 0x127
+[08:26:51.939] |T| [close_file]: sceIoClose: Closing file fd: 0x127
+[08:26:51.939] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh058ttlv_ps.gxp
+[08:26:51.939] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh058ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh058ttlv_ps.gxp), fd: 0x128
+[08:26:51.939] |T| [close_file]: sceIoClose: Closing file fd: 0x128
+[08:26:51.940] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh058ttlvm_vs.gxp
+[08:26:51.940] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh058ttlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh058ttlvm_vs.gxp), fd: 0x129
+[08:26:51.940] |T| [close_file]: sceIoClose: Closing file fd: 0x129
+[08:26:51.940] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh058ttlv_ps.gxp
+[08:26:51.941] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh058ttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh058ttlv_ps.gxp), fd: 0x12A
+[08:26:51.941] |T| [close_file]: sceIoClose: Closing file fd: 0x12A
+[08:26:51.941] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh059tttlv_vs.gxp
+[08:26:51.941] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh059tttlv_vs.gxp (ux0:/app/PCSG01183/shader/sh059tttlv_vs.gxp), fd: 0x12B
+[08:26:51.942] |T| [close_file]: sceIoClose: Closing file fd: 0x12B
+[08:26:51.942] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh059tttlv_ps.gxp
+[08:26:51.942] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh059tttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh059tttlv_ps.gxp), fd: 0x12C
+[08:26:51.942] |T| [close_file]: sceIoClose: Closing file fd: 0x12C
+[08:26:51.943] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh059tttlvm_vs.gxp
+[08:26:51.943] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh059tttlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh059tttlvm_vs.gxp), fd: 0x12D
+[08:26:51.943] |T| [close_file]: sceIoClose: Closing file fd: 0x12D
+[08:26:51.943] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh059tttlv_ps.gxp
+[08:26:51.944] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh059tttlv_ps.gxp (ux0:/app/PCSG01183/shader/sh059tttlv_ps.gxp), fd: 0x12E
+[08:26:51.944] |T| [close_file]: sceIoClose: Closing file fd: 0x12E
+[08:26:51.944] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh060tlv_vs.gxp
+[08:26:51.944] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh060tlv_vs.gxp (ux0:/app/PCSG01183/shader/sh060tlv_vs.gxp), fd: 0x12F
+[08:26:51.944] |T| [close_file]: sceIoClose: Closing file fd: 0x12F
+[08:26:51.945] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh060tlv_ps.gxp
+[08:26:51.945] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh060tlv_ps.gxp (ux0:/app/PCSG01183/shader/sh060tlv_ps.gxp), fd: 0x130
+[08:26:51.945] |T| [close_file]: sceIoClose: Closing file fd: 0x130
+[08:26:51.945] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh060tlvm_vs.gxp
+[08:26:51.946] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh060tlvm_vs.gxp (ux0:/app/PCSG01183/shader/sh060tlvm_vs.gxp), fd: 0x131
+[08:26:51.946] |T| [close_file]: sceIoClose: Closing file fd: 0x131
+[08:26:51.946] |I| [export__sceIoOpen]: Opening file: app0:/shader/sh060tlv_ps.gxp
+[08:26:51.946] |T| [open_file]: _sceIoOpen: Opening file app0:/shader/sh060tlv_ps.gxp (ux0:/app/PCSG01183/shader/sh060tlv_ps.gxp), fd: 0x132
+[08:26:51.946] |T| [close_file]: sceIoClose: Closing file fd: 0x132
+[08:26:51.951] |I| [export__sceIoOpen]: Opening file: app0:/script.mpk
+[08:26:51.951] |T| [open_file]: _sceIoOpen: Opening file app0:/script.mpk (ux0:/app/PCSG01183/script.mpk), fd: 0x133
+[08:26:51.952] |T| [close_file]: sceIoClose: Closing file fd: 0x133
+[08:26:51.952] |I| [export__sceIoOpen]: Opening file: app0:/script.mpk
+[08:26:51.952] |T| [open_file]: _sceIoOpen: Opening file app0:/script.mpk (ux0:/app/PCSG01183/script.mpk), fd: 0x134
+[08:26:51.952] |T| [close_file]: sceIoClose: Closing file fd: 0x134
+[08:26:51.956] |T| [write_file]: *** TTY: step : Dummy frame
+[08:26:51.965] |W| [export_sceCommonDialogUpdate::<lambda_1>::operator ()]: Unimplemented sceCommonDialogUpdate import called.
+[08:26:51.965] |I| [renderer::vulkan::PipelineCache::retrieve_shader]: Generating vulkan spv shader 6e3b15a1d9baba0ba47c20095c2b477219886c47dcfa630cb1a70188bc693317
+[08:26:51.965] |I| [renderer::load_shader_generic]: Generating vert.spv.txt shader 6e3b15a1d9baba0ba47c20095c2b477219886c47dcfa630cb1a70188bc693317
+[08:26:51.967] |T| [write_file]: *** TTY: *********** start script ************
+[08:26:51.967] |D| [shader::create_parameters]: [BUFFER0  + 0] pa0 = (float4) position
+[08:26:51.967] |D| [shader::create_parameters]: [BUFFER0  + 4] pa4 = (float4) color
+[08:26:51.968] |T| [shader::usse::USSERecompiler::compile_code_node]: Compiling code_0, size = 3
+[08:26:51.968] |T| [shader::usse::USSETranslatorVisitor::phas]: 	fa44070000000000: PHAS
+[08:26:51.968] |T| [shader::usse::USSETranslatorVisitor::vmov]: 	3880352183000000: VMOV.f32 o0.xy pa0.xy 
+[08:26:51.968] |T| [shader::usse::USSETranslatorVisitor::vmov]: 	3880352183000000: VMOV.f32 o2.xy pa2.xy 
+[08:26:51.968] |T| [shader::usse::USSETranslatorVisitor::vmov]: 	3880352183000000: VMOV.f32 o4.xy pa4.xy 
+[08:26:51.968] |T| [shader::usse::USSETranslatorVisitor::vmov]: 	3880352183000000: VMOV.f32 o6.xy pa6.xy 
+[08:26:51.968] |T| [shader::usse::USSETranslatorVisitor::spec]: 	fb275000a0200000: SPEC category: 2, special: false
+[08:26:51.972] |I| [renderer::vulkan::PipelineCache::retrieve_shader]: Generating vulkan spv shader 2d9424129345ddc878f72055896b5bda07f4a2bbf8a75a061ade7bd5b0b7a831
+[08:26:51.973] |I| [renderer::load_shader_generic]: Generating frag.spv.txt shader 2d9424129345ddc878f72055896b5bda07f4a2bbf8a75a061ade7bd5b0b7a831
+[08:26:51.973] |D| [shader::create_fragment_inputs]: Iterator: pa0 = (half4) v_Color0
+[08:26:51.974] |T| [shader::usse::USSERecompiler::compile_code_node]: Compiling code_0, size = 1
+[08:26:51.974] |T| [shader::usse::USSETranslatorVisitor::phas]: 	fa44070000000000: PHAS
+[08:26:51.979] |I| [export__sceIoOpen]: Opening file: app0:/script.mpk
+[08:26:51.979] |T| [open_file]: _sceIoOpen: Opening file app0:/script.mpk (ux0:/app/PCSG01183/script.mpk), fd: 0x135
+[08:26:51.981] |D| [overlay::font::initialize_codepage::<lambda_1>::operator ()]: Overlay font: loaded 'C:/windows/Fonts/Arial.ttf' (index 0) for character 0x31 (codepage 0)
+[08:26:51.984] |E| [export_sceGxmTextureSetMinFilter::<lambda_2>::operator ()]: sceGxmTextureSetMinFilter returned SCE_GXM_ERROR_UNSUPPORTED (0x805B0009)
+[08:26:51.985] |I| [renderer::vulkan::PipelineCache::retrieve_shader]: Generating vulkan spv shader c83749fd9dffb7b57767ba3060123be5fd9d7b3598e0ab87127985d817b8dd4c
+[08:26:51.985] |I| [renderer::load_shader_generic]: Generating vert.spv.txt shader c83749fd9dffb7b57767ba3060123be5fd9d7b3598e0ab87127985d817b8dd4c
+[08:26:51.987] |D| [shader::create_parameters]: [BUFFER0  + 0] pa0 = (float4) position
+[08:26:51.987] |D| [shader::create_parameters]: [BUFFER0  + 4] pa4 = (float4) texcoord0
+[08:26:51.987] |D| [shader::create_parameters]: [BUFFER0  + 8] pa8 = (float4) color
+[08:26:51.987] |T| [shader::usse::USSERecompiler::compile_code_node]: Compiling code_0, size = 7
+[08:26:51.987] |T| [shader::usse::USSETranslatorVisitor::phas]: 	fa44070000000000: PHAS
+[08:26:51.987] |T| [shader::usse::USSETranslatorVisitor::smlsi]: 	fa10000201010e01: SMLSI  inc.1  inc.1 swizz.(2300)  inc.1 
+[08:26:51.987] |T| [shader::usse::USSETranslatorVisitor::vmov]: 	3880252183080080: VMOV.f32 o4.xy pa8.xy 
+[08:26:51.987] |T| [shader::usse::USSETranslatorVisitor::vmov]: 	3880252183080080: VMOV.f32 o6.xy pa10.xy 
+[08:26:51.987] |T| [shader::usse::USSETranslatorVisitor::vmov]: 	3880252183080080: VMOV.f32 o8.xy pa4.xy 
+[08:26:51.987] |T| [shader::usse::USSETranslatorVisitor::smlsi]: 	fa10000001010101: SMLSI  inc.1  inc.1  inc.1  inc.1 
+[08:26:51.987] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	08a5118590040001: VMUL o0.xy pa0.xy c1.yy
+[08:26:51.987] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	08c1118990540041: VMUL o2.xy pa2.x1 c1.yy
+[08:26:51.987] |T| [shader::usse::USSETranslatorVisitor::spec]: 	fb275000a0200000: SPEC category: 2, special: false
+[08:26:51.989] |I| [renderer::vulkan::PipelineCache::retrieve_shader]: Generating vulkan spv shader c67fb8a9d6aadb246fec5268edca3b3656e8600d1154459a6658e9db76070e6a
+[08:26:51.989] |I| [renderer::load_shader_generic]: Generating frag.spv.txt shader c67fb8a9d6aadb246fec5268edca3b3656e8600d1154459a6658e9db76070e6a
+[08:26:51.989] |D| [shader::create_fragment_inputs]: Iterator: pa0 = (half4) v_Color0
+[08:26:51.989] |T| [shader::create_fragment_inputs]: pa2 = tex2D<half4>(texture0, TEXCOORD0.xy)
+[08:26:51.989] |T| [shader::usse::USSERecompiler::compile_code_node]: Compiling code_0, size = 2
+[08:26:51.989] |T| [shader::usse::USSETranslatorVisitor::phas]: 	fa44070000000000: PHAS
+[08:26:51.989] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	10c44786a0040040: VF16MUL pa0.xyzw pa2.xyz1 pa0.xyzw
+[08:26:52.018] |T| [close_file]: sceIoClose: Closing file fd: 0x135
+[08:26:52.050] |I| [export__sceIoOpen]: Opening file: app0:/script.mpk
+[08:26:52.051] |T| [open_file]: _sceIoOpen: Opening file app0:/script.mpk (ux0:/app/PCSG01183/script.mpk), fd: 0x136
+[08:26:52.084] |T| [close_file]: sceIoClose: Closing file fd: 0x136
+[08:26:52.102] |I| [export__sceIoOpen]: Opening file: app0:/script.mpk
+[08:26:52.103] |T| [open_file]: _sceIoOpen: Opening file app0:/script.mpk (ux0:/app/PCSG01183/script.mpk), fd: 0x137
+[08:26:52.135] |T| [close_file]: sceIoClose: Closing file fd: 0x137
+[08:26:52.167] |I| [export__sceIoOpen]: Opening file: app0:/script.mpk
+[08:26:52.168] |T| [open_file]: _sceIoOpen: Opening file app0:/script.mpk (ux0:/app/PCSG01183/script.mpk), fd: 0x138
+[08:26:52.200] |T| [close_file]: sceIoClose: Closing file fd: 0x138
+[08:26:52.217] |I| [export__sceIoOpen]: Opening file: app0:/script.mpk
+[08:26:52.217] |T| [open_file]: _sceIoOpen: Opening file app0:/script.mpk (ux0:/app/PCSG01183/script.mpk), fd: 0x139
+[08:26:52.251] |T| [close_file]: sceIoClose: Closing file fd: 0x139
+[08:26:52.284] |I| [export__sceIoOpen]: Opening file: app0:/script.mpk
+[08:26:52.285] |T| [open_file]: _sceIoOpen: Opening file app0:/script.mpk (ux0:/app/PCSG01183/script.mpk), fd: 0x13A
+[08:26:52.320] |T| [close_file]: sceIoClose: Closing file fd: 0x13A
+[08:26:52.335] |I| [export__sceIoOpen]: Opening file: app0:/script.mpk
+[08:26:52.335] |T| [open_file]: _sceIoOpen: Opening file app0:/script.mpk (ux0:/app/PCSG01183/script.mpk), fd: 0x13B
+[08:26:52.367] |T| [close_file]: sceIoClose: Closing file fd: 0x13B
+[08:26:52.400] |I| [export__sceIoOpen]: Opening file: app0:/script.mpk
+[08:26:52.400] |T| [open_file]: _sceIoOpen: Opening file app0:/script.mpk (ux0:/app/PCSG01183/script.mpk), fd: 0x13C
+[08:26:52.434] |T| [close_file]: sceIoClose: Closing file fd: 0x13C
+[08:26:52.450] |I| [export__sceIoOpen]: Opening file: app0:/script.mpk
+[08:26:52.450] |T| [open_file]: _sceIoOpen: Opening file app0:/script.mpk (ux0:/app/PCSG01183/script.mpk), fd: 0x13D
+[08:26:52.484] |T| [close_file]: sceIoClose: Closing file fd: 0x13D
+[08:26:52.517] |I| [export__sceIoOpen]: Opening file: app0:/script.mpk
+[08:26:52.517] |T| [open_file]: _sceIoOpen: Opening file app0:/script.mpk (ux0:/app/PCSG01183/script.mpk), fd: 0x13E
+[08:26:52.551] |T| [close_file]: sceIoClose: Closing file fd: 0x13E
+[08:26:52.568] |I| [export__sceIoOpen]: Opening file: app0:/script.mpk
+[08:26:52.569] |T| [open_file]: _sceIoOpen: Opening file app0:/script.mpk (ux0:/app/PCSG01183/script.mpk), fd: 0x13F
+[08:26:52.600] |T| [close_file]: sceIoClose: Closing file fd: 0x13F
+[08:26:52.634] |I| [export__sceIoOpen]: Opening file: app0:/script.mpk
+[08:26:52.634] |T| [open_file]: _sceIoOpen: Opening file app0:/script.mpk (ux0:/app/PCSG01183/script.mpk), fd: 0x140
+[08:26:52.667] |T| [close_file]: sceIoClose: Closing file fd: 0x140
+[08:26:52.685] |I| [export__sceIoOpen]: Opening file: app0:/script.mpk
+[08:26:52.686] |T| [open_file]: _sceIoOpen: Opening file app0:/script.mpk (ux0:/app/PCSG01183/script.mpk), fd: 0x141
+[08:26:52.717] |T| [close_file]: sceIoClose: Closing file fd: 0x141
+[08:26:52.750] |I| [export__sceIoOpen]: Opening file: app0:/script.mpk
+[08:26:52.750] |T| [open_file]: _sceIoOpen: Opening file app0:/script.mpk (ux0:/app/PCSG01183/script.mpk), fd: 0x142
+[08:26:52.784] |T| [close_file]: sceIoClose: Closing file fd: 0x142
+[08:26:52.803] |I| [export__sceIoOpen]: Opening file: app0:/script.mpk
+[08:26:52.804] |T| [open_file]: _sceIoOpen: Opening file app0:/script.mpk (ux0:/app/PCSG01183/script.mpk), fd: 0x143
+[08:26:52.836] |T| [close_file]: sceIoClose: Closing file fd: 0x143
+[08:26:52.868] |I| [export__sceIoOpen]: Opening file: app0:/script.mpk
+[08:26:52.868] |T| [open_file]: _sceIoOpen: Opening file app0:/script.mpk (ux0:/app/PCSG01183/script.mpk), fd: 0x144
+[08:26:52.900] |T| [close_file]: sceIoClose: Closing file fd: 0x144
+[08:26:52.919] |I| [export__sceIoOpen]: Opening file: app0:/system.mpk
+[08:26:52.920] |T| [open_file]: _sceIoOpen: Opening file app0:/system.mpk (ux0:/app/PCSG01183/system.mpk), fd: 0x145
+[08:26:53.003] |T| [close_file]: sceIoClose: Closing file fd: 0x145
+[08:26:53.051] |I| [export__sceIoOpen]: Opening file: app0:/system.mpk
+[08:26:53.051] |T| [open_file]: _sceIoOpen: Opening file app0:/system.mpk (ux0:/app/PCSG01183/system.mpk), fd: 0x146
+[08:26:53.100] |T| [close_file]: sceIoClose: Closing file fd: 0x146
+[08:26:53.150] |I| [export__sceIoOpen]: Opening file: app0:/system.mpk
+[08:26:53.151] |T| [open_file]: _sceIoOpen: Opening file app0:/system.mpk (ux0:/app/PCSG01183/system.mpk), fd: 0x147
+[08:26:53.218] |T| [close_file]: sceIoClose: Closing file fd: 0x147
+[08:26:53.268] |I| [export__sceIoOpen]: Opening file: app0:/system.mpk
+[08:26:53.268] |T| [open_file]: _sceIoOpen: Opening file app0:/system.mpk (ux0:/app/PCSG01183/system.mpk), fd: 0x148
+[08:26:53.312] |T| [close_file]: sceIoClose: Closing file fd: 0x148
+[08:26:53.333] |I| [export__sceIoOpen]: Opening file: app0:/system.mpk
+[08:26:53.334] |T| [open_file]: _sceIoOpen: Opening file app0:/system.mpk (ux0:/app/PCSG01183/system.mpk), fd: 0x149
+[08:26:53.369] |T| [close_file]: sceIoClose: Closing file fd: 0x149
+[08:26:53.400] |I| [export__sceIoOpen]: Opening file: app0:/system.mpk
+[08:26:53.400] |T| [open_file]: _sceIoOpen: Opening file app0:/system.mpk (ux0:/app/PCSG01183/system.mpk), fd: 0x14A
+[08:26:53.434] |T| [close_file]: sceIoClose: Closing file fd: 0x14A
+[08:26:53.466] |I| [export__sceIoOpen]: Opening file: app0:/system.mpk
+[08:26:53.466] |T| [open_file]: _sceIoOpen: Opening file app0:/system.mpk (ux0:/app/PCSG01183/system.mpk), fd: 0x14B
+[08:26:53.501] |T| [close_file]: sceIoClose: Closing file fd: 0x14B
+[08:26:53.534] |I| [export__sceIoOpen]: Opening file: app0:/system.mpk
+[08:26:53.534] |T| [open_file]: _sceIoOpen: Opening file app0:/system.mpk (ux0:/app/PCSG01183/system.mpk), fd: 0x14C
+[08:26:53.567] |T| [close_file]: sceIoClose: Closing file fd: 0x14C
+[08:26:53.600] |I| [export__sceIoOpen]: Opening file: app0:/system.mpk
+[08:26:53.600] |T| [open_file]: _sceIoOpen: Opening file app0:/system.mpk (ux0:/app/PCSG01183/system.mpk), fd: 0x14D
+[08:26:53.651] |T| [close_file]: sceIoClose: Closing file fd: 0x14D
+[08:26:53.713] |E| [export_sceGxmSetUniformDataF::<lambda_2>::operator ()]: sceGxmSetUniformDataF returned SCE_GXM_ERROR_INVALID_VALUE (0x805B0003)
+[08:26:53.718] |I| [renderer::vulkan::PipelineCache::retrieve_shader]: Generating vulkan spv shader e0258752919b39456c75ff9651da2bcb5fd22fa9d6c6e510b4d72475ea9b3df5
+[08:26:53.718] |I| [renderer::load_shader_generic]: Generating vert.spv.txt shader e0258752919b39456c75ff9651da2bcb5fd22fa9d6c6e510b4d72475ea9b3df5
+[08:26:53.719] |D| [shader::create_parameters]: [BUFFER0  + 0] pa0 = (float4) position
+[08:26:53.719] |D| [shader::create_parameters]: [BUFFER0  + 4] pa4 = (float4) color
+[08:26:53.719] |D| [shader::create_parameters]: [DEFAULT  + 0] sa0 = (float4) scale
+[08:26:53.719] |T| [shader::usse::USSERecompiler::compile_code_node]: Compiling code_0, size = 6
+[08:26:53.719] |T| [shader::usse::USSETranslatorVisitor::phas]: 	fa44070000000000: PHAS
+[08:26:53.719] |T| [shader::usse::USSETranslatorVisitor::vmov]: 	3880152183080080: VMOV.f32 o4.xy pa4.xy 
+[08:26:53.719] |T| [shader::usse::USSETranslatorVisitor::vmov]: 	3880152183080080: VMOV.f32 o6.xy pa6.xy 
+[08:26:53.719] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	08a44186b0040000: VMUL pa0.xy pa0.xy sa0.xy
+[08:26:53.719] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	08a5118590040001: VMUL o0.xy pa0.xy c1.yy
+[08:26:53.719] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	08c1118990540041: VMUL o2.xy pa2.x1 c1.yy
+[08:26:53.719] |T| [shader::usse::USSETranslatorVisitor::spec]: 	fb275000a0200000: SPEC category: 2, special: false
+[08:26:53.722] |I| [renderer::vulkan::PipelineCache::retrieve_shader]: Generating vulkan spv shader d947698a7d96090fbc1097f9cf8cff8e6f07aca1defa09cf0619e7dc3fb30f3c
+[08:26:53.722] |I| [renderer::load_shader_generic]: Generating frag.spv.txt shader d947698a7d96090fbc1097f9cf8cff8e6f07aca1defa09cf0619e7dc3fb30f3c
+[08:26:53.724] |D| [shader::create_fragment_inputs]: Iterator: pa0 = (half4) v_Color0
+[08:26:53.724] |T| [shader::usse::USSERecompiler::compile_code_node]: Compiling code_0, size = 1
+[08:26:53.724] |T| [shader::usse::USSETranslatorVisitor::phas]: 	fa44070000000000: PHAS
+[08:26:53.729] |I| [renderer::vulkan::PipelineCache::retrieve_shader]: Generating vulkan spv shader a199f4884a4ee43dff3cb0d9e0b186cdee4109b9dd3a2e33535a8186acfa16a2
+[08:26:53.729] |I| [renderer::load_shader_generic]: Generating vert.spv.txt shader a199f4884a4ee43dff3cb0d9e0b186cdee4109b9dd3a2e33535a8186acfa16a2
+[08:26:53.730] |D| [shader::create_parameters]: [BUFFER0  + 0] pa0 = (float4) position
+[08:26:53.730] |D| [shader::create_parameters]: [BUFFER0  + 4] pa4 = (float4) color
+[08:26:53.730] |D| [shader::create_parameters]: [BUFFER0  + 8] pa8 = (float4) texcoord0
+[08:26:53.730] |D| [shader::create_parameters]: [DEFAULT  + 0] sa0 = (float4) scale
+[08:26:53.730] |T| [shader::usse::USSERecompiler::compile_code_node]: Compiling code_0, size = 3
+[08:26:53.730] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	08a5118690840001: VMUL sa4.xy sa0.xy c1.yy
+[08:26:53.730] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	0883118290568001: VMUL sa2.xy 0 c1.yy
+[08:26:53.730] |T| [shader::usse::USSETranslatorVisitor::nop]: 	f804014000000000: NOP
+[08:26:53.730] |T| [shader::usse::USSERecompiler::compile_code_node]: Compiling code_0, size = 5
+[08:26:53.730] |T| [shader::usse::USSETranslatorVisitor::phas]: 	fa44070000000000: PHAS
+[08:26:53.730] |T| [shader::usse::USSETranslatorVisitor::vmov]: 	3880252183080080: VMOV.f32 o4.xy pa4.xy 
+[08:26:53.730] |T| [shader::usse::USSETranslatorVisitor::vmov]: 	3880252183080080: VMOV.f32 o6.xy pa6.xy 
+[08:26:53.730] |T| [shader::usse::USSETranslatorVisitor::vmov]: 	3880252183080080: VMOV.f32 o8.xy pa8.xy 
+[08:26:53.730] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	08a44185b0040002: VMUL o0.xy pa0.xy sa4.xy
+[08:26:53.730] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	08824181b0560001: VMUL o2.xy 0 sa2.xy
+[08:26:53.730] |T| [shader::usse::USSETranslatorVisitor::spec]: 	fb275000a0200000: SPEC category: 2, special: false
+[08:26:53.732] |I| [renderer::vulkan::PipelineCache::retrieve_shader]: Generating vulkan spv shader 2bc2a0eaa53245e2136da57ce39bcd681e058f5bc435278fd6766dfcd42fabc7
+[08:26:53.732] |I| [renderer::load_shader_generic]: Generating frag.spv.txt shader 2bc2a0eaa53245e2136da57ce39bcd681e058f5bc435278fd6766dfcd42fabc7
+[08:26:53.733] |D| [shader::create_fragment_inputs]: Iterator: pa0 = (half4) v_Color0
+[08:26:53.733] |T| [shader::create_fragment_inputs]: pa2 = tex2D<half4>(texture0, TEXCOORD0.xy)
+[08:26:53.733] |T| [shader::usse::USSERecompiler::compile_code_node]: Compiling code_0, size = 2
+[08:26:53.733] |T| [shader::usse::USSETranslatorVisitor::phas]: 	fa44070000000000: PHAS
+[08:26:53.733] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	10a44786a0040001: VF16MUL pa0.xyzw pa0.xyzw pa2.xyzw
+[08:26:53.736] |I| [renderer::vulkan::PipelineCache::retrieve_shader]: Generating vulkan spv shader b4362511e7b4aab3ccf2c98ca7261dbb5736cf2a7f43ddd7ef0bd1a7a80d156b
+[08:26:53.736] |I| [renderer::load_shader_generic]: Generating frag.spv.txt shader b4362511e7b4aab3ccf2c98ca7261dbb5736cf2a7f43ddd7ef0bd1a7a80d156b
+[08:26:53.737] |D| [shader::create_fragment_inputs]: Iterator: pa0 = (half4) v_Color0
+[08:26:53.737] |T| [shader::create_fragment_inputs]: pa2 = tex2D<half4>(texture0, TEXCOORD0.xy)
+[08:26:53.737] |T| [shader::usse::USSERecompiler::compile_code_node]: Compiling code_0, size = 2
+[08:26:53.737] |T| [shader::usse::USSETranslatorVisitor::phas]: 	fa44070000000000: PHAS
+[08:26:53.737] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	10a44786a0040001: VF16MUL pa0.xyzw pa0.xyzw pa2.xyzw
+[08:26:54.019] |D| [overlay::font::initialize_codepage::<lambda_1>::operator ()]: Overlay font: loaded 'C:\Users\28940\AppData\Roaming\Vita3K\Vita3K\sa0\data\font\pvf/ltn4.pvf' (index 0) for character 0x50 (codepage 0)
+[08:26:57.627] |T| [open_file]: sceAppUtilSaveDataSlotGetParam: Opening file savedata0:/sce_sys/sdslot.dat (ux0:/user/00/savedata/PCSG01183/sce_sys/sdslot.dat), fd: 0x14E
+[08:26:57.627] |T| [close_file]: sceAppUtilSaveDataSlotGetParam: Closing file fd: 0x14E
+[08:26:57.628] |E| [export_sceSaveDataDialogSubClose::<lambda_1>::operator ()]: sceSaveDataDialogSubClose returned SCE_COMMON_DIALOG_ERROR_NOT_RUNNING (0x80020404)
+[08:26:57.632] |T| [write_file]: *** TTY: D:\MyProjects\PlayStation4\MemoriesOff8New\Program\libMgs\mgsSave_PSV.cpp(1065) Warning.
+[08:26:57.633] |T| [write_file]: *** TTY: sceSaveDataDialogSubClose() failed.(80020404)
+[08:26:57.667] |T| [write_file]: *** TTY: MMC Status : 0
+[08:26:58.248] |T| [open_file]: sceAppUtilSaveDataSlotGetParam: Opening file savedata0:/sce_sys/sdslot.dat (ux0:/user/00/savedata/PCSG01183/sce_sys/sdslot.dat), fd: 0x14F
+[08:26:58.248] |T| [close_file]: sceAppUtilSaveDataSlotGetParam: Closing file fd: 0x14F
+[08:26:58.251] |T| [write_file]: *** TTY: Save "savedata0:PCSG01183_SYSTEM.DAT"
+[08:26:58.251] |I| [export__sceIoOpen]: Opening file: savedata0:PCSG01183_SYSTEM.DAT
+[08:26:58.251] |T| [open_file]: _sceIoOpen: Opening file savedata0:/PCSG01183_SYSTEM.DAT (ux0:/user/00/savedata/PCSG01183/PCSG01183_SYSTEM.DAT), fd: 0x150
+[08:26:58.253] |T| [close_file]: sceIoClose: Closing file fd: 0x150
+[08:26:58.255] |T| [write_file]: *** TTY: D:\MyProjects\PlayStation4\MemoriesOff8New\Program\libMgs\mgsSave_PSV.cpp(1065) Warning.
+[08:26:58.255] |T| [write_file]: *** TTY: sceSaveDataDialogSubClose() failed.(80020404)
+[08:26:58.568] |I| [export__sceIoOpen]: Opening file: app0:/bg.mpk
+[08:26:58.568] |T| [open_file]: _sceIoOpen: Opening file app0:/bg.mpk (ux0:/app/PCSG01183/bg.mpk), fd: 0x151
+[08:26:58.602] |T| [close_file]: sceIoClose: Closing file fd: 0x151
+[08:26:58.934] |I| [export__sceIoOpen]: Opening file: app0:/system.mpk
+[08:26:58.934] |T| [open_file]: _sceIoOpen: Opening file app0:/system.mpk (ux0:/app/PCSG01183/system.mpk), fd: 0x152
+[08:26:58.972] |T| [close_file]: sceIoClose: Closing file fd: 0x152
+[08:26:59.016] |I| [export__sceIoOpen]: Opening file: app0:/system.mpk
+[08:26:59.017] |T| [open_file]: _sceIoOpen: Opening file app0:/system.mpk (ux0:/app/PCSG01183/system.mpk), fd: 0x153
+[08:26:59.052] |T| [close_file]: sceIoClose: Closing file fd: 0x153
+[08:27:00.067] |I| [export__sceIoOpen]: Opening file: app0:/bg.mpk
+[08:27:00.068] |T| [open_file]: _sceIoOpen: Opening file app0:/bg.mpk (ux0:/app/PCSG01183/bg.mpk), fd: 0x154
+[08:27:00.102] |T| [close_file]: sceIoClose: Closing file fd: 0x154
+[08:27:00.416] |I| [export__sceIoOpen]: Opening file: app0:/mask.mpk
+[08:27:00.417] |T| [open_file]: _sceIoOpen: Opening file app0:/mask.mpk (ux0:/app/PCSG01183/mask.mpk), fd: 0x155
+[08:27:00.452] |T| [close_file]: sceIoClose: Closing file fd: 0x155
+[08:27:00.483] |I| [export__sceIoOpen]: Opening file: app0:/mask.mpk
+[08:27:00.483] |T| [open_file]: _sceIoOpen: Opening file app0:/mask.mpk (ux0:/app/PCSG01183/mask.mpk), fd: 0x156
+[08:27:00.518] |T| [close_file]: sceIoClose: Closing file fd: 0x156
+[08:27:00.551] |I| [export__sceIoOpen]: Opening file: app0:/mask.mpk
+[08:27:00.551] |T| [open_file]: _sceIoOpen: Opening file app0:/mask.mpk (ux0:/app/PCSG01183/mask.mpk), fd: 0x157
+[08:27:00.584] |T| [close_file]: sceIoClose: Closing file fd: 0x157
+[08:27:00.617] |I| [export__sceIoOpen]: Opening file: app0:/mask.mpk
+[08:27:00.617] |T| [open_file]: _sceIoOpen: Opening file app0:/mask.mpk (ux0:/app/PCSG01183/mask.mpk), fd: 0x158
+[08:27:00.651] |T| [close_file]: sceIoClose: Closing file fd: 0x158
+[08:27:00.684] |I| [export__sceIoOpen]: Opening file: app0:/mask.mpk
+[08:27:00.684] |T| [open_file]: _sceIoOpen: Opening file app0:/mask.mpk (ux0:/app/PCSG01183/mask.mpk), fd: 0x159
+[08:27:00.718] |T| [close_file]: sceIoClose: Closing file fd: 0x159
+[08:27:00.750] |I| [export__sceIoOpen]: Opening file: app0:/mask.mpk
+[08:27:00.751] |T| [open_file]: _sceIoOpen: Opening file app0:/mask.mpk (ux0:/app/PCSG01183/mask.mpk), fd: 0x15A
+[08:27:00.784] |T| [close_file]: sceIoClose: Closing file fd: 0x15A
+[08:27:00.817] |I| [export__sceIoOpen]: Opening file: app0:/mask.mpk
+[08:27:00.817] |T| [open_file]: _sceIoOpen: Opening file app0:/mask.mpk (ux0:/app/PCSG01183/mask.mpk), fd: 0x15B
+[08:27:00.852] |T| [close_file]: sceIoClose: Closing file fd: 0x15B
+[08:27:00.884] |I| [export__sceIoOpen]: Opening file: app0:/mask.mpk
+[08:27:00.884] |T| [open_file]: _sceIoOpen: Opening file app0:/mask.mpk (ux0:/app/PCSG01183/mask.mpk), fd: 0x15C
+[08:27:00.919] |T| [close_file]: sceIoClose: Closing file fd: 0x15C
+[08:27:00.950] |I| [export__sceIoOpen]: Opening file: app0:/mask.mpk
+[08:27:00.951] |T| [open_file]: _sceIoOpen: Opening file app0:/mask.mpk (ux0:/app/PCSG01183/mask.mpk), fd: 0x15D
+[08:27:00.985] |T| [close_file]: sceIoClose: Closing file fd: 0x15D
+[08:27:01.017] |I| [export__sceIoOpen]: Opening file: app0:/mask.mpk
+[08:27:01.017] |T| [open_file]: _sceIoOpen: Opening file app0:/mask.mpk (ux0:/app/PCSG01183/mask.mpk), fd: 0x15E
+[08:27:01.052] |T| [close_file]: sceIoClose: Closing file fd: 0x15E
+[08:27:01.083] |I| [export__sceIoOpen]: Opening file: app0:/mask.mpk
+[08:27:01.083] |T| [open_file]: _sceIoOpen: Opening file app0:/mask.mpk (ux0:/app/PCSG01183/mask.mpk), fd: 0x15F
+[08:27:01.120] |T| [close_file]: sceIoClose: Closing file fd: 0x15F
+[08:27:01.150] |I| [export__sceIoOpen]: Opening file: app0:/mask.mpk
+[08:27:01.150] |T| [open_file]: _sceIoOpen: Opening file app0:/mask.mpk (ux0:/app/PCSG01183/mask.mpk), fd: 0x160
+[08:27:01.185] |T| [close_file]: sceIoClose: Closing file fd: 0x160
+[08:27:01.217] |I| [export__sceIoOpen]: Opening file: app0:/mask.mpk
+[08:27:01.217] |T| [open_file]: _sceIoOpen: Opening file app0:/mask.mpk (ux0:/app/PCSG01183/mask.mpk), fd: 0x161
+[08:27:01.251] |T| [close_file]: sceIoClose: Closing file fd: 0x161
+[08:27:01.283] |I| [export__sceIoOpen]: Opening file: app0:/mask.mpk
+[08:27:01.284] |T| [open_file]: _sceIoOpen: Opening file app0:/mask.mpk (ux0:/app/PCSG01183/mask.mpk), fd: 0x162
+[08:27:01.319] |T| [close_file]: sceIoClose: Closing file fd: 0x162
+[08:27:01.350] |I| [export__sceIoOpen]: Opening file: app0:/mask.mpk
+[08:27:01.351] |T| [open_file]: _sceIoOpen: Opening file app0:/mask.mpk (ux0:/app/PCSG01183/mask.mpk), fd: 0x163
+[08:27:01.385] |T| [close_file]: sceIoClose: Closing file fd: 0x163
+[08:27:01.416] |I| [export__sceIoOpen]: Opening file: app0:/mask.mpk
+[08:27:01.416] |T| [open_file]: _sceIoOpen: Opening file app0:/mask.mpk (ux0:/app/PCSG01183/mask.mpk), fd: 0x164
+[08:27:01.452] |T| [close_file]: sceIoClose: Closing file fd: 0x164
+[08:27:01.484] |I| [export__sceIoOpen]: Opening file: app0:/mask.mpk
+[08:27:01.484] |T| [open_file]: _sceIoOpen: Opening file app0:/mask.mpk (ux0:/app/PCSG01183/mask.mpk), fd: 0x165
+[08:27:01.518] |T| [close_file]: sceIoClose: Closing file fd: 0x165
+[08:27:01.550] |I| [export__sceIoOpen]: Opening file: app0:/mask.mpk
+[08:27:01.550] |T| [open_file]: _sceIoOpen: Opening file app0:/mask.mpk (ux0:/app/PCSG01183/mask.mpk), fd: 0x166
+[08:27:01.585] |T| [close_file]: sceIoClose: Closing file fd: 0x166
+[08:27:01.616] |I| [export__sceIoOpen]: Opening file: app0:/mask.mpk
+[08:27:01.617] |T| [open_file]: _sceIoOpen: Opening file app0:/mask.mpk (ux0:/app/PCSG01183/mask.mpk), fd: 0x167
+[08:27:01.652] |T| [close_file]: sceIoClose: Closing file fd: 0x167
+[08:27:01.683] |I| [export__sceIoOpen]: Opening file: app0:/mask.mpk
+[08:27:01.683] |T| [open_file]: _sceIoOpen: Opening file app0:/mask.mpk (ux0:/app/PCSG01183/mask.mpk), fd: 0x168
+[08:27:01.719] |T| [close_file]: sceIoClose: Closing file fd: 0x168
+[08:27:01.749] |I| [export__sceIoOpen]: Opening file: app0:/mask.mpk
+[08:27:01.750] |T| [open_file]: _sceIoOpen: Opening file app0:/mask.mpk (ux0:/app/PCSG01183/mask.mpk), fd: 0x169
+[08:27:01.785] |T| [close_file]: sceIoClose: Closing file fd: 0x169
+[08:27:01.816] |I| [export__sceIoOpen]: Opening file: app0:/mask.mpk
+[08:27:01.816] |T| [open_file]: _sceIoOpen: Opening file app0:/mask.mpk (ux0:/app/PCSG01183/mask.mpk), fd: 0x16A
+[08:27:01.850] |T| [close_file]: sceIoClose: Closing file fd: 0x16A
+[08:27:01.883] |I| [export__sceIoOpen]: Opening file: app0:/mask.mpk
+[08:27:01.884] |T| [open_file]: _sceIoOpen: Opening file app0:/mask.mpk (ux0:/app/PCSG01183/mask.mpk), fd: 0x16B
+[08:27:01.917] |T| [close_file]: sceIoClose: Closing file fd: 0x16B
+[08:27:01.950] |I| [export__sceIoOpen]: Opening file: app0:/mask.mpk
+[08:27:01.950] |T| [open_file]: _sceIoOpen: Opening file app0:/mask.mpk (ux0:/app/PCSG01183/mask.mpk), fd: 0x16C
+[08:27:01.985] |T| [close_file]: sceIoClose: Closing file fd: 0x16C
+[08:27:02.017] |I| [export__sceIoOpen]: Opening file: app0:/mask.mpk
+[08:27:02.017] |T| [open_file]: _sceIoOpen: Opening file app0:/mask.mpk (ux0:/app/PCSG01183/mask.mpk), fd: 0x16D
+[08:27:02.050] |T| [close_file]: sceIoClose: Closing file fd: 0x16D
+[08:27:02.083] |I| [export__sceIoOpen]: Opening file: app0:/mask.mpk
+[08:27:02.083] |T| [open_file]: _sceIoOpen: Opening file app0:/mask.mpk (ux0:/app/PCSG01183/mask.mpk), fd: 0x16E
+[08:27:02.116] |T| [close_file]: sceIoClose: Closing file fd: 0x16E
+[08:27:02.150] |I| [export__sceIoOpen]: Opening file: app0:/mask.mpk
+[08:27:02.151] |T| [open_file]: _sceIoOpen: Opening file app0:/mask.mpk (ux0:/app/PCSG01183/mask.mpk), fd: 0x16F
+[08:27:02.183] |T| [close_file]: sceIoClose: Closing file fd: 0x16F
+[08:27:03.233] |I| [export__sceIoOpen]: Opening file: app0:/bg.mpk
+[08:27:03.234] |T| [open_file]: _sceIoOpen: Opening file app0:/bg.mpk (ux0:/app/PCSG01183/bg.mpk), fd: 0x170
+[08:27:03.267] |T| [close_file]: sceIoClose: Closing file fd: 0x170
+[08:27:03.583] |I| [export__sceIoOpen]: Opening file: app0:/system.mpk
+[08:27:03.583] |T| [open_file]: _sceIoOpen: Opening file app0:/system.mpk (ux0:/app/PCSG01183/system.mpk), fd: 0x171
+[08:27:03.623] |T| [close_file]: sceIoClose: Closing file fd: 0x171
+[08:27:03.650] |I| [export__sceIoOpen]: Opening file: app0:/system.mpk
+[08:27:03.650] |T| [open_file]: _sceIoOpen: Opening file app0:/system.mpk (ux0:/app/PCSG01183/system.mpk), fd: 0x172
+[08:27:03.690] |T| [close_file]: sceIoClose: Closing file fd: 0x172
+[08:27:03.716] |I| [export__sceIoOpen]: Opening file: app0:/system.mpk
+[08:27:03.717] |T| [open_file]: _sceIoOpen: Opening file app0:/system.mpk (ux0:/app/PCSG01183/system.mpk), fd: 0x173
+[08:27:03.754] |T| [close_file]: sceIoClose: Closing file fd: 0x173
+[08:27:03.782] |I| [export__sceIoOpen]: Opening file: app0:/system.mpk
+[08:27:03.783] |T| [open_file]: _sceIoOpen: Opening file app0:/system.mpk (ux0:/app/PCSG01183/system.mpk), fd: 0x174
+[08:27:03.819] |T| [close_file]: sceIoClose: Closing file fd: 0x174
+[08:27:03.849] |I| [export__sceIoOpen]: Opening file: app0:/system.mpk
+[08:27:03.849] |T| [open_file]: _sceIoOpen: Opening file app0:/system.mpk (ux0:/app/PCSG01183/system.mpk), fd: 0x175
+[08:27:03.885] |T| [close_file]: sceIoClose: Closing file fd: 0x175
+[08:27:04.316] |I| [export__sceIoOpen]: Opening file: app0:/bg.mpk
+[08:27:04.316] |T| [open_file]: _sceIoOpen: Opening file app0:/bg.mpk (ux0:/app/PCSG01183/bg.mpk), fd: 0x176
+[08:27:04.350] |T| [close_file]: sceIoClose: Closing file fd: 0x176
+[08:27:05.668] |I| [export__sceIoOpen]: Opening file: app0:/bgm.mpk
+[08:27:05.668] |T| [open_file]: _sceIoOpen: Opening file app0:/bgm.mpk (ux0:/app/PCSG01183/bgm.mpk), fd: 0x177
+[08:27:05.784] |I| [export__sceIoOpen]: Opening file: app0:/sysse.mpk
+[08:27:05.784] |T| [open_file]: _sceIoOpen: Opening file app0:/sysse.mpk (ux0:/app/PCSG01183/sysse.mpk), fd: 0x178
+[08:27:08.020] |I| [renderer::vulkan::PipelineCache::save_pipeline_cache]: Saving pipeline cache...
+[08:27:08.020] |I| [renderer::vulkan::PipelineCache::save_pipeline_cache]: Pipeline cache saved
+[08:27:10.345] |T| [write_file]: *** TTY: ngs end of data.
+[08:27:11.351] |T| [close_file]: sceIoClose: Closing file fd: 0x178
+[08:27:11.351] |I| [export__sceIoOpen]: Opening file: app0:/sysse.mpk
+[08:27:11.351] |T| [open_file]: _sceIoOpen: Opening file app0:/sysse.mpk (ux0:/app/PCSG01183/sysse.mpk), fd: 0x179
+[08:27:13.149] |I| [export__sceIoOpen]: Opening file: app0:/script.mpk
+[08:27:13.149] |T| [open_file]: _sceIoOpen: Opening file app0:/script.mpk (ux0:/app/PCSG01183/script.mpk), fd: 0x17A
+[08:27:13.185] |T| [close_file]: sceIoClose: Closing file fd: 0x17A
+[08:27:13.217] |I| [export__sceIoOpen]: Opening file: app0:/script.mpk
+[08:27:13.217] |T| [open_file]: _sceIoOpen: Opening file app0:/script.mpk (ux0:/app/PCSG01183/script.mpk), fd: 0x17B
+[08:27:13.250] |T| [close_file]: sceIoClose: Closing file fd: 0x17B
+[08:27:13.467] |I| [export__sceIoOpen]: Opening file: app0:/script.mpk
+[08:27:13.468] |T| [open_file]: _sceIoOpen: Opening file app0:/script.mpk (ux0:/app/PCSG01183/script.mpk), fd: 0x17C
+[08:27:13.500] |T| [close_file]: sceIoClose: Closing file fd: 0x17C
+[08:27:13.533] |I| [export__sceIoOpen]: Opening file: app0:/script.mpk
+[08:27:13.533] |T| [open_file]: _sceIoOpen: Opening file app0:/script.mpk (ux0:/app/PCSG01183/script.mpk), fd: 0x17D
+[08:27:13.568] |T| [close_file]: sceIoClose: Closing file fd: 0x17D
+[08:27:13.803] |T| [write_file]: *** TTY: ngs end of data.
+[08:27:15.538] |I| [export__sceIoOpen]: Opening file: app0:/voice.mpk
+[08:27:15.538] |T| [open_file]: _sceIoOpen: Opening file app0:/voice.mpk (ux0:/app/PCSG01183/voice.mpk), fd: 0x17E
+[08:27:17.203] |T| [write_file]: *** TTY: ngs end of data.
+[08:27:19.632] |T| [close_file]: sceIoClose: Closing file fd: 0x177
+[08:27:19.632] |I| [export__sceIoOpen]: Opening file: app0:/bgm.mpk
+[08:27:19.633] |T| [open_file]: _sceIoOpen: Opening file app0:/bgm.mpk (ux0:/app/PCSG01183/bgm.mpk), fd: 0x17F
+[08:27:21.449] |T| [close_file]: sceIoClose: Closing file fd: 0x17E
+[08:27:21.449] |I| [export__sceIoOpen]: Opening file: app0:/voice.mpk
+[08:27:21.449] |T| [open_file]: _sceIoOpen: Opening file app0:/voice.mpk (ux0:/app/PCSG01183/voice.mpk), fd: 0x180
+[08:27:25.067] |T| [write_file]: *** TTY: ngs end of data.
+[08:27:25.632] |T| [close_file]: sceIoClose: Closing file fd: 0x180
+[08:27:25.632] |I| [export__sceIoOpen]: Opening file: app0:/voice.mpk
+[08:27:25.633] |T| [open_file]: _sceIoOpen: Opening file app0:/voice.mpk (ux0:/app/PCSG01183/voice.mpk), fd: 0x181
+[08:27:27.997] |T| [write_file]: *** TTY: ngs end of data.
+[08:27:28.683] |T| [close_file]: sceIoClose: Closing file fd: 0x181
+[08:27:28.683] |I| [export__sceIoOpen]: Opening file: app0:/voice.mpk
+[08:27:28.684] |T| [open_file]: _sceIoOpen: Opening file app0:/voice.mpk (ux0:/app/PCSG01183/voice.mpk), fd: 0x182
+[08:27:33.426] |T| [write_file]: *** TTY: ngs end of data.
+[08:27:33.532] |T| [close_file]: sceIoClose: Closing file fd: 0x182
+[08:27:33.533] |I| [export__sceIoOpen]: Opening file: app0:/voice.mpk
+[08:27:33.533] |T| [open_file]: _sceIoOpen: Opening file app0:/voice.mpk (ux0:/app/PCSG01183/voice.mpk), fd: 0x183
+[08:27:36.032] |T| [close_file]: sceIoClose: Closing file fd: 0x183
+[08:27:36.032] |I| [export__sceIoOpen]: Opening file: app0:/voice.mpk
+[08:27:36.032] |T| [open_file]: _sceIoOpen: Opening file app0:/voice.mpk (ux0:/app/PCSG01183/voice.mpk), fd: 0x184
+[08:27:37.532] |T| [close_file]: sceIoClose: Closing file fd: 0x184
+[08:27:37.532] |I| [export__sceIoOpen]: Opening file: app0:/voice.mpk
+[08:27:37.532] |T| [open_file]: _sceIoOpen: Opening file app0:/voice.mpk (ux0:/app/PCSG01183/voice.mpk), fd: 0x185
+[08:27:38.382] |T| [close_file]: sceIoClose: Closing file fd: 0x185
+[08:27:38.382] |I| [export__sceIoOpen]: Opening file: app0:/voice.mpk
+[08:27:38.383] |T| [open_file]: _sceIoOpen: Opening file app0:/voice.mpk (ux0:/app/PCSG01183/voice.mpk), fd: 0x186
+[08:27:39.415] |T| [close_file]: sceIoClose: Closing file fd: 0x186
+[08:27:39.415] |I| [export__sceIoOpen]: Opening file: app0:/voice.mpk
+[08:27:39.415] |T| [open_file]: _sceIoOpen: Opening file app0:/voice.mpk (ux0:/app/PCSG01183/voice.mpk), fd: 0x187
+[08:27:40.416] |T| [close_file]: sceIoClose: Closing file fd: 0x187
+[08:27:40.416] |I| [export__sceIoOpen]: Opening file: app0:/voice.mpk
+[08:27:40.416] |T| [open_file]: _sceIoOpen: Opening file app0:/voice.mpk (ux0:/app/PCSG01183/voice.mpk), fd: 0x188
+[08:27:41.182] |T| [close_file]: sceIoClose: Closing file fd: 0x188
+[08:27:41.182] |I| [export__sceIoOpen]: Opening file: app0:/voice.mpk
+[08:27:41.182] |T| [open_file]: _sceIoOpen: Opening file app0:/voice.mpk (ux0:/app/PCSG01183/voice.mpk), fd: 0x189
+[08:27:42.832] |T| [close_file]: sceIoClose: Closing file fd: 0x189
+[08:27:42.832] |I| [export__sceIoOpen]: Opening file: app0:/voice.mpk
+[08:27:42.833] |T| [open_file]: _sceIoOpen: Opening file app0:/voice.mpk (ux0:/app/PCSG01183/voice.mpk), fd: 0x18A
+[08:27:44.231] |T| [close_file]: sceIoClose: Closing file fd: 0x18A
+[08:27:44.231] |I| [export__sceIoOpen]: Opening file: app0:/voice.mpk
+[08:27:44.231] |T| [open_file]: _sceIoOpen: Opening file app0:/voice.mpk (ux0:/app/PCSG01183/voice.mpk), fd: 0x18B
+[08:27:45.215] |T| [close_file]: sceIoClose: Closing file fd: 0x18B
+[08:27:45.216] |I| [export__sceIoOpen]: Opening file: app0:/voice.mpk
+[08:27:45.216] |T| [open_file]: _sceIoOpen: Opening file app0:/voice.mpk (ux0:/app/PCSG01183/voice.mpk), fd: 0x18C
+[08:27:46.582] |T| [close_file]: sceIoClose: Closing file fd: 0x18C
+[08:27:46.582] |I| [export__sceIoOpen]: Opening file: app0:/voice.mpk
+[08:27:46.582] |T| [open_file]: _sceIoOpen: Opening file app0:/voice.mpk (ux0:/app/PCSG01183/voice.mpk), fd: 0x18D
+[08:27:50.013] |T| [write_file]: *** TTY: ngs end of data.
+[08:27:50.815] |T| [close_file]: sceIoClose: Closing file fd: 0x18D
+[08:27:50.815] |I| [export__sceIoOpen]: Opening file: app0:/voice.mpk
+[08:27:50.816] |T| [open_file]: _sceIoOpen: Opening file app0:/voice.mpk (ux0:/app/PCSG01183/voice.mpk), fd: 0x18E
+[08:27:52.331] |T| [close_file]: sceIoClose: Closing file fd: 0x18E
+[08:27:52.332] |I| [export__sceIoOpen]: Opening file: app0:/voice.mpk
+[08:27:52.332] |T| [open_file]: _sceIoOpen: Opening file app0:/voice.mpk (ux0:/app/PCSG01183/voice.mpk), fd: 0x18F
+[08:27:53.748] |T| [close_file]: sceIoClose: Closing file fd: 0x18F
+[08:27:53.748] |I| [export__sceIoOpen]: Opening file: app0:/voice.mpk
+[08:27:53.748] |T| [open_file]: _sceIoOpen: Opening file app0:/voice.mpk (ux0:/app/PCSG01183/voice.mpk), fd: 0x190
+[08:27:55.181] |I| [export__sceIoOpen]: Opening file: app0:/bg.mpk
+[08:27:55.182] |T| [open_file]: _sceIoOpen: Opening file app0:/bg.mpk (ux0:/app/PCSG01183/bg.mpk), fd: 0x191
+[08:27:55.224] |T| [close_file]: sceIoClose: Closing file fd: 0x191
+[08:27:55.283] |E| [export_sceGxmSetUniformDataF::<lambda_1>::operator ()]: sceGxmSetUniformDataF returned SCE_GXM_ERROR_INVALID_POINTER (0x805B0004)
+[08:27:55.284] |I| [renderer::vulkan::PipelineCache::retrieve_shader]: Generating vulkan spv shader 312805620424b1a2ba9ee2af5135097d1fcb58a0f70d7f22bc7e59f9654f102f
+[08:27:55.284] |I| [renderer::load_shader_generic]: Generating vert.spv.txt shader 312805620424b1a2ba9ee2af5135097d1fcb58a0f70d7f22bc7e59f9654f102f
+[08:27:55.286] |D| [shader::create_parameters]: [BUFFER0  + 0] pa0 = (float4) position
+[08:27:55.286] |D| [shader::create_parameters]: [BUFFER0  + 4] pa4 = (float4) color
+[08:27:55.286] |D| [shader::create_parameters]: [BUFFER0  + 8] pa8 = (float4) texcoord0
+[08:27:55.286] |D| [shader::create_parameters]: [BUFFER0  + 12] pa12 = (float4) texcoord1
+[08:27:55.286] |T| [shader::usse::USSERecompiler::compile_code_node]: Compiling code_0, size = 6
+[08:27:55.286] |T| [shader::usse::USSETranslatorVisitor::phas]: 	fa44070000000000: PHAS
+[08:27:55.286] |T| [shader::usse::USSETranslatorVisitor::vmov]: 	3880252183080080: VMOV.f32 o4.xy pa4.xy 
+[08:27:55.286] |T| [shader::usse::USSETranslatorVisitor::vmov]: 	3880252183080080: VMOV.f32 o6.xy pa6.xy 
+[08:27:55.286] |T| [shader::usse::USSETranslatorVisitor::vmov]: 	3880252183080080: VMOV.f32 o8.xy pa8.xy 
+[08:27:55.286] |T| [shader::usse::USSETranslatorVisitor::vmov]: 	3880052183140180: VMOV.f32 o10.xy pa12.xy 
+[08:27:55.286] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	08a5118590040001: VMUL o0.xy pa0.xy c1.yy
+[08:27:55.286] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	0883118190560001: VMUL o2.xy 0 c1.yy
+[08:27:55.286] |T| [shader::usse::USSETranslatorVisitor::spec]: 	fb275000a0200000: SPEC category: 2, special: false
+[08:27:55.288] |I| [renderer::vulkan::PipelineCache::retrieve_shader]: Generating vulkan spv shader f53579189f7b17ae369d27adb0d5a0c4dcbf7020a99f33af9755d1f0893075f8
+[08:27:55.288] |I| [renderer::load_shader_generic]: Generating frag.spv.txt shader f53579189f7b17ae369d27adb0d5a0c4dcbf7020a99f33af9755d1f0893075f8
+[08:27:55.289] |D| [shader::create_parameters]: [DEFAULT  + 0] sa0 = (float4) balpha
+[08:27:55.289] |D| [shader::create_fragment_inputs]: Iterator: pa0 = (half4) v_Color0
+[08:27:55.289] |T| [shader::create_fragment_inputs]: pa2 = tex2D<float4>(texture0, TEXCOORD0.xy)
+[08:27:55.289] |T| [shader::create_fragment_inputs]: pa6 = tex2D<float4>(texture1, TEXCOORD1.xy)
+[08:27:55.289] |T| [shader::usse::USSERecompiler::compile_code_node]: Compiling code_0, size = 8
+[08:27:55.289] |T| [shader::usse::USSETranslatorVisitor::phas]: 	fa44070000000000: PHAS
+[08:27:55.289] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	08840082b0e49081: VADD pa6.x pa4.y sa2.x
+[08:27:55.289] |T| [shader::usse::USSETranslatorVisitor::vmad2]: 	0080210ef0c44000: VMAD2 pa6.-y pa8.-y sa0.-x -sa0.-y
+[08:27:55.289] |T| [shader::usse::USSETranslatorVisitor::vpck]: 	40800d7ea0818104: VPCKF16F32 pa4.xyzw (pa2.xyzx pa4.xyzw) [noscale]
+[08:27:55.289] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	08a40986b04450c2: VMIN pa2.xy pa6.xy sa4.xx
+[08:27:55.289] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	08a501849f046040: VMAX i0.xy pa2.xy c0.xx
+[08:27:55.289] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	1080140200800f3c: VF16MUL pa4.---w i0.---x i0.---y
+[08:27:55.289] |T| [shader::usse::USSETranslatorVisitor::v32nmad]: 	10a44786a0040002: VF16MUL pa0.xyzw pa0.xyzw pa4.xyzw
+[08:27:56.314] |T| [write_file]: *** TTY: ngs end of data.
+[08:27:56.381] |T| [close_file]: sceIoClose: Closing file fd: 0x17F
+[08:27:56.381] |I| [export__sceIoOpen]: Opening file: app0:/bgm.mpk
+[08:27:56.381] |T| [open_file]: _sceIoOpen: Opening file app0:/bgm.mpk (ux0:/app/PCSG01183/bgm.mpk), fd: 0x192
+[08:27:57.698] |T| [close_file]: sceIoClose: Closing file fd: 0x190
+[08:27:57.698] |I| [export__sceIoOpen]: Opening file: app0:/voice.mpk
+[08:27:57.698] |T| [open_file]: _sceIoOpen: Opening file app0:/voice.mpk (ux0:/app/PCSG01183/voice.mpk), fd: 0x193
+[08:27:58.723] |T| [write_file]: *** TTY: ngs end of data.
+[08:27:59.248] |T| [close_file]: sceIoClose: Closing file fd: 0x193
+[08:27:59.248] |I| [export__sceIoOpen]: Opening file: app0:/voice.mpk
+[08:27:59.249] |T| [open_file]: _sceIoOpen: Opening file app0:/voice.mpk (ux0:/app/PCSG01183/voice.mpk), fd: 0x194
+[08:28:00.243] |T| [write_file]: *** TTY: ngs end of data.
+[08:28:00.615] |I| [export__sceIoOpen]: Opening file: app0:/face.mpk
+[08:28:00.615] |T| [open_file]: _sceIoOpen: Opening file app0:/face.mpk (ux0:/app/PCSG01183/face.mpk), fd: 0x195
+[08:28:00.615] |I| [export__sceIoOpen]: Opening file: app0:/face.mpk
+[08:28:00.615] |T| [open_file]: _sceIoOpen: Opening file app0:/face.mpk (ux0:/app/PCSG01183/face.mpk), fd: 0x196
+[08:28:00.651] |T| [close_file]: sceIoClose: Closing file fd: 0x195
+[08:28:00.651] |T| [close_file]: sceIoClose: Closing file fd: 0x196
+[08:28:00.715] |I| [renderer::vulkan::PipelineCache::retrieve_shader]: Generating vulkan spv shader d4a113338b7ce2c14ff490c381d58fc35cb6ed22a29fce925ba04cbcdff9b96f
+[08:28:00.715] |I| [renderer::load_shader_generic]: Generating vert.spv.txt shader d4a113338b7ce2c14ff490c381d58fc35cb6ed22a29fce925ba04cbcdff9b96f
+[08:28:00.716] |D| [shader::create_parameters]: [BUFFER0  + 0] pa0 = (float4) position
+[08:28:00.716] |D| [shader::create_parameters]: [BUFFER0  + 4] pa4 = (float4) texcoord0
+[08:28:00.716] |D| [shader::create_parameters]: [DEFAULT  + 16] sa16 = (float4) color
+[08:28:00.716] |D| [shader::create_parameters]: [DEFAULT  + 0] sa0 = (float4) uTransMat[4]
+[08:28:00.716] |T| [shader::usse::USSERecompiler::compile_code_node]: Compiling code_0, size = 10
+[08:28:00.716] |T| [shader::usse::USSETranslatorVisitor::phas]: 	fa44070000000000: PHAS
+[08:28:00.716] |T| [shader::usse::USSETranslatorVisitor::vmov]: 	38801521c3080200: VMOV.f32 o4.xy sa16.xy 
+[08:28:00.716] |T| [shader::usse::USSETranslatorVisitor::vmov]: 	38801521c3080200: VMOV.f32 o6.xy sa18.xy 
+[08:28:00.716] |T| [shader::usse::USSETranslatorVisitor::vmov]: 	38800d2183100080: VMOV.f32 o8.xy pa4.xy 
+[08:28:00.716] |T| [shader::usse::USSETranslatorVisitor::vpck]: 	40c00d9caf818002: VPCKF32F32 i0.xyz (pa0.xyz pa2.xyzw) [noscale]
+[08:28:00.716] |T| [shader::usse::USSETranslatorVisitor::vpck]: 	40c00dbcffb9860e: VPCKF32F32 i1.xyzw (sa12.xyzw sa14.xyzw) [noscale]
+[08:28:00.716] |T| [shader::usse::USSETranslatorVisitor::vmad]: 	18b18f80cf491104: VMAD i1.xyzw i0.zzzz sa8.xyzw i1.xyzw
+[08:28:00.716] |T| [shader::usse::USSETranslatorVisitor::vmad]: 	18b18f80cf451102: VMAD i1.xyzw i0.yyyy sa4.xyzw i1.xyzw
+[08:28:00.716] |T| [shader::usse::USSETranslatorVisitor::vmad]: 	18b18181c0011100: VMAD o0.xy i0.xx sa0.xy i1.xy
+[08:28:00.716] |T| [shader::usse::USSETranslatorVisitor::vmad]: 	18b18181c042d101: VMAD o2.xy i0.xx sa2.xy i1.zw
+[08:28:00.716] |T| [shader::usse::USSETranslatorVisitor::spec]: 	fb275000a0200000: SPEC category: 2, special: false
+[08:28:00.981] |T| [close_file]: sceIoClose: Closing file fd: 0x194
+[08:28:00.981] |I| [export__sceIoOpen]: Opening file: app0:/voice.mpk
+[08:28:00.981] |T| [open_file]: _sceIoOpen: Opening file app0:/voice.mpk (ux0:/app/PCSG01183/voice.mpk), fd: 0x197
+[08:28:03.164] |I| [export__sceIoOpen]: Opening file: app0:/face.mpk
+[08:28:03.164] |T| [open_file]: _sceIoOpen: Opening file app0:/face.mpk (ux0:/app/PCSG01183/face.mpk), fd: 0x198
+[08:28:03.164] |I| [export__sceIoOpen]: Opening file: app0:/face.mpk
+[08:28:03.164] |T| [open_file]: _sceIoOpen: Opening file app0:/face.mpk (ux0:/app/PCSG01183/face.mpk), fd: 0x199
+[08:28:03.202] |T| [close_file]: sceIoClose: Closing file fd: 0x198
+[08:28:03.202] |T| [close_file]: sceIoClose: Closing file fd: 0x199
+[08:28:03.531] |T| [close_file]: sceIoClose: Closing file fd: 0x197
+[08:28:03.531] |I| [export__sceIoOpen]: Opening file: app0:/voice.mpk
+[08:28:03.531] |T| [open_file]: _sceIoOpen: Opening file app0:/voice.mpk (ux0:/app/PCSG01183/voice.mpk), fd: 0x19A
+[08:28:04.815] |T| [close_file]: sceIoClose: Closing file fd: 0x19A
+[08:28:04.815] |I| [export__sceIoOpen]: Opening file: app0:/voice.mpk
+[08:28:04.815] |T| [open_file]: _sceIoOpen: Opening file app0:/voice.mpk (ux0:/app/PCSG01183/voice.mpk), fd: 0x19B
+[08:28:05.677] |T| [write_file]: *** TTY: ngs end of data.
+[08:28:06.065] |I| [export__sceIoOpen]: Opening file: app0:/face.mpk
+[08:28:06.065] |T| [open_file]: _sceIoOpen: Opening file app0:/face.mpk (ux0:/app/PCSG01183/face.mpk), fd: 0x19C
+[08:28:06.065] |I| [export__sceIoOpen]: Opening file: app0:/face.mpk
+[08:28:06.065] |T| [open_file]: _sceIoOpen: Opening file app0:/face.mpk (ux0:/app/PCSG01183/face.mpk), fd: 0x19D
+[08:28:06.098] |T| [close_file]: sceIoClose: Closing file fd: 0x19C
+[08:28:06.098] |T| [close_file]: sceIoClose: Closing file fd: 0x19D
+[08:28:06.431] |T| [close_file]: sceIoClose: Closing file fd: 0x19B
+[08:28:06.431] |I| [export__sceIoOpen]: Opening file: app0:/voice.mpk
+[08:28:06.431] |T| [open_file]: _sceIoOpen: Opening file app0:/voice.mpk (ux0:/app/PCSG01183/voice.mpk), fd: 0x19E
+[08:28:08.328] |I| [MainWindow::on_game_closed]: Game closed: メモリーズオフ -Innocent Fille-
+[08:28:08.328] |D| [app::AppSessionController::set_phase]: App session phase: Running -> Stopping
+[08:28:08.338] |I| [renderer::vulkan::PipelineCache::save_pipeline_cache]: Saving pipeline cache...
+[08:28:08.338] |I| [renderer::vulkan::PipelineCache::save_pipeline_cache]: Pipeline cache saved
+[08:28:08.341] |T| [close_file]: np_deinit: Closing file fd: 0x4
+[08:28:08.342] |I| [renderer::vulkan::PipelineCache::set_async_compilation]: Asynchronous pipeline compilation is now disabled
+[08:28:08.602] |I| [export_library_init_taihen]: taiHEN: HLE module initialized
+[08:28:08.610] |D| [app::AppSessionController::set_phase]: App session phase: Stopping -> Idle
