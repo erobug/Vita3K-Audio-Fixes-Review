@@ -61,6 +61,15 @@ PCM 时长 = 消费字节数 ÷ (32000 Hz × 2 ch × 2 B) = 字节数 ÷ 128000
 3. **语料全部是「解码器速率 ≥ 声明速率」**，没有反向样本；直通在反向情况下的行为未被覆盖。
 4. **未声明 guest 通过 `DecoderQuery::SAMPLE_RATE` 获得实际速率** —— 该调用从未被记录。
 
+### 上游回复
+
+本轮按用户指示向 CodeRabbit 的未解决 Major 线程发了回复（**仅评论，未关闭线程、未修改代码**）：
+
+- 线程 `PRRT_kwDOBxl-xM7C09UM`（`vita3k/codec/src/aac.cpp`）
+- 评论：https://github.com/Vita3K/Vita3K/pull/4577#discussion_r4896069175
+- 内容：六轮实机证据、三段对白约 1.000× 实时、方向性实验（旧判断卡死 / 新判断 1.92×）、
+  明确列出「不声称」的四条，以及 drain candidate 不进入本 PR 的决定
+
 ### 本轮未做的事
 
 不修改生产代码；不改变 AAC pass-through 行为；不把 drain candidate 加入 PR #4577；
