@@ -105,3 +105,74 @@ grep "playback rate scaling" vita3k.log
 把 `vita3k.log` 放进 `Vita3K_AB\DIAG_NGS_RATE\` 目录，或直接告诉我标题和听感即可。
 我会按上面的判定表提取 `NGS sys:` / `NGS player:` / `playback rate scaling` 三类行，
 并与该标题的 AAC 流配置对齐。
+
+---
+
+## 八、第一次运行结果：PCSG01124（参照组）
+
+构建 `4616-2e6143af`，日志 `logs/diag-ngs-PCSG01124.log`。
+用户操作说明：本次切换语音较快。
+
+### 8.1 NGS 时钟
+
+```
+NGS sys: sample_rate=48000 max_racks=5 max_voices=69 granularity=512.
+```
+
+**NGS 混音时钟 = 48000 Hz**，与输出端口一致。
+
+### 8.2 声明速率没有差异
+
+```
+NGS player: declared_freq=48000 scalar=1 channels=2 type=0 sys_rate=48000 resample=0.
+NGS player: declared_freq=48000 scalar=1 channels=2 type=0 sys_rate=48000 resample=0.
+```
+
+guest 向 NGS 声明的是 **48000 Hz**，与 `sys_rate` 相同，`resample=0` —— **没有触发速率转换**。
+`playback rate scaling` 出现 **0** 次，AT9 路径也没有重采样。
+
+### 8.3 但这个标题几乎不用 NGS
+
+| 调用 | 次数 |
+|:--|--:|
+| `sceNgsVoiceInit` | **1** |
+| `set_default_preset` | 1 |
+| `PlayerModule::on_param_change` | **2** |
+| `sceNgsRackInit` / `sceNgsVoicePlay` | 0 |
+
+同期有 **16 条 AAC 流、891 次解码**。也就是说 PCSG01124 的对白走的是 AAC 解码路径，
+**NGS 初始化了但几乎不参与播放**。因此：
+
+- 本轮证实了「该标题的 NGS 侧没有速率转换」；
+- 但**没有**回答「NGS 会不会以声明速率消费 PCM」这个原问题，因为这个标题根本没有这种消费。
+
+**缺口仍然敞着，需要 PCSG01183（纯 NGS、无 AAC 解码器）来回答。**
+
+### 8.4 AAC 侧仍然正常
+
+- 16 条流全部 `声明 24000 Hz / 1 ch → 解码器 48000 Hz / 2 ch, 2048 样本/帧`
+- 891 条 `receive` **全部 `delay=0`、`drainable=0`**，`produced=frames=2048` → 直通
+- 无 `resample failed`、无 `without a usable resampler`
+- 16 段会话，帧率 25.1–39.9，中位 28.0
+
+### 8.5 关于帧率偏高
+
+本轮中位 28.0 帧/秒，比期望的 23.44 高约 19%，比第三轮同标题的 24.4–24.6 也偏高。
+原因是本次切换语音较快，片段短，而解码会**提前于播放**：
+
+| 片段时长 | 帧率 |
+|--:|--:|
+| 0.5–1.0 s | 31–40 |
+| 1.2–1.9 s | 27–30 |
+| 3.0–4.5 s | 25–26 |
+
+片段越短，固定开销与解码提前占比越大。**离半速值 11.7 仍有很大距离**，结论不变：
+不是半速、没有卡死。但短片段不适合用来精确测帧率，长片段更可靠。
+
+### 8.6 探针的一个盲点
+
+`NGS player:` 只在 `playback_frequency` / `playback_scalar` **发生变化**时打印。
+如果某个标题对多个 voice 复用同一组参数，就只会打印很少几行。
+本轮只有 2 行正是这个原因。
+
+若 PCSG01183 也只打出很少几行，需要再加一个「voice 启动时打印一次」的探针。
