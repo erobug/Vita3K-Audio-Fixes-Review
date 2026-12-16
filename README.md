@@ -538,6 +538,21 @@ R19 日志 `_log_c2.txt` 是 181,628 行。A+C 那一行同样没有留存日志
 
 ---
 
+## BGM 循环修复（独立于两个 PR）
+
+另有一项**与 PR A / PR C 无关**的资源侧修复：部分 Vita 游戏 BGM 的 `smpl.loop_end` 距数据
+末尾不足一个 ATRAC9 superframe（1024 samples），导致 BGM 只播一遍。修复只改资源文件
+`Bgm.dat` 的 `loop_end` 字段，不涉及模拟器代码。
+
+- **索引与结论：** [`docs/bgm-loop-fix/README.md`](docs/bgm-loop-fix/README.md)
+- **权威文档：** [`PCSG00921_LOOP_ROOT_CAUSE_FINAL.md`](docs/bgm-loop-fix/PCSG00921_LOOP_ROOT_CAUSE_FINAL.md)（根因）、[`CORRECTION_STUTTER_WAS_PROBE.md`](docs/bgm-loop-fix/CORRECTION_STUTTER_WAS_PROBE.md)（旧卡顿结论撤回）
+- **脚本：** [`tools/bgm-loop-fix/`](tools/bgm-loop-fix/)（参数化，默认只读）
+- **口径：** 资源侧修复有效且已验证；模拟器侧审计未发现缺陷；定论待硬件证据
+
+PR 审阅不需要看这部分，除非关心音频资源循环语义。
+
+---
+
 ## 目录结构
 
 ```
@@ -546,7 +561,13 @@ R19 日志 `_log_c2.txt` 是 181,628 行。A+C 那一行同样没有留存日志
 ├── docs/
 │   ├── CHANGELOG.md               每轮修订记录
 │   ├── current-task.md            本次任务完整说明（技术细节、逐项修复、证据）
+│   ├── bgm-loop-fix/              BGM 循环修复资料（7 份文档 + 索引 README）
 │   └── build-logs/                全量构建摘要（R17 … R38，含日志指纹与复算命令）
+├── tools/                         辅助脚本
+│   ├── bgm-loop-fix/              BGM 循环修复脚本（参数化，含 README）
+│   ├── hardware-ab/               实机 A/B 日志分析
+│   ├── cr_timeline.py             CodeRabbit 时间线整理
+│   └── verify_c_series.sh         C 系列补丁校验
 ├── patches/
 │   ├── fix-a-aac.patch            PR A 合并补丁（82,723 B）
 │   ├── fix-ngs-state-dsp.patch    PR C 合并补丁（257,652 B）

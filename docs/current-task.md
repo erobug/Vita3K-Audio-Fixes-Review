@@ -1193,11 +1193,11 @@ target 总数和退出码。
 |---|---|
 | `vita3k/main.cpp` 的 Haptic fallback | 仅服务特殊工程启动路径，用户端双击无需 |
 | `.gitignore` 的 `/patch/` | 本地工具改动 |
-| `docs/ngs-audio-fixes-v6/` | 描述整个 fork 补丁栈；且「BGM 循环非模拟器缺陷」的结论因其他证据和实机经验已不再成立 |
+| `docs/ngs-audio-fixes-v6/` | 描述整个 fork 补丁栈；其「BGM 循环非模拟器缺陷」的旧断言已被后续的归责口径取代（见 `docs/bgm-loop-fix/`） |
 | **PR B**（`pcm.cpp`）| 独立。**A2 经论证不需要它** |
 | **PR D**（`audio pacing`）| 独立 |
 
-**BGM 循环失效**（`smpl.loop_end` 余量不足 1024 samples）**与本次 PR 无关** —— 修复在资源侧（修改 `Bgm.dat`），不涉及模拟器代码。已验证 44 首（PCSG00921）+ 33 首（PCSG01157）。
+**BGM 循环失效**（`smpl.loop_end` 余量不足 1024 samples）**与本次 PR 无关** —— 修复在资源侧（修改 `Bgm.dat`），不涉及模拟器代码。已验证 44 首（PCSG00921）+ 33 首（PCSG01157）。资料与参数化脚本见 `docs/bgm-loop-fix/` 与 `tools/bgm-loop-fix/`；归责口径为「资源侧修复有效且已验证；模拟器侧审计未发现缺陷；定论待硬件证据」。
 ### R39 第四轮：把 AAC 那条 Major 从「断言」变成「测量」
 
 用户指令「可以先补充测试证据」。此前那条 Major 悬着的原因很具体：**双方都没有数字**——
