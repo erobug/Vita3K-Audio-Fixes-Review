@@ -21,7 +21,11 @@ margin <  1024   -> 播一遍后停止
 （此时等价于 `cap - 1024`，`cap = (data_size // block_align) * 1024`），修改后
 `margin` 恰为 1024。只改 `loop_end` 一个 4 字节字段，文件大小与其它字段不变。
 
-**归责口径：资源侧修复有效且已验证；模拟器侧审计未发现缺陷；定论待硬件证据。**
+**归责口径（2026-12-16 已按 EXP4648 更正）：** 资源侧 `loop_end` 修复是有效的规避手段；
+**真正的模拟器侧根因是 `SceAudiodecInfo::bit_rate` 单位错误（bps 当 kbps，#4648）** ——
+一行 `/ 1000` 修复后，**原始未修改的 `Bgm.dat` 即可正常循环**。
+详见 [`EXP4648_AT9_BITRATE_FIX.md`](EXP4648_AT9_BITRATE_FIX.md)。
+硬件行为仍未知（未做硬件实测）。
 
 ---
 
@@ -36,6 +40,7 @@ margin <  1024   -> 播一遍后停止
 | 每 block 1024 samples | 5 个游戏 369 首 + PCSG00921 44 首 + PCSG01157 33 首逐曲核对 |
 | 模拟器侧账目正确 | PCSG00921 ATRAC9 路径审计：`es_size_used = sf_left_before` |
 | 修复有效 | exp_h / exp_j2（2.67 轮循环，24,588 次解码）；PCSG00921 实机循环正常且无卡顿 |
+| **模拟器侧根因（#4648）** | `bit_rate` 单位错误；一行 `/ 1000` 修复后**原始** `Bgm.dat` 循环正常（EXP4648）|
 
 ### 高度可能
 
@@ -62,6 +67,7 @@ margin <  1024   -> 播一遍后停止
 |---|---|
 | [`PCSG00921_LOOP_ROOT_CAUSE_FINAL.md`](PCSG00921_LOOP_ROOT_CAUSE_FINAL.md) | **权威根因文档**：7 组实验、1024 边界、模拟器账目、修复公式、归责表 |
 | [`CORRECTION_STUTTER_WAS_PROBE.md`](CORRECTION_STUTTER_WAS_PROBE.md) | **权威更正**：M39–M41 的卡顿是诊断探针的 VirtualProtect 页错误，不是修复的副作用；全部作废结论列表 |
+| [`EXP4648_AT9_BITRATE_FIX.md`](EXP4648_AT9_BITRATE_FIX.md) | **模拟器侧根因与最终修复**：`bit_rate` 单位错误（#4648）、EXP4648 实验、`v6-baseline` 落地 |
 | [`BGM_EXPERIMENTS_MANIFEST.md`](BGM_EXPERIMENTS_MANIFEST.md) | PCSG00921 实验文件清单、曲目 #3 参数、exp_j / exp_j2 结果、恢复方法 |
 | [`BGM_LOOPFIX_README.md`](BGM_LOOPFIX_README.md) | PCSG00921 交付说明：机制、安装、预期、技术附录、工具入口 |
 | [`PCSG01157_LOOPFIX_README.md`](PCSG01157_LOOPFIX_README.md) | PCSG01157：同源缺陷（同 `+255`），33 首修复、差异 58 字节、生成脚本 |

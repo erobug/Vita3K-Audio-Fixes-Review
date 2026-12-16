@@ -540,14 +540,18 @@ R19 日志 `_log_c2.txt` 是 181,628 行。A+C 那一行同样没有留存日志
 
 ## BGM 循环修复（独立于两个 PR）
 
-另有一项**与 PR A / PR C 无关**的资源侧修复：部分 Vita 游戏 BGM 的 `smpl.loop_end` 距数据
-末尾不足一个 ATRAC9 superframe（1024 samples），导致 BGM 只播一遍。修复只改资源文件
-`Bgm.dat` 的 `loop_end` 字段，不涉及模拟器代码。
+部分 Vita 游戏 BGM 的 `smpl.loop_end` 距数据末尾不足一个 ATRAC9 superframe（1024 samples），
+导致 BGM 只播一遍。**根因在模拟器侧**：`SceAudiodecInfo::bit_rate` 把 bps 当成了 kbps
+（#4648）—— 行级修复是 `info.bit_rate = decoder->get(DecoderQuery::BIT_RATE) / 1000;`，
+修好后**原始未修改的 `Bgm.dat` 即可正常循环**。资源侧改 `Bgm.dat` 的 `loop_end` 是有效的
+规避手段。
 
+- **模拟器侧根因与最终修复（权威）：** [`docs/bgm-loop-fix/EXP4648_AT9_BITRATE_FIX.md`](docs/bgm-loop-fix/EXP4648_AT9_BITRATE_FIX.md)
 - **索引与结论：** [`docs/bgm-loop-fix/README.md`](docs/bgm-loop-fix/README.md)
-- **权威文档：** [`PCSG00921_LOOP_ROOT_CAUSE_FINAL.md`](docs/bgm-loop-fix/PCSG00921_LOOP_ROOT_CAUSE_FINAL.md)（根因）、[`CORRECTION_STUTTER_WAS_PROBE.md`](docs/bgm-loop-fix/CORRECTION_STUTTER_WAS_PROBE.md)（旧卡顿结论撤回）
+- **资源侧文档：** [`PCSG00921_LOOP_ROOT_CAUSE_FINAL.md`](docs/bgm-loop-fix/PCSG00921_LOOP_ROOT_CAUSE_FINAL.md)（根因）、[`CORRECTION_STUTTER_WAS_PROBE.md`](docs/bgm-loop-fix/CORRECTION_STUTTER_WAS_PROBE.md)（旧卡顿结论撤回）
 - **脚本：** [`tools/bgm-loop-fix/`](tools/bgm-loop-fix/)（参数化，默认只读）
-- **口径：** 资源侧修复有效且已验证；模拟器侧审计未发现缺陷；定论待硬件证据
+- **落地：** `v6-baseline` @ `efdcfb317`（上游 + A + C + loopfix）；补丁 [`patches/fix-loopfix-4648.patch`](patches/fix-loopfix-4648.patch)
+- **口径：** 模拟器侧缺陷已定位并实测修复通过（原始 `Bgm.dat` 循环正常）；资源侧规避仍有效；硬件行为未知
 
 PR 审阅不需要看这部分，除非关心音频资源循环语义。
 
