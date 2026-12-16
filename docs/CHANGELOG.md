@@ -43,6 +43,63 @@ BGM 循环修复的结论此前只保存在本机资料目录与旧实验记录�
 
 ---
 
+## v6-baseline 对齐上游 + A+C + loopfix（2026-12-16）
+
+### 做了什么
+
+1. **v6-baseline 对齐上游**：从 `origin/master`（`1cc3d4b1a`，与 `upstream/master` 相同）重建，
+   丢弃旧的 `fd8a0bb21` 基线；应用评审后的 A+C 两份补丁：
+
+   | 补丁 | 内容 | 文件数 | sha256 |
+   |:--|:--|--:|:--|
+   | `fix-a-aac.patch` | `vita3k/codec` + `SceAudiodec` | 6 | `a60d7d8b…` |
+   | `fix-ngs-state-dsp.patch` | `vita3k/ngs` + `SceNgsUser` | 23 | `55966266…` |
+
+   两补丁均干净应用、零冲突。提交 `f4040d1a3`（父提交 `1cc3d4b1a`）。
+   29 files changed, 4952 insertions(+), 281 deletions(-)。
+
+2. **loopfix（#4648）**：在 A+C 之上加一行修复 `info.bit_rate = BIT_RATE / 1000`
+   （AT9 的 BIT_RATE 是 bps，`SceAudiodecInfo` 期望 kbps；不换算会让 guest 的 BGM 环形缓冲
+   在循环点欠载、播一遍后静音）。该修复在 PCSG00921 上用**原始未修改的 `Bgm.dat`** 实测通过
+   （BGM 正常循环）。
+
+   提交 `efdcfb317`（父提交 `f4040d1a3`）：
+   ```
+   SceAudiodec: report ATRAC9 bitrate in kbps
+
+   Adapted from enthhende's fix:
+   https://github.com/enthhende/Vita3K-RubyParty/commit/1de95c889adf8b274576887d78a8bd515f331a62
+   ```
+   补丁存档：`patches/fix-loopfix-4648.patch`。
+
+### 分支 / 提交
+
+| 项 | 值 |
+|:--|:--|
+| 分支 | `v6-baseline`（已推送到 `origin/v6-baseline`）|
+| `1cc3d4b1a` | 上游 master = origin/master |
+| `f4040d1a3` | 上游 + A + C |
+| `efdcfb317` | 再 + loopfix（最终）|
+
+### 构建与实机
+
+| 包 | 分支/提交 | exe SHA-256 | 实机 |
+|:--|:--|:--|:--|
+| 任务 1 | `f4040d1a3` | `b40ed64465de929d…` | ✅ 通过 |
+| 任务 2（分享包）| `efdcfb317` | `a28c932ea966c433…` | ✅ 通过（PCSG00921 原始 `Bgm.dat` 循环正常）|
+
+### 约定
+
+**之后所有构建都在 `v6-baseline` 之上单独打上这个 loopfix 补丁**（`patches/fix-loopfix-4648.patch`）。
+
+### Bgm.dat 状态
+
+- 任务 2 测试前已将 `AppData/.../PCSG00921/bgm/Bgm.dat` 还原为**原始版**（`6dcc50b0…`），
+  留档 `Bgm.dat.loopfixed`（`c68bda04…`）。
+- 需要时用 `cp Bgm.dat.loopfixed Bgm.dat` 恢复 loopfixed 版。
+
+---
+
 ## 时钟判定收尾（2026-12-12）—— 六轮实机测量、证据口径修正与遗留限制
 
 ### 触发原因

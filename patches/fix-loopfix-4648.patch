@@ -1,0 +1,38 @@
+From efdcfb317b44ff9f5cb85ea8b8967ab5365a6635 Mon Sep 17 00:00:00 2001
+From: erobug <erobug@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 21:50:30 +0800
+Subject: [PATCH] SceAudiodec: report ATRAC9 bitrate in kbps
+
+Adapted from enthhende's fix:
+https://github.com/enthhende/Vita3K-RubyParty/commit/1de95c889adf8b274576887d78a8bd515f331a62
+
+libatrac9 reports BIT_RATE in bits per second, while SceAudiodecInfo expects
+kilobits per second. The guest divides the value when sizing its ATRAC9 decode
+ring, so a 168000 bps stream was read as 168000 kbps and the loop point at the
+end of a BGM track was underrun: the track played once and then went silent.
+
+Report it in kbps instead: info.bit_rate = BIT_RATE / 1000.
+
+Verified on PCSG00921 with the original, unmodified Bgm.dat: the BGM loops
+correctly.
+---
+ vita3k/modules/SceAudiodec/SceAudiodecUser.cpp | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp b/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
+index ee88f5c0b..37cdaa5a7 100644
+--- a/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
++++ b/vita3k/modules/SceAudiodec/SceAudiodecUser.cpp
+@@ -191,7 +191,8 @@ static int create_decoder(EmuEnvState &emuenv, SceAudiodecCtrl *ctrl, SceAudiode
+         state->decoders[handle] = decoder;
+ 
+         info.channels = decoder->get(DecoderQuery::CHANNELS);
+-        info.bit_rate = decoder->get(DecoderQuery::BIT_RATE);
++        // Issue #4648: libatrac9 reports BIT_RATE in bps, SceAudiodecInfo expects kbps
++        info.bit_rate = decoder->get(DecoderQuery::BIT_RATE) / 1000;
+         info.sample_rate = decoder->get(DecoderQuery::SAMPLE_RATE);
+         info.super_frame_size = decoder->get(DecoderQuery::AT9_SUPERFRAME_SIZE);
+         info.frames_in_super_frame = decoder->get(DecoderQuery::AT9_FRAMES_IN_SUPERFRAME);
+-- 
+2.56.0.windows.4.niugit
+
